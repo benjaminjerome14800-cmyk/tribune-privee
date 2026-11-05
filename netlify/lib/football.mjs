@@ -12,7 +12,7 @@ const LEAGUE_NAMES = {
 };
 
 export const LEAGUES = () =>
-  (process.env.LEAGUES || "61,39,140,135,78,2")
+  (process.env.LEAGUES || "61,39,140,135,78,2,3,848,62,94,88,40")
     .split(",").map((s) => Number(s.trim())).filter(Boolean)
     .map((id) => ({ id, name: LEAGUE_NAMES[id] || `Compétition ${id}` }));
 export const leagueIds = () => new Set(LEAGUES().map((l) => l.id));

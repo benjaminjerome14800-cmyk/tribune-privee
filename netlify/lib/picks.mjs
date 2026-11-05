@@ -14,23 +14,31 @@ const MARKETS = [
   ["over25", () => "Plus de 2,5 buts"], ["under25", () => "Moins de 2,5 buts"], ["bttsYes", () => "Les deux équipes marquent"], ["bttsNo", () => "Une équipe ne marque pas"],
 ];
 
-function candidates(cards) {
+/** Probabilité « juste » du marché : marge du bookmaker retirée sur l'ensemble du marché (1N2, +/- 2,5, les deux marquent). */
+function fairProb(o, k) {
+  const groups = [["home", "draw", "away"], ["over25", "under25"], ["bttsYes", "bttsNo"]];
+  const g = groups.find((x) => x.includes(k));
+  if (g && g.every((x) => o[x])) { const s = g.reduce((a, x) => a + 1 / o[x], 0); return (100 / o[k]) / s; }
+  return (100 / o[k]) * 0.95;
+}
+
+function candidates(cards, w = 0.5) {
   const out = [];
   for (const c of cards) {
     if (c.fixture.status !== "NS" || !c.model || !c.odds || c.model.sample < 5) continue;
     for (const [k, label] of MARKETS) {
       const odd = c.odds[k], prob = c.model[k];
       if (!odd || prob == null) continue;
-      // Probabilité retenue : moitié notre modèle, moitié le marché (marge retirée). Évite les écarts irréalistes d'un modèle simple.
-      const blended = Math.round(0.5 * prob + 0.5 * (100 / odd) * 0.95);
+      // Probabilité retenue : notre modèle et le marché (marge retirée), pondérés selon leur précision mesurée (suivi de fiabilité).
+      const blended = Math.round(w * prob + (1 - w) * fairProb(c.odds, k));
       out.push({ fixtureId: c.fixture.id, match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, key: k, market: label(c), odd, prob: blended, model: prob, ev: (blended / 100) * odd });
     }
   }
   return out;
 }
 
-function choose(cards) {
-  const cand = candidates(cards);
+function choose(cards, w) {
+  const cand = candidates(cards, w);
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
   const safe = cand.filter((x) => x.odd >= 1.15 && x.odd < 1.7 && x.prob >= 60 && x.ev >= 0.97).sort(byEv)[0] || null;
   const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 0.98 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
@@ -62,7 +70,7 @@ function fallbackText(p) {
 }
 
 /** Génère et publie les paris du jour (une seule fois par jour). */
-export async function generatePicks(date, cards, slimCard) {
+export async function generatePicks(date, cards, slimCard, w = 0.5) {
   const m = meta();
   if (await m.get(`picks:${date}`, { type: "json" })) return null;
   const nsWithOdds = cards.filter((c) => c.fixture.status === "NS" && c.odds).length;
@@ -70,7 +78,7 @@ export async function generatePicks(date, cards, slimCard) {
   const firstKick = Math.min(...cards.filter((c) => c.fixture.status === "NS").map((c) => c.fixture.ts * 1000));
   const soon = firstKick - Date.now() < 2.5 * 3600e3;
   if (!ns || (nsWithOdds / ns < 0.7 && !soon)) return null; // on attend d'avoir les cotes de la plupart des matchs
-  const picks = choose(cards);
+  const picks = choose(cards, w);
   if (!picks.length) { await m.setJSON(`picks:${date}`, { t: Date.now(), ids: [], none: true }); return []; }
   const ids = [];
   const units = { safe: 2, medium: 1, fun: 0.5 };
@@ -142,5 +150,30 @@ export async function settlePicks() {
     if (!allDone) { if (!allWon) { b.status = "lost"; b.settledAt = Date.now(); b.settledBy = "Agent IA"; await store.setJSON(key, b); } continue; }
     b.status = allWon ? "won" : "lost"; b.settledAt = Date.now(); b.settledBy = "Agent IA";
     await store.setJSON(key, b);
+  }
+}
+
+/** Revue juste avant le match : quand les compositions officielles sont connues, chaque pari en attente est recalculé.
+    S'il ne paie plus assez par rapport à nos chances (absence d'un joueur clé, par exemple), il est retiré et affiché comme tel. */
+export async function reviewPicks(cards, w = 0.5) {
+  const store = bets();
+  const { blobs } = await store.list();
+  const byId = Object.fromEntries(cards.map((c) => [c.fixture.id, c]));
+  for (const { key } of blobs) {
+    const b = await store.get(key, { type: "json" });
+    if (!b?.auto || b.status !== "pending") continue;
+    let changed = false, bad = null;
+    for (const s of b.auto.selections) {
+      const c = byId[s.fixtureId];
+      if (!c || s.reviewed || c.fixture.status !== "NS" || !c.avail?.compos_connues || !c.model || !c.odds) continue;
+      const fresh = candidates([c], w).find((x) => x.key === s.key);
+      s.reviewed = true; changed = true;
+      if (fresh) { s.probLineup = fresh.prob; if ((fresh.prob / 100) * s.odd < 0.92) bad = { s, prob: fresh.prob }; }
+    }
+    if (bad) {
+      b.status = "void"; b.settledAt = Date.now(); b.settledBy = "Agent IA";
+      b.voidReason = `Retiré avant le match : avec les compositions officielles, nos chances pour « ${bad.s.market} » passent de ${bad.s.prob} % à ${bad.prob} %, la cote de ${bad.s.odd.toFixed(2)} ne paie plus assez.`;
+    }
+    if (changed) await store.setJSON(key, b);
   }
 }

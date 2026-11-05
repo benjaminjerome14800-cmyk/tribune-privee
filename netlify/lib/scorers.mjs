@@ -49,7 +49,7 @@ function candidates(players) {
   });
 }
 
-function pickTeam({ team, opp, home, players, seasonTeam, seasonOpp, seasonIdx, league }) {
+function pickTeam({ team, opp, home, players, seasonTeam, seasonOpp, seasonIdx, league, avail }) {
   const avg = leagueGoalAvg(seasonIdx, league);
   const tProf = seasonTeam ? teamProfile(seasonIdx, seasonTeam.id) : null;
   const oProf = seasonOpp ? teamProfile(seasonIdx, seasonOpp.id) : null;
@@ -58,14 +58,19 @@ function pickTeam({ team, opp, home, players, seasonTeam, seasonOpp, seasonIdx, 
   const attack = tSide && tSide.p >= 3 ? tSide.gfAvg / avg : 1;
   const defense = oSide && oSide.p >= 3 ? oSide.gaAvg / avg : 1;
   const factor = Math.max(0.5, Math.min(1.8, Math.sqrt(attack * defense)));
-  return candidates(players).map((c) => {
-    const lambda = c.xg90 * c.share * factor;
+  const absent = new Set(avail?.injuredIds || []);
+  const starters = avail?.starters ? new Set(avail.starters) : null;
+  return candidates(players).filter((c) => !absent.has(c.p.id)).map((c) => {
+    const bench = starters && !starters.has(c.p.id);
+    const lambda = c.xg90 * c.share * factor * (bench ? 0.3 : 1); // remplaçant : temps de jeu réduit
+    if (bench) c.bench = true;
     const prob = 1 - Math.exp(-lambda);
     const a = c.p.all;
     const reasons = [];
     reasons.push(`${a.goals} but${a.goals > 1 ? "s" : ""} en ${a.matches} match${a.matches > 1 ? "s" : ""} (${fr(c.rawG90, 2)} par 90 min)`);
     if (a.shotsOn) reasons.push(`${fr(c.rawSon90)} tir${c.rawSon90 >= 2 ? "s" : ""} cadré${c.rawSon90 >= 2 ? "s" : ""} par 90 min`);
     reasons.push(a.starts === a.matches ? `titulaire à chaque match (${Math.round(c.avgMin)} min en moyenne)` : `titulaire ${a.starts} fois sur ${a.matches} (${Math.round(c.avgMin)} min en moyenne)`);
+    if (starters) reasons.push(bench ? "remplaçant au coup d'envoi (compo officielle)" : "titulaire confirmé (compo officielle)");
     if (c.scoredRecent) reasons.push(`a marqué lors de ${c.scoredRecent} de ses 3 derniers matchs`);
     const side = home ? "à domicile" : "à l'extérieur";
     const oppSide = home ? "à l'extérieur" : "à domicile";
@@ -82,7 +87,7 @@ function pickTeam({ team, opp, home, players, seasonTeam, seasonOpp, seasonIdx, 
 }
 
 /** Analyse buteurs pour une liste de matchs à venir (identifiants d'équipes API-Football). */
-export async function scorerPicks(fixtures, seasonIdx) {
+export async function scorerPicks(fixtures, seasonIdx, availById = {}) {
   const out = [];
   for (const f of fixtures) {
     const [hp, ap] = await Promise.all([getTeamPlayers(f.home.id), getTeamPlayers(f.away.id)]);
@@ -90,8 +95,8 @@ export async function scorerPicks(fixtures, seasonIdx) {
     if (!hs.length && !as.length) { out.push({ fixture: f, picks: [], note: "Pas encore assez de matchs analysés pour ces équipes." }); continue; }
     const sh = findSeasonTeam(f.home, seasonIdx, f.league), sa = findSeasonTeam(f.away, seasonIdx, f.league);
     const picks = [
-      ...pickTeam({ team: f.home, opp: f.away, home: true, players: hs, seasonTeam: sh, seasonOpp: sa, seasonIdx, league: f.league }),
-      ...pickTeam({ team: f.away, opp: f.home, home: false, players: as, seasonTeam: sa, seasonOpp: sh, seasonIdx, league: f.league }),
+      ...pickTeam({ team: f.home, opp: f.away, home: true, players: hs, seasonTeam: sh, seasonOpp: sa, seasonIdx, league: f.league, avail: availById[f.id]?.home }),
+      ...pickTeam({ team: f.away, opp: f.home, home: false, players: as, seasonTeam: sa, seasonOpp: sh, seasonIdx, league: f.league, avail: availById[f.id]?.away }),
     ].sort((a, b) => b.prob - a.prob);
     out.push({ fixture: f, picks });
   }

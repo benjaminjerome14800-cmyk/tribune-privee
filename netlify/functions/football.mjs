@@ -1,5 +1,6 @@
 import { json, guard } from "../lib/core.mjs";
 import { liveDetail, liveOdds } from "../lib/live.mjs";
+import { loadCalib, calibReport } from "../lib/calibration.mjs";
 import { api, canSpend, compact, leagueIds, LEAGUES, LIVE_REFRESH, meta, parisDate, addDays, quota, stripMedia, FINISHED, LIVE } from "../lib/football.mjs";
 import { loadIndex, ensureDetails, getDetails, getTeamPlayers, syncStatus } from "../lib/sync.mjs";
 import { standings, teamsOfLeague, teamProfile, teamMatchStats, squad, dayReport } from "../lib/stats.mjs";
@@ -181,6 +182,7 @@ export default async (req) => {
         matches: all.map((f) => ({ id: f.id, date: f.date, status: f.status, round: f.round, prev: !!f.prev, home: f.home, away: f.away, gh: f.gh, ga: f.ga, hth: f.hth, hta: f.hta, leagueName: f.leagueName })),
       };
     }
+    else if (r === "calib") out = calibReport(await loadCalib());
     else if (r === "match" && rawId.startsWith("fd")) {
       const league = [...leagueIds()];
       const season = await seasonIndex(league);

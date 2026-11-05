@@ -5,6 +5,9 @@ import { fdEnabled, fdIndex } from "./fd.mjs";
 import { scorerPicks, findSeasonTeam } from "./scorers.mjs";
 import { getOdds, matchModel, valueSpots } from "./odds.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
+import { getAvailability, availabilityImpact } from "./availability.mjs";
+import { getTeamPlayers } from "./sync.mjs";
+import { squad } from "./stats.mjs";
 
 /* Rapport du jour : cotes, probabilités du modèle, écarts de cotes, buteurs, tennis, puis analyses rédigées par l'IA. */
 
@@ -45,25 +48,36 @@ export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
   const fixtures = await todayFixtures(date, maxOddsFetch > 0);
   const season = await seasonIdx();
   const cards = [];
-  let fetched = 0;
+  let fetched = 0, avFetched = 0;
   for (const f of fixtures) {
     const sh = fdEnabled() ? findSeasonTeam(f.home, season, f.league) : f.home;
     const sa = fdEnabled() ? findSeasonTeam(f.away, season, f.league) : f.away;
-    const model = matchModel(season, sh, sa, f.league);
+    // Absences et compositions (formule payante) : jusqu'à 4 relevés par passage
+    let avail = null;
+    if (f.status === "NS" && (maxOddsFetch > 0 ? avFetched < 4 : true)) {
+      const av = maxOddsFetch > 0 ? await getAvailability(f).catch(() => null) : null;
+      if (maxOddsFetch > 0) avFetched++;
+      const cached = av || (await meta().get("av:" + f.id, { type: "json" }));
+      if (cached) {
+        const [hp, ap] = await Promise.all([getTeamPlayers(f.home.id), getTeamPlayers(f.away.id)]);
+        avail = { home: availabilityImpact(cached, f.home.id, squad(hp)), away: availabilityImpact(cached, f.away.id, squad(ap)) };
+      }
+    }
+    const model = matchModel(season, sh, sa, f.league, avail ? { home: avail.home.factor, away: avail.away.factor } : {});
     const canFetch = f.status === "NS" && fetched < maxOddsFetch;
     const odds = await getOdds(f.id, canFetch);
     if (canFetch) fetched++;
     const values = valueSpots(model, odds, { home: f.home.name, away: f.away.name });
     let picks = [];
     if (!FINISHED.has(f.status)) {
-      const [r] = await scorerPicks([f], season);
+      const [r] = await scorerPicks([f], season, avail ? { [f.id]: avail } : {});
       picks = (r?.picks || []).slice(0, 4).map((p) => {
         const o = odds?.scorers?.find((x) => sameName(x.name, p.name));
         const edge = o ? Math.round(((p.prob / 100) * o.odd - 1) * 100) : null;
         return { ...p, odd: o?.odd || null, edge, value: edge != null && edge >= 8 && p.level !== "faible" };
       });
     }
-    cards.push({ fixture: f, model, odds: odds ? { ...odds, scorers: undefined } : null, values, picks });
+    cards.push({ fixture: f, model, odds: odds ? { ...odds, scorers: undefined } : null, values, picks, avail: avail && { home: { absents: avail.home.absent, remplacants: avail.home.benched, effet_attaque: avail.home.factor }, away: { absents: avail.away.absent, remplacants: avail.away.benched, effet_attaque: avail.away.factor }, compos_connues: avail.home.lineupKnown && avail.away.lineupKnown } });
   }
   return cards;
 }
@@ -91,6 +105,8 @@ export const slim = (c) => ({
   probabilites_modele_pct: c.model && { domicile: c.model.home, nul: c.model.draw, exterieur: c.model.away, plus_2_5: c.model.over25, les_deux_marquent: c.model.bttsYes, buts_attendus: `${c.model.xgHome} - ${c.model.xgAway}`, matchs_min_echantillon: c.model.sample },
   cotes: c.odds && { bookmaker: c.odds.bookmaker, domicile: c.odds.home, nul: c.odds.draw, exterieur: c.odds.away, plus_2_5: c.odds.over25, moins_2_5: c.odds.under25, btts_oui: c.odds.bttsYes },
   ecarts_de_cote: c.values.map((v) => ({ pari: v.market, cote: v.odd, proba_modele_pct: v.prob, proba_implicite_cote_pct: v.implied, ecart_pct: v.edge })),
+  absences_et_compos: c.avail ? { [c.fixture.home.name]: c.avail.home, [c.fixture.away.name]: c.avail.away, compos_officielles_connues: c.avail.compos_connues } : "non disponible",
+  methode: "modèle de buts Poisson corrigé (Dixon-Coles), saison pondérée vers les matchs récents, ajusté des absences quand elles sont connues",
   buteurs_modele: c.picks.map((p) => ({ joueur: p.name, equipe: p.team.name, proba_pct: p.prob, fiabilite: p.level, cote: p.odd, raisons: p.reasons })),
 });
 
