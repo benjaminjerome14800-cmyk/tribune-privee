@@ -14,12 +14,14 @@ function parse(entry) {
   const book = PREF.map((n) => books.find((b) => b.name === n)).find(Boolean) || books.find((b) => b.bets?.some((x) => x.name === "Match Winner")) || books[0];
   const bet = (name) => book.bets?.find((b) => b.name === name)?.values || [];
   const v = (vals, label) => num(vals.find((x) => String(x.value) === label)?.odd);
-  const mw = bet("Match Winner"), ou = bet("Goals Over/Under"), bt = bet("Both Teams Score");
+  const mw = bet("Match Winner"), ou = bet("Goals Over/Under"), bt = bet("Both Teams Score"), dc = bet("Double Chance");
   const scorers = (bet("Anytime Goal Scorer").length ? bet("Anytime Goal Scorer") : []).map((x) => ({ name: String(x.value), odd: num(x.odd) })).filter((x) => x.odd);
   return {
     bookmaker: book.name, updated: entry.update || null,
     home: v(mw, "Home"), draw: v(mw, "Draw"), away: v(mw, "Away"),
     over25: v(ou, "Over 2.5"), under25: v(ou, "Under 2.5"), bttsYes: v(bt, "Yes"), bttsNo: v(bt, "No"),
+    over15: v(ou, "Over 1.5"), under15: v(ou, "Under 1.5"), over35: v(ou, "Over 3.5"), under35: v(ou, "Under 3.5"),
+    dc1X: v(dc, "Home/Draw"), dcX2: v(dc, "Draw/Away"), dc12: v(dc, "Home/Away"),
     scorers: scorers.slice(0, 40),
   };
 }
@@ -77,7 +79,7 @@ function rates(idx, teamId, avg) {
   const sh = ([w, gf, ga]) => ({ gf: (gf + K_SHRINK * avg) / (w + K_SHRINK), ga: (ga + K_SHRINK * avg) / (w + K_SHRINK) });
   return { n, all: sh(acc.all), home: sh(acc.home), away: sh(acc.away) };
 }
-export function matchModel(idx, homeTeam, awayTeam, league, adj = {}) {
+export function matchModel(idx, homeTeam, awayTeam, league, adj = {}, xg = null) {
   if (!homeTeam || !awayTeam) return null;
   const avg = leagueAvg(idx, league);
   const H = rates(idx, homeTeam.id, avg), A = rates(idx, awayTeam.id, avg);
@@ -85,19 +87,43 @@ export function matchModel(idx, homeTeam, awayTeam, league, adj = {}) {
   const mix = (venue, all, k) => 0.65 * venue[k] + 0.35 * all[k];
   const hAtt = mix(H.home, H.all, "gf") / avg, hDef = mix(H.home, H.all, "ga") / avg;
   const aAtt = mix(A.away, A.all, "gf") / avg, aDef = mix(A.away, A.all, "ga") / avg;
-  const lh = Math.max(0.15, Math.min(4.5, hAtt * aDef * avg * (adj.home || 1)));
-  const la = Math.max(0.15, Math.min(4.5, aAtt * hDef * avg * (adj.away || 1)));
+  let lh = hAtt * aDef * avg, la = aAtt * hDef * avg;
+  // Buts attendus (xG) : meilleur indicateur de la qualité réelle que les buts marqués ; moitié-moitié quand on a au moins 5 matchs
+  let xgUsed = false;
+  if (xg?.home?.n >= 5 && xg?.away?.n >= 5) {
+    const ax = xg.avg || avg;
+    const lhx = (xg.home.xgf / ax) * (xg.away.xga / ax) * avg, lax = (xg.away.xgf / ax) * (xg.home.xga / ax) * avg;
+    lh = 0.5 * lh + 0.5 * lhx; la = 0.5 * la + 0.5 * lax; xgUsed = true;
+  }
+  lh = Math.max(0.15, Math.min(4.5, lh * (adj.home || 1)));
+  la = Math.max(0.15, Math.min(4.5, la * (adj.away || 1)));
   const tau = (i, j) => (i === 0 && j === 0 ? 1 - lh * la * RHO : i === 0 && j === 1 ? 1 + lh * RHO : i === 1 && j === 0 ? 1 + la * RHO : i === 1 && j === 1 ? 1 - RHO : 1);
-  let p1 = 0, pX = 0, p2 = 0, o25 = 0, btts = 0, tot = 0;
+  let p1 = 0, pX = 0, p2 = 0, o15 = 0, o25 = 0, o35 = 0, btts = 0, tot = 0, h2p = 0, a2p = 0, csH = 0, csA = 0, ho15 = 0, ao15 = 0;
+  const scores = [];
   for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
     const p = pois(i, lh) * pois(j, la) * tau(i, j);
     tot += p;
     if (i > j) p1 += p; else if (i === j) pX += p; else p2 += p;
-    if (i + j > 2.5) o25 += p;
+    if (i + j > 1.5) o15 += p; if (i + j > 2.5) o25 += p; if (i + j > 3.5) o35 += p;
     if (i > 0 && j > 0) btts += p;
+    if (i - j >= 2) h2p += p; if (j - i >= 2) a2p += p;
+    if (j === 0) csH += p; if (i === 0) csA += p;
+    if (i >= 2) ho15 += p; if (j >= 2) ao15 += p;
+    if (i <= 5 && j <= 5) scores.push([i, j, p]);
   }
   const r = (x) => Math.round((x / tot) * 100);
-  return { xgHome: Math.round(lh * 100) / 100, xgAway: Math.round(la * 100) / 100, home: r(p1), draw: r(pX), away: r(p2), over25: r(o25), under25: 100 - r(o25), bttsYes: r(btts), bttsNo: 100 - r(btts), sample: Math.min(H.n, A.n), adjusted: !!(adj.home || adj.away) };
+  return {
+    xgHome: Math.round(lh * 100) / 100, xgAway: Math.round(la * 100) / 100, home: r(p1), draw: r(pX), away: r(p2),
+    over15: r(o15), under15: 100 - r(o15), over25: r(o25), under25: 100 - r(o25), over35: r(o35), under35: 100 - r(o35),
+    bttsYes: r(btts), bttsNo: 100 - r(btts), dc1X: r(p1 + pX), dcX2: r(pX + p2), dc12: r(p1 + p2),
+    extra: {
+      victoire_domicile_par_2_buts_ou_plus: r(h2p), victoire_exterieur_par_2_buts_ou_plus: r(a2p),
+      domicile_ne_prend_pas_de_but: r(csH), exterieur_ne_prend_pas_de_but: r(csA),
+      domicile_marque_2_buts_ou_plus: r(ho15), exterieur_marque_2_buts_ou_plus: r(ao15),
+      scores_les_plus_probables: scores.sort((a, b) => b[2] - a[2]).slice(0, 5).map(([i, j, p]) => `${i}-${j} (${r(p)} %)`),
+    },
+    sample: Math.min(H.n, A.n), adjusted: !!(adj.home || adj.away), xgUsed,
+  };
 }
 
 /** Écarts entre notre estimation et la cote : là où le bookmaker paie plus que ce que nos chiffres suggèrent. */
@@ -107,6 +133,8 @@ export function valueSpots(model, odds, labels) {
   const markets = [
     ["home", `Victoire ${labels.home}`], ["draw", "Match nul"], ["away", `Victoire ${labels.away}`],
     ["over25", "Plus de 2,5 buts"], ["under25", "Moins de 2,5 buts"], ["bttsYes", "Les deux équipes marquent"], ["bttsNo", "Une équipe ne marque pas"],
+    ["over15", "Plus de 1,5 but"], ["under15", "Moins de 1,5 but"], ["over35", "Plus de 3,5 buts"], ["under35", "Moins de 3,5 buts"],
+    ["dc1X", `${labels.home} ou nul`], ["dcX2", `Nul ou ${labels.away}`], ["dc12", "Pas de match nul"],
   ];
   for (const [k, label] of markets) {
     const odd = odds[k], p = model[k];

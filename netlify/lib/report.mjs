@@ -43,6 +43,22 @@ function sameName(a, b) {
   return A[0][0] === B[0][0];
 }
 
+/** xG moyens d'une équipe (pondérés vers les matchs récents), à partir des matchs détaillés. */
+async function teamXg(teamId) {
+  const d = await getStore("xg").get(String(teamId), { type: "json" }).catch(() => null);
+  if (!d?.m?.length) return null;
+  const now = Date.now() / 1000;
+  let w = 0, f = 0, a = 0;
+  for (const x of d.m) { const k = Math.pow(0.5, Math.max(0, now - x.ts) / 86400 / 90); w += k; f += k * x.xgf; a += k * x.xga; }
+  return { xgf: f / w, xga: a / w, n: d.m.length };
+}
+function restDays(idx, team, ts) {
+  if (!team) return null;
+  let last = 0;
+  for (const f of Object.values(idx.fixtures)) if ((f.home.id === team.id || f.away.id === team.id) && f.ts < ts - 3600 && FINISHED.has(f.status) && f.ts > last) last = f.ts;
+  return last ? Math.round((ts - last) / 86400) : null;
+}
+
 /** Fiches de match du jour. maxOddsFetch : nombre de cotes à aller chercher (0 = cache seulement). */
 export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
   const fixtures = await todayFixtures(date, maxOddsFetch > 0);
@@ -63,7 +79,15 @@ export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
         avail = { home: availabilityImpact(cached, f.home.id, squad(hp)), away: availabilityImpact(cached, f.away.id, squad(ap)) };
       }
     }
-    const model = matchModel(season, sh, sa, f.league, avail ? { home: avail.home.factor, away: avail.away.factor } : {});
+    // xG de la saison (formule payante, matchs détaillés) et jours de repos depuis le dernier match
+    const [xh, xa] = await Promise.all([teamXg(f.home.id), teamXg(f.away.id)]);
+    const xg = xh && xa ? { home: xh, away: xa } : null;
+    const restH = restDays(season, sh, f.ts), restA = restDays(season, sa, f.ts);
+    const adj = { home: avail ? avail.home.factor : 1, away: avail ? avail.away.factor : 1 };
+    // Fatigue (estimation) : 3 jours de repos ou moins face à un adversaire reposé (5 jours ou plus) → −4 % de buts attendus
+    if (restH != null && restA != null) { if (restH <= 3 && restA >= 5) adj.home *= 0.96; if (restA <= 3 && restH >= 5) adj.away *= 0.96; }
+    const model = matchModel(season, sh, sa, f.league, adj, xg);
+    if (model) model.rest = { domicile: restH, exterieur: restA };
     const canFetch = f.status === "NS" && fetched < maxOddsFetch;
     const odds = await getOdds(f.id, canFetch);
     if (canFetch) fetched++;
@@ -106,7 +130,9 @@ export const slim = (c) => ({
   cotes: c.odds && { bookmaker: c.odds.bookmaker, domicile: c.odds.home, nul: c.odds.draw, exterieur: c.odds.away, plus_2_5: c.odds.over25, moins_2_5: c.odds.under25, btts_oui: c.odds.bttsYes },
   ecarts_de_cote: c.values.map((v) => ({ pari: v.market, cote: v.odd, proba_modele_pct: v.prob, proba_implicite_cote_pct: v.implied, ecart_pct: v.edge })),
   absences_et_compos: c.avail ? { [c.fixture.home.name]: c.avail.home, [c.fixture.away.name]: c.avail.away, compos_officielles_connues: c.avail.compos_connues } : "non disponible",
-  methode: "modèle de buts Poisson corrigé (Dixon-Coles), saison pondérée vers les matchs récents, ajusté des absences quand elles sont connues",
+  methode: "modèle de buts Poisson corrigé (Dixon-Coles), saison pondérée vers les matchs récents, buts attendus (xG) quand disponibles, ajusté des absences et du repos quand ils sont connus",
+  marches_derives_pct: c.model && { plus_1_5: c.model.over15, plus_3_5: c.model.over35, double_chance_1N: c.model.dc1X, double_chance_N2: c.model.dcX2, ...c.model.extra },
+  repos_jours: c.model?.rest, xg_utilises: c.model?.xgUsed,
   buteurs_modele: c.picks.map((p) => ({ joueur: p.name, equipe: p.team.name, proba_pct: p.prob, fiabilite: p.level, cote: p.odd, raisons: p.reasons })),
 });
 
@@ -114,14 +140,14 @@ export async function aiMatch(date, card) {
   const key = `am:${date}:${card.fixture.id}`;
   const hit = await rstore().get(key, { type: "json" });
   if (hit) return hit.text;
-  const r = await analyse(null, 0, `Rédige l'analyse de ce match pour la page du jour : lecture des probabilités du modèle, tendance de buts, buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`);
+  const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "premium");
   await rstore().setJSON(key, { t: Date.now(), text: r.text });
   return r.text;
 }
 
 export async function aiSummary(date, cards, tennis) {
   const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les écarts de cote repérés** (cotes plus généreuses que nos probabilités ; rappelle que les grosses cotes restent peu probables et qu'il faut miser petit), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => !FINISHED.has(c.fixture.status)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
-  const r = await analyse(null, 0, content.slice(0, 16000));
+  const r = await analyse(null, 0, content.slice(0, 16000), "premium");
   await rstore().setJSON(`sum:${date}`, { t: Date.now(), text: r.text });
   return r.text;
 }

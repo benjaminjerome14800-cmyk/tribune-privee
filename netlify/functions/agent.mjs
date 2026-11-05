@@ -106,8 +106,8 @@ export default async (req) => {
     if (b.mode === "match") d = await matchDossier(b.id);
     else if (b.mode === "team") { d = await teamDossier(b.id); ttl = 12 * 3600e3; }
     else if (b.mode === "tennis") {
-      const raw = JSON.stringify(b.data || {}).slice(0, 6000);
-      d = { key: null, data: { face_a_face: JSON.parse(raw.length < 9000 ? raw : "{}") }, ask: "Analyse ce face-à-face de tennis : comparaison chiffrée des deux joueurs (probabilité Elo, bilan, surfaces, % de jeux gagnés, tie-breaks et sets décisifs, bilan selon le niveau adverse, forme), historique de leurs confrontations, et ce que les chiffres suggèrent. Les stats au service ne sont pas disponibles : n'en parle pas." };
+      const raw = JSON.stringify(b.data || {});
+      d = { key: null, data: { face_a_face: raw.length < 14000 ? JSON.parse(raw) : {} }, ask: "Analyse ce duel de tennis comme un analyste expert : probabilité finale et ses deux composantes (Elo et modèle point par point), service et retour de chaque joueur (points gagnés, 1res et 2es balles, balles de break), projection (score en sets, nombre de jeux, tie-break), surface, forme, fatigue si indiquée, bilan selon le niveau des adversaires et confrontations. Dis ce qui va pour et contre chaque joueur. N'invente aucune statistique absente des données." };
       d.key = "tn:" + (b.data?.a?.id || "") + ":" + (b.data?.b?.id || "") + ":" + parisDate();
     } else if (b.mode === "ask") {
       const question = String(b.question || "").trim().slice(0, 400);

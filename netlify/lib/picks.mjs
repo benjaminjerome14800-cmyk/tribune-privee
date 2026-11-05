@@ -2,6 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { meta, newIdSafe } from "./picks-util.mjs";
 import { loadIndex } from "./sync.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
+import { loadAtp } from "./bdl-atp.mjs";
 
 /* Paris publiés automatiquement par l'agent : un Safe (cote < 1,70), un Fun (cote 2 à 4) et un Ultra fun (cote ≥ 4),
    choisis à partir des probabilités du modèle (saison complète) comparées aux cotes. Réglés automatiquement après les matchs. */
@@ -12,18 +13,38 @@ const FIN = new Set(["FT", "AET", "PEN"]);
 const MARKETS = [
   ["home", (c) => `Victoire ${c.fixture.home.name}`], ["draw", () => "Match nul"], ["away", (c) => `Victoire ${c.fixture.away.name}`],
   ["over25", () => "Plus de 2,5 buts"], ["under25", () => "Moins de 2,5 buts"], ["bttsYes", () => "Les deux équipes marquent"], ["bttsNo", () => "Une équipe ne marque pas"],
+  ["over15", () => "Plus de 1,5 but"], ["under15", () => "Moins de 1,5 but"], ["over35", () => "Plus de 3,5 buts"], ["under35", () => "Moins de 3,5 buts"],
+  ["dc1X", (c) => `${c.fixture.home.name} ou nul`], ["dcX2", (c) => `Nul ou ${c.fixture.away.name}`], ["dc12", () => "Pas de match nul"],
 ];
 
 /** Probabilité « juste » du marché : marge du bookmaker retirée sur l'ensemble du marché (1N2, +/- 2,5, les deux marquent). */
 function fairProb(o, k) {
-  const groups = [["home", "draw", "away"], ["over25", "under25"], ["bttsYes", "bttsNo"]];
+  if (k.startsWith("dc") && o.home && o.draw && o.away) {
+    const s = 1 / o.home + 1 / o.draw + 1 / o.away, f = (x) => (100 / x) / s;
+    return { dc1X: f(o.home) + f(o.draw), dcX2: f(o.draw) + f(o.away), dc12: f(o.home) + f(o.away) }[k];
+  }
+  const groups = [["home", "draw", "away"], ["over25", "under25"], ["bttsYes", "bttsNo"], ["over15", "under15"], ["over35", "under35"]];
   const g = groups.find((x) => x.includes(k));
   if (g && g.every((x) => o[x])) { const s = g.reduce((a, x) => a + 1 / o[x], 0); return (100 / o[k]) / s; }
   return (100 / o[k]) * 0.95;
 }
 
-function candidates(cards, w = 0.5) {
+/** Candidats tennis (vainqueur du match), à partir des matchs ATP à venir avec cotes et probabilités du moteur. */
+function tennisCandidates(rows, w) {
   const out = [];
+  for (const m of rows || []) {
+    if (m.st !== "scheduled" || m.prob == null || !m.odds?.o1 || !m.odds?.o2) continue;
+    for (const side of [1, 2]) {
+      const odd = side === 1 ? m.odds.o1 : m.odds.o2, model = side === 1 ? m.prob : 100 - m.prob, fair = side === 1 ? m.odds.market1 : 100 - m.odds.market1;
+      const blended = Math.round(w * model + (1 - w) * fair);
+      out.push({ fixtureId: "t" + m.id, sport: "Tennis", match: `${m.n1} – ${m.n2}`, league: m.t, kickoff: m.d, key: side === 1 ? "t1" : "t2", market: `Victoire ${side === 1 ? m.n1 : m.n2}`, odd, prob: blended, model, ev: (blended / 100) * odd });
+    }
+  }
+  return out;
+}
+
+function candidates(cards, w = 0.5, tennisRows = []) {
+  const out = tennisCandidates(tennisRows, w);
   for (const c of cards) {
     if (c.fixture.status !== "NS" || !c.model || !c.odds || c.model.sample < 5) continue;
     for (const [k, label] of MARKETS) {
@@ -37,8 +58,8 @@ function candidates(cards, w = 0.5) {
   return out;
 }
 
-function choose(cards, w) {
-  const cand = candidates(cards, w);
+function choose(cards, w, tennisRows) {
+  const cand = candidates(cards, w, tennisRows);
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
   const safe = cand.filter((x) => x.odd >= 1.15 && x.odd < 1.7 && x.prob >= 60 && x.ev >= 0.97).sort(byEv)[0] || null;
   const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 0.98 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
@@ -70,28 +91,30 @@ function fallbackText(p) {
 }
 
 /** Génère et publie les paris du jour (une seule fois par jour). */
-export async function generatePicks(date, cards, slimCard, w = 0.5) {
+export async function generatePicks(date, cards, slimCard, w = 0.5, tennisRows = []) {
   const m = meta();
   if (await m.get(`picks:${date}`, { type: "json" })) return null;
   const nsWithOdds = cards.filter((c) => c.fixture.status === "NS" && c.odds).length;
   const ns = cards.filter((c) => c.fixture.status === "NS").length;
   const firstKick = Math.min(...cards.filter((c) => c.fixture.status === "NS").map((c) => c.fixture.ts * 1000));
   const soon = firstKick - Date.now() < 2.5 * 3600e3;
-  if (!ns || (nsWithOdds / ns < 0.7 && !soon)) return null; // on attend d'avoir les cotes de la plupart des matchs
-  const picks = choose(cards, w);
+  const tennisReady = (tennisRows || []).some((m) => m.st === "scheduled" && m.odds);
+  if (!ns && !tennisReady) return null;
+  if (ns && nsWithOdds / ns < 0.7 && !soon) return null; // on attend d'avoir les cotes de la plupart des matchs de foot
+  const picks = choose(cards, w, tennisRows);
   if (!picks.length) { await m.setJSON(`picks:${date}`, { t: Date.now(), ids: [], none: true }); return []; }
   const ids = [];
   const units = { safe: 2, medium: 1, fun: 0.5 };
   for (const p of picks) {
     const id = newIdSafe();
     const bet = {
-      id, date, sport: "Foot", cat: p.cat,
+      id, date, sport: [...new Set(p.selections.map((x) => x.sport || "Foot"))].length > 1 ? "Multi" : p.selections[0].sport || "Foot", cat: p.cat,
       match: p.selections.map((s) => s.match).join(" · "),
       bet: p.selections.length > 1 ? "Combiné : " + p.selections.map((s) => s.market).join(" + ") : p.selections[0].market,
       odds: p.odds, units: units[p.cat], prob: p.prob,
       analysis: fallbackText(p), aiPending: aiEnabled(),
       status: "pending", author: "Agent IA", createdAt: Date.now(),
-      auto: { selections: p.selections.map(({ fixtureId, key, market, odd, prob, match, kickoff }) => ({ fixtureId, key, market, odd, prob, match, kickoff })) },
+      auto: { selections: p.selections.map(({ fixtureId, key, market, odd, prob, match, kickoff, sport }) => ({ fixtureId, key, market, odd, prob, match, kickoff, sport: sport || "Foot" })) },
     };
     await bets().setJSON(id, bet);
     ids.push(id);
@@ -113,7 +136,7 @@ export async function enrichPicks(cards, slimCard) {
     paris: pending.map((b) => ({ id: b.id, categorie: { safe: "Safe", medium: "Fun", fun: "Ultra fun" }[b.cat], cote_totale: b.odds, probabilite_estimee_pct: b.prob, selections: b.auto.selections.map((s) => ({ match: s.match, pari: s.market, cote: s.odd, proba_pct: s.prob })) })),
     matchs: cards.filter((c) => involved.has(c.fixture.id)).map(slimCard),
   };
-  const r = await analyse(null, 0, `Pour chaque pari ci-dessous, écris un paragraphe de justification de 60 à 100 mots qui commence par une ligne "### " suivie de l'id du pari, en t'appuyant uniquement sur les chiffres fournis (bilans domicile/extérieur, buts, tendances, cotes). Indique la probabilité estimée et rappelle le risque, surtout pour l'Ultra fun.\n\nDonnées (JSON) :\n${JSON.stringify(data).slice(0, 14000)}`);
+  const r = await analyse(null, 0, `Pour chaque pari ci-dessous, écris un paragraphe de justification de 60 à 100 mots qui commence par une ligne "### " suivie de l'id du pari, en t'appuyant uniquement sur les chiffres fournis (bilans domicile/extérieur, buts, tendances, cotes). Indique la probabilité estimée et rappelle le risque, surtout pour l'Ultra fun.\n\nDonnées (JSON) :\n${JSON.stringify(data).slice(0, 14000)}`, "premium");
   const parts = {};
   for (const part of r.text.split(/^###\s*/m).filter(Boolean)) { const id = part.split("\n")[0].trim().replace(/[^a-f0-9]/gi, ""); parts[id] = part.split("\n").slice(1).join("\n").trim(); }
   for (const b of pending) {
@@ -125,18 +148,29 @@ export async function enrichPicks(cards, slimCard) {
   }
 }
 
-const wins = (key, gh, ga) => ({ home: gh > ga, draw: gh === ga, away: gh < ga, over25: gh + ga > 2, under25: gh + ga < 3, bttsYes: gh > 0 && ga > 0, bttsNo: gh === 0 || ga === 0 }[key]);
+const wins = (key, gh, ga) => ({ home: gh > ga, draw: gh === ga, away: gh < ga, over25: gh + ga > 2, under25: gh + ga < 3, bttsYes: gh > 0 && ga > 0, bttsNo: gh === 0 || ga === 0,
+  over15: gh + ga > 1, under15: gh + ga < 2, over35: gh + ga > 3, under35: gh + ga < 4, dc1X: gh >= ga, dcX2: gh <= ga, dc12: gh !== ga }[key]);
 
 /** Règle automatiquement les paris de l'agent une fois les matchs terminés. */
 export async function settlePicks() {
   const store = bets();
   const { blobs } = await store.list();
   const idx = await loadIndex();
+  let atp = null;
   for (const { key } of blobs) {
     const b = await store.get(key, { type: "json" });
     if (!b?.auto || b.status !== "pending") continue;
     let allDone = true, allWon = true;
     for (const s of b.auto.selections) {
+      if (String(s.fixtureId).startsWith("t")) {
+        atp ||= await loadAtp();
+        const m = atp.matches?.[String(s.fixtureId).slice(1)];
+        if (m?.st === "W") { b.status = "void"; continue; }
+        if (!m || !(m.st === "F" || m.st === "R") || !m.w) { allDone = false; continue; }
+        if ((s.key === "t1") !== (m.w === "a")) allWon = false;
+        s.result = m.score || m.sets.map((x) => `${x[0]}-${x[1]}`).join(" ");
+        continue;
+      }
       let f = idx.fixtures[s.fixtureId];
       if (!f || !FIN.has(f.status)) {
         const day = (await meta().get(`day:${b.date}`, { type: "json" }))?.fixtures || [];

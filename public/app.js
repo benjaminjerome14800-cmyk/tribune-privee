@@ -551,6 +551,7 @@ function vTennis() {
   ${errBox("tn" + S.tour)}
   ${d?.manual ? `<div class="notice"><div><b>Fiches saisies par les admins.</b> La source automatique ne répond pas pour l'instant.</div></div>` : ""}
   ${d && !d.manual && !d.matchesTier ? `<div class="notice"><div><b>Classement officiel uniquement pour l'instant.</b> Les matchs du jour, les résultats de la saison, les duels et les values tennis s'activent automatiquement avec l'abonnement BALLDONTLIE qui inclut les matchs : il suffit de mettre la nouvelle clé dans Netlify.</div></div>` : ""}
+  ${d?.engine && !d.goat ? `<div class="notice"><div><b>Stats au service et au retour non disponibles avec la formule actuelle.</b> Elles s'activent avec la formule GOAT de BALLDONTLIE. En attendant, les probabilités reposent sur le classement Elo.</div></div>` : ""}
   ${d?.matchesTier && !d.seasonComplete ? `<div class="notice"><div><b>Chargement de la saison 2026 : ${d.matchesCount} matchs récupérés${d.progress ? ` (${Math.round((d.progress.done / d.progress.total) * 100)} %)` : ""}.</b> Le site récupère tout seul la saison complète, les stats s'affinent au fil du chargement.</div></div>` : ""}
   ${!d ? skel(4) : tab === "jour" ? `${vals.length ? valuesHtml(vals.slice(0, 3), true) : ""}${d.today?.length ? tennisToday(d.today) : empty("Pas de match aujourd'hui dans les tournois suivis.")}${d.tournaments?.length ? tournamentsHtml(d.tournaments) : ""}`
   : tab === "values" ? valuesPage(d)
@@ -576,8 +577,8 @@ function valuesPage(d) {
 function tennisToday(list) {
   const side = (m, k) => { const fin = m.st === "final"; const id = m["p" + k]; return `<div class="tside ${fin && m.w !== id ? "lose" : ""}">${avatar({ photo: m["ph" + k], name: m["n" + k] })}<div style="min-width:0"><div class="tn">${esc(m["n" + k])}${fin && m.w === id ? " ✓" : ""}</div><div class="dim" style="font-size:.72rem">${m["r" + k] ? "n° " + m["r" + k] : "non classé top 150"}</div></div><div class="tright">${m.prob != null ? `<b class="mono tp">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}</div></div>`; };
   const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
-    return `<button class="tmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)}"><div class="tmeta"><span class="mtime ${live ? "live" : ""}">${live ? "Live" : fin ? "Fin" : (m.day && m.day !== parisToday() ? "Demain " : "") + fmtTime(m.d)}</span><span class="dim">${esc(m.t)} · ${esc(m.r)}</span><span class="pill neutral"><i class="s-${esc(m.s)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[m.s] || ""}</span>${m.value ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}</div>
-    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div></button>`; };
+    return `<button class="tmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}"><div class="tmeta"><span class="mtime ${live ? "live" : ""}">${live ? "Live" : fin ? "Fin" : (m.day && m.day !== parisToday() ? "Demain " : "") + fmtTime(m.d)}</span><span class="dim">${esc(m.t)} · ${esc(m.r)}</span><span class="pill neutral"><i class="s-${esc(m.s)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[m.s] || ""}</span>${m.value ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}</div>
+    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}${m.model?.proj ? `<div class="dim" style="font-size:.74rem">≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0].join(" : ")} %</div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div></button>`; };
   return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · % = chances de victoire (modèle Elo 2026)${list.some((m) => m.odds) ? " · chiffre de droite = cote" : ""} · clique pour le duel</span></div><div class="tgrid">${list.map(row).join("")}</div></section>`;
 }
 function tournamentsHtml(list) {
@@ -608,6 +609,8 @@ function vTPlayer(id) {
   <section class="card flush" ${p.recent?.length ? "" : "hidden"}><div class="card-head" style="padding:16px 16px 0"><h2>Derniers matchs</h2></div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Tour</th><th>Adversaire</th><th>Score</th><th></th></tr></thead><tbody>${(p.recent || []).map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.r)}</td><td>${m.opp ? `<a href="#tennis-${S.tour}~${esc(m.opp)}">${esc(m.oppName)}</a>` : esc(m.oppName)}</td><td class="mono">${esc(m.sc)}</td><td>${form(m.won ? "V" : "D")}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 const IDX_INFO = {
+  service: "Points gagnés au service, corrigés du niveau des adversaires (rang parmi les joueurs du circuit, 100 = le meilleur).",
+  retour: "Points gagnés au retour, corrigés du niveau des adversaires (rang parmi les joueurs du circuit, 100 = le meilleur).",
   domination: "Part des jeux gagnés sur la saison (40 % = 0, 60 % = 100).",
   clutch: "Tie-breaks et sets décisifs gagnés (lissé quand l'échantillon est petit).",
   forme: "Victoires sur les 10 derniers matchs (lissé).",
@@ -633,22 +636,35 @@ function h2hHtml(h) {
   const hasNew = a.idx && Object.keys(a.idx).length && b.idx && Object.keys(b.idx).length;
   const surfIdx = (p) => p.idx?.[sf] ?? null;
   return `<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<b>${esc(a.name)}</b><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span></div>
-  <div class="dmid">${h.prob != null ? `<div class="big mono">${h.prob}<small>%</small> <span class="dim">–</span> ${100 - h.prob}<small>%</small></div><div class="muted" style="font-size:.78rem">chances de victoire sur ${(SURF_FR[sf] || sf).toLowerCase()} (modèle Elo 2026)</div><div class="pbar" style="margin-top:8px"><i style="width:${h.prob}%"></i></div>` : ""}<div class="muted" style="font-size:.8rem;margin-top:8px">Face-à-face 2026 : <b style="color:var(--ink)">${wa} - ${wb}</b></div></div>
+  <div class="dmid">${h.prob != null ? `<div class="big mono">${h.prob}<small>%</small> <span class="dim">–</span> ${100 - h.prob}<small>%</small></div><div class="muted" style="font-size:.78rem">chances de victoire sur ${(SURF_FR[sf] || sf).toLowerCase()} ${h.model ? "(Elo + modèle point par point)" : "(modèle Elo)"}</div><div class="pbar" style="margin-top:8px"><i style="width:${h.prob}%"></i></div>` : ""}<div class="muted" style="font-size:.8rem;margin-top:8px">Face-à-face ${h.career ? `en carrière : <b style="color:var(--ink)">${h.career.a} - ${h.career.b}</b> · saison` : "2026"} : <b style="color:var(--ink)">${wa} - ${wb}</b></div></div>
   <div class="dp">${avatar(b, "lg")}<b>${esc(b.name)}</b><span class="muted mono">${b.rank ? "n° " + b.rank : "non classé top 150"}${b.elo ? " · Elo " + b.elo : ""}</span></div></div>
   ${hasNew ? `<section class="card"><h3 style="margin-bottom:6px">Index de performance</h3><div class="muted" style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:6px"><span>${esc(a.name)}</span><span>${esc(b.name)}</span></div>
-    ${duelBars([["Domination (jeux)", a.idx.domination, b.idx.domination, IDX_INFO.domination], ["Clutch", a.idx.clutch, b.idx.clutch, IDX_INFO.clutch], ["Forme", a.idx.forme, b.idx.forme, IDX_INFO.forme], ["Sur " + (SURF_FR[sf] || sf).toLowerCase(), surfIdx(a), surfIdx(b), IDX_INFO.surface], ["Global", a.idx.global, b.idx.global, IDX_INFO.global]], a, b)}</section>
+    ${duelBars([...(a.idx.service != null && b.idx.service != null ? [["Service", a.idx.service, b.idx.service, IDX_INFO.service], ["Retour", a.idx.retour, b.idx.retour, IDX_INFO.retour]] : []), ["Domination (jeux)", a.idx.domination, b.idx.domination, IDX_INFO.domination], ["Clutch", a.idx.clutch, b.idx.clutch, IDX_INFO.clutch], ["Forme", a.idx.forme, b.idx.forme, IDX_INFO.forme], ["Sur " + (SURF_FR[sf] || sf).toLowerCase(), surfIdx(a), surfIdx(b), IDX_INFO.surface], ["Global", a.idx.global, b.idx.global, IDX_INFO.global]], a, b)}</section>
+  ${h.model ? projHtml(h, a, b) : ""}
   <section class="card"><h3 style="margin-bottom:10px">Moments clés</h3>${vsRows([["Jeux gagnés", a.games, b.games, "%"], ["Sets gagnés", a.sets, b.sets, "%"], ["Tie-breaks gagnés", a.tb?.pct, b.tb?.pct, "%"], ["Sets décisifs gagnés", a.dec?.pct, b.dec?.pct, "%"], ["Gagne après avoir perdu le 1er set", a.comeback?.pct, b.comeback?.pct, "%"], ["Gagne après avoir pris le 1er set", a.lead?.pct, b.lead?.pct, "%"]], a.name, b.name)}
     <p class="dim" style="font-size:.76rem;margin-top:8px">Tie-breaks : ${rec(a.tb)} / ${rec(b.tb)} · Sets décisifs : ${rec(a.dec)} / ${rec(b.dec)} · Après 1er set perdu : ${rec(a.comeback)} / ${rec(b.comeback)}</p></section>
   <div class="grid2">${tierBox(a, sf)}${tierBox(b, sf)}</div>` : ""}
-  <section class="card"><h3 style="margin-bottom:10px">Par surface</h3>${vsRows([["Victoires (saison)", a.winPct, b.winPct, "%"], ["Sur dur", sp(a, "Hard"), sp(b, "Hard"), "%"], ["Sur terre battue", sp(a, "Clay"), sp(b, "Clay"), "%"], ["Sur gazon", sp(a, "Grass"), sp(b, "Grass"), "%"], ...(a.serve || b.serve ? [["Points gagnés 1re balle", a.serve?.firstWon, b.serve?.firstWon, "%"], ["Points gagnés 2e balle", a.serve?.secondWon, b.serve?.secondWon, "%"], ["Balles de break sauvées", a.serve?.bpSaved, b.serve?.bpSaved, "%"]] : [])], a.name, b.name)}</section>
+  <section class="card"><h3 style="margin-bottom:10px">Par surface</h3>${vsRows([["Victoires (saison)", a.winPct, b.winPct, "%"], ["Sur dur", sp(a, "Hard"), sp(b, "Hard"), "%"], ["Sur terre battue", sp(a, "Clay"), sp(b, "Clay"), "%"], ["Sur gazon", sp(a, "Grass"), sp(b, "Grass"), "%"], ...(a.serve || b.serve ? [["1res balles", a.serve?.first, b.serve?.first, "%"], ["Points gagnés 1re balle", a.serve?.firstWon, b.serve?.firstWon, "%"], ["Points gagnés 2e balle", a.serve?.secondWon, b.serve?.secondWon, "%"], ["Balles de break sauvées", a.serve?.bpSaved, b.serve?.bpSaved, "%"], ["Retours gagnés sur 1re balle", a.serve?.ret1, b.serve?.ret1, "%"], ["Retours gagnés sur 2e balle", a.serve?.ret2, b.serve?.ret2, "%"], ["Balles de break converties", a.serve?.bpConv, b.serve?.bpConv, "%"], ["Aces par match", a.serve?.acesPerMatch, b.serve?.acesPerMatch], ["Doubles fautes par match", a.serve?.dfPerMatch, b.serve?.dfPerMatch]] : [])], a.name, b.name)}</section>
   <div id="ai-tennis"><button class="btn" data-aitennis="1" type="button">${I.spark}Analyse IA du duel</button></div>
   ${h.meetings.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Vainqueur</th><th>Score</th></tr></thead><tbody>${h.meetings.map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.winner === a.id ? a.name : b.name)}</td><td class="mono">${esc(m.sc)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucun affrontement entre eux en 2026.</p>`}
-  ${hasNew ? `<p class="dim" style="font-size:.76rem">Calculé à partir des scores de tous les matchs 2026 (source ESPN). Les stats au service (aces, 1res balles, balles de break) ne sont pas disponibles gratuitement et ne sont donc pas affichées.</p>` : ""}`;
+  ${hasNew ? `<p class="dim" style="font-size:.76rem">${h.model ? "Calculé sur les deux dernières saisons ATP : scores, statistiques de chaque match au service et au retour (source BALLDONTLIE)." : "Calculé à partir des scores de la saison. Les stats au service ne sont pas disponibles avec la formule actuelle."}</p>` : ""}`;
 }
 
+function projHtml(h, a, b) {
+  const m = h.model, p = m.proj;
+  const parts = `<div class="tboxes">${[["Modèle Elo", m.elo != null ? m.elo + " %" : "–"], ["Modèle point par point", m.point != null ? m.point + " %" : "–"], ["Estimation finale", (m.prob ?? "–") + " %"]].map(([l, v]) => `<div class="tbox"><small>${l}</small><b>${v}</b><span>${esc(a.name)}</span></div>`).join("")}</div>`;
+  if (!p) return `<section class="card"><h3>Projection du match</h3>${parts}</section>`;
+  const sets = Object.entries(p.sets).sort((x, y) => y[1] - x[1]);
+  return `<section class="card"><div class="card-head"><h3>Projection du match</h3><span class="muted" style="font-size:.8rem">Sur ${(SURF_FR[h.surface] || h.surface).toLowerCase()}, au meilleur des ${h.bestOf || 3} sets</span></div>${parts}
+  ${vsRows([["Points gagnés sur son service (face à cet adversaire)", p.pointA, p.pointB, "%"], ["Jeux de service gagnés", Math.round(p.holdA * 100), Math.round(p.holdB * 100), "%"]], a.name, b.name)}
+  <div class="grid2" style="margin-top:12px"><div><h4 style="margin-bottom:6px">Score en sets</h4>${bars(sets.map(([k, v]) => [k.replace("-", " – ") + (Number(k[0]) > Number(k[2]) ? " pour " + a.name : " pour " + b.name), v]))}</div>
+  <div><h4 style="margin-bottom:6px">Nombre de jeux</h4><p class="muted" style="font-size:.85rem">Environ <b style="color:var(--ink)">${String(p.expectedGames).replace(".", ",")}</b> jeux attendus · tie-break dans le match : <b style="color:var(--ink)">${p.tiebreak} %</b></p>${bars(Object.entries(p.overGames).map(([l, v]) => ["Plus de " + String(l).replace(".", ","), v]))}</div></div>
+  ${m.fatigueShift ? `<p class="dim" style="font-size:.78rem">Correction de fatigue appliquée (temps passé sur le court dans le tournoi) : ${m.fatigueShift > 0 ? "+" : ""}${Math.round(m.fatigueShift * 25)} points environ.</p>` : ""}
+  <p class="dim" style="font-size:.76rem">Méthode : points gagnés au service et au retour de chaque joueur sur la surface (matchs récents pondérés, corrigés du niveau des adversaires), probabilité de gagner chaque jeu, tie-break et set calculée exactement, puis combinée au classement Elo. Une projection n'est pas une certitude.</p></section>`;
+}
 async function runDuel(a, b, surf, scroll = true) {
   S.h2h.s = surf || "Hard";
-  S.h2h.res = await api(`/api/tennis?tour=${S.tour}&h2h=${encodeURIComponent(a)},${encodeURIComponent(b)}&s=${S.h2h.s}`);
+  S.h2h.res = await api(`/api/tennis?tour=${S.tour}&h2h=${encodeURIComponent(a)},${encodeURIComponent(b)}&s=${S.h2h.s}&bo=${S.h2h.bo || 3}`);
   render(); if ($("#h2h-a")) { $("#h2h-a").value = a; $("#h2h-b").value = b; }
   if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -846,7 +862,7 @@ document.addEventListener("click", async (e) => {
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
     if (d.aimatch) return aiRun({ mode: "match", id: d.aimatch }, d.aitarget ? "#" + d.aitarget : "#ai-match");
     if (d.aiteam) return aiRun({ mode: "team", id: d.aiteam }, "#ai-team");
-    if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, probabilite_elo_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
+    if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, meilleur_des_sets: h.bestOf || 3, modele: h.model || null, face_a_face_carriere: h.career || null, probabilite_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
     if (d.suggest) return ask(d.suggest);
     if (d.proof) return openProof(d.proof);
     if (d.addproof) return openProofEditor(d.addproof);
@@ -855,7 +871,7 @@ document.addEventListener("click", async (e) => {
     if (d.team) { closeModal(); location.hash = "equipe-" + d.team; return; }
     if (d.copy != null) { e.stopPropagation(); try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié ✓"; } catch { el.textContent = "Copie impossible"; } setTimeout(() => (el.textContent = "Copier le pari"), 2000); return; }
     if (d.ttab) { S.tTab = d.ttab; render(); window.scrollTo({ top: 0 }); return; }
-    if (d.tduel) { const [a, b, sf] = d.tduel.split(","); S.tTab = "duel"; if (S.view !== "tennis") { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
+    if (d.tduel) { const [a, b, sf, bo] = d.tduel.split(","); S.h2h.bo = bo || 3; S.tTab = "duel"; if (S.view !== "tennis") { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
     if (d.tplayer) { location.hash = `tennis-${S.tour}~${d.tplayer}`; return; }
     if (d.league) {
       S.league = Number(d.league); render();
@@ -893,7 +909,7 @@ document.addEventListener("submit", async (e) => {
   try {
     if (f.id === "f-ask") { const q = v("ask-q").trim(); if (q) await ask(q); return; }
     if (f.id === "f-h2h") {
-      const a = v("h2h-a"), b = v("h2h-b"); S.h2h.s = v("h2h-s") || "Hard";
+      const a = v("h2h-a"), b = v("h2h-b"); S.h2h.s = v("h2h-s") || "Hard"; S.h2h.bo = 3;
       if (a === b) throw new Error("Choisis deux joueurs différents.");
       return runDuel(a, b, S.h2h.s, false);
     }

@@ -66,7 +66,16 @@ async function storeDetails(f, statistics, events, players, idx) {
     .map((e) => ({ min: e.time?.elapsed, extra: e.time?.extra || null, team: e.team?.id, type: e.type, detail: e.detail, player: e.player?.name || "", assist: e.assist?.name || "" }));
   // Sans événements (mode économique), on reconstitue les buteurs à partir des stats joueurs.
   const scorers = ev.length ? null : lines.filter((l) => l.g > 0).map((l) => ({ team: l.team, player: l.name, goals: l.g }));
-  await detStore().setJSON(String(f.id), { id: f.id, stats: teamStats(statistics), events: ev, scorers, players: lines });
+  const ts = teamStats(statistics);
+  await detStore().setJSON(String(f.id), { id: f.id, stats: ts, events: ev, scorers, players: lines });
+  // Résumé des buts attendus (xG) par équipe, pour le modèle de match
+  for (const [me, op] of [[f.home.id, f.away.id], [f.away.id, f.home.id]]) {
+    if (ts[me]?.xg == null || ts[op]?.xg == null) continue;
+    const st = getStore("xg"), key = String(me);
+    const cur = (await st.get(key, { type: "json" })) || { m: [] };
+    cur.m = [...cur.m.filter((x) => x.fid !== f.id), { fid: f.id, ts: f.ts, xgf: ts[me].xg, xga: ts[op].xg }].sort((a, b) => b.ts - a.ts).slice(0, 40);
+    await st.setJSON(key, cur);
+  }
   for (const teamId of [f.home.id, f.away.id]) {
     const key = String(teamId);
     const cur = (await plStore().get(key, { type: "json" })) || { fixtures: {} };

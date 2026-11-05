@@ -1,6 +1,8 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
 import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
+import { atpEngine, predict } from "../lib/tennis-model.mjs";
+import { bdlKey, headToHead } from "../lib/bdl-atp.mjs";
 
 /* Données tennis gratuites : fichiers publics de Jeff Sackmann (Tennis Abstract), licence CC BY-NC-SA 4.0.
    Utilisation non commerciale uniquement, avec attribution : à remplacer par une source sous licence
@@ -269,6 +271,15 @@ function surfaceStats(players, matchData, rankOf) {
 
 /** Classement officiel + données saisies par les admins (surfaces, service, analyse), rapprochées par le nom. */
 export async function combined(tour, { refresh = false } = {}) {
+  // Moteur ATP complet avec les formules BALLDONTLIE payantes (matchs + stats de match)
+  if (tour === "atp" && bdlKey()) {
+    try {
+      const r = await bdl("atp").catch(() => null);
+      const ranks = (r?.players || []).map((p) => ({ ...p, bid: Number(String(p.id).slice(1)) }));
+      const e = await atpEngine({ refresh, ranks });
+      if (e?.players?.length) return e;
+    } catch {}
+  }
   if (espnAllowed()) { try { const e = await espnTour(tour, { refresh }); if (e.players.length) return e; } catch {} }
   return combinedOld(tour);
 }
@@ -345,12 +356,19 @@ export default async (req) => {
       const meet = d.h2hMatches.filter((m) => (m[5] === a && m[6] === b) || (m[5] === b && m[6] === a))
         .map(([dd, t, s, r, sc, w]) => ({ d: dd, t, s, r, sc, winner: w }));
       const surface = ["Hard", "Clay", "Grass"].includes(u.searchParams.get("s")) ? u.searchParams.get("s") : "Hard";
+      if (d.engine && pa.bid && pb.bid) {
+        const bestOf = u.searchParams.get("bo") === "5" ? 5 : 3;
+        const pr = predict(pa, pb, { surface, bestOf, avg: d.avg });
+        const career = await headToHead(pa.bid, pb.bid).catch(() => null);
+        return json({ a: pa, b: pb, meetings: meet, lastMatch: null, surface, bestOf, prob: pr?.prob ?? null, model: pr, career: career ? { a: career[pa.bid] ?? 0, b: career[pb.bid] ?? 0 } : null });
+      }
       return json({ a: pa, b: pb, meetings: meet, lastMatch: d.lastMatch, surface, prob: matchProb(pa, pb, surface) });
     }
     return json({
       ...(pub ? { publicView: true } : {}),
       tour, source: d.source || "", progress: d.progress || null, values: pub ? [] : d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: (d.today || []).map((m) => (pub ? { ...m, prob: null, odds: null, value: null } : m)), tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
-      players: d.players.map(({ recent, ...p }) => p),
+      engine: !!d.engine, goat: !!d.goat, statsCount: d.statsCount || 0,
+      players: d.players.map(({ recent, sr, ...p }) => p),
     });
   } catch (e) {
     return json({ error: e.message }, 502);

@@ -16,7 +16,9 @@ export default async () => {
   try { const y = (await meta().get(`day:${addDays(date, -1)}`, { type: "json" }))?.fixtures || []; await recordCards(cards, y); } catch {}
   try { await settlePicks(); } catch {}
   try { await reviewPicks(cards, w); } catch {}
-  try { await generatePicks(date, cards, slim, w); } catch {}
+  let atpRows = [];
+  try { const t = await combined("atp"); if (t?.engine) atpRows = t.today || []; } catch {}
+  try { await generatePicks(date, cards, slim, w, atpRows); } catch {}
   if (!aiEnabled() || left() < 4000) return;
   try { await enrichPicks(cards, slim); } catch {}
   if (left() < 4000) return;
