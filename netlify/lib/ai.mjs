@@ -46,7 +46,7 @@ async function claude(tier, userContent) {
     method: "POST",
     headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: CLAUDE[tier] || CLAUDE.standard, max_tokens: 1400, temperature: 0.3,
+      model: CLAUDE[tier] || CLAUDE.standard, max_tokens: 1400,
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], // consignes mises en cache : moins cher à chaque appel
       messages: [{ role: "user", content: userContent }],
     }),
@@ -128,7 +128,7 @@ export async function agentRun(history, tools, runTool, onStep) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 2000, temperature: 0.2, system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
+      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 2000, system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude : " + (j.error?.message || r.status));
