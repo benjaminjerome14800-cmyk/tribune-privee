@@ -33,7 +33,10 @@ export default async (req) => {
     bets.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt);
     // Les mises restent privées : seuls les admins les reçoivent. Le public reçoit le résultat en % (ROI).
     if (user.role !== "admin") bets = bets.map(({ units, settledBy, ...b }) => ({ ...b, ret: b.status === "won" ? b.odds - 1 : b.status === "lost" ? -1 : 0 }));
-    return json({ bets, history: [], roi: roi(await listAll("bets")) });
+    const all = await listAll("bets");
+    const clvs = all.flatMap((b) => (b.auto?.selections || []).filter((x) => x.close && x.odd).map((x) => x.odd / x.close - 1));
+    const clv = clvs.length ? { avg: Math.round((clvs.reduce((a, c) => a + c, 0) / clvs.length) * 1000) / 10, n: clvs.length, beat: Math.round((clvs.filter((x) => x > 0).length / clvs.length) * 100) } : null;
+    return json({ bets, history: [], roi: roi(all), clv });
   }
 
   const { user, error } = await guard(req, "admin");

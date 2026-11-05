@@ -49,6 +49,7 @@ const compact = (m) => ({
   score: m.score || "", min: minutes(m.duration), n: m.number_of_sets || null,
   st: m.is_live ? "L" : m.status_state === "final" || m.status_state === "post" ? "F" : /walkover|w\/o/i.test(m.match_status || "") ? "W" : /retir/i.test(m.match_status || "") ? "R" : m.status_state === "in_progress" ? "L" : "P",
   ms: m.match_status || "", gs: [m.player1_game_score ?? null, m.player2_game_score ?? null],
+  srv: m.server == null ? null : typeof m.server === "object" ? (m.server.id === m.player1?.id ? 1 : m.server.id === m.player2?.id ? 2 : null) : m.server === m.player1?.id ? 1 : m.server === m.player2?.id ? 2 : Number(m.server) || null,
 });
 
 export async function loadAtp() {

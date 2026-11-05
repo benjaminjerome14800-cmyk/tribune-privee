@@ -66,8 +66,9 @@ export function projectMatch(pa, pb, bestOf = 3) {
   const need = bestOf === 5 ? 3 : 2;
   const sd = { 1: setDist(pa, pb, true), 0: setDist(pa, pb, false) };
   // États : (sets A, sets B, A sert en premier, au moins un tie-break) → distribution du nombre de jeux joués
-  let states = new Map([["0,0,1,0", new Map([[0, 0.5]])], ["0,0,0,0", new Map([[0, 0.5]])]]);
-  const res = { win: 0, sets: {}, games: new Map(), tb: 0 };
+  let states = new Map([["0,0,1,0", new Map([["0|0", 0.5]])], ["0,0,0,0", new Map([["0|0", 0.5]])]]);
+  const res = { win: 0, sets: {}, games: new Map(), diff: new Map(), tb: 0, firstSet: 0 };
+  for (const af of [1, 0]) for (const x of sd[af]) if (x.a) res.firstSet += 0.5 * x.pr;
   for (let played = 0; played < 2 * need - 1; played++) {
     const next = new Map();
     for (const [key, dist] of states) {
@@ -75,18 +76,21 @@ export function projectMatch(pa, pb, bestOf = 3) {
       for (const s of sd[af]) {
         const nsa = sa + (s.a ? 1 : 0), nsb = sb + (s.a ? 0 : 1), g = s.ga + s.gb;
         const naf = g % 2 === 0 ? af : 1 - af, ntb = tb || s.tb ? 1 : 0;
+        const dd = s.ga - s.gb;
         if (nsa === need || nsb === need) {
-          for (const [games, pr] of dist) {
-            const p = pr * s.pr, tg = games + g;
+          for (const [gk, pr] of dist) {
+            const [games, diff] = gk.split("|").map(Number);
+            const p = pr * s.pr, tg = games + g, td = diff + dd;
             if (nsa === need) res.win += p;
             res.sets[`${nsa}-${nsb}`] = (res.sets[`${nsa}-${nsb}`] || 0) + p;
             res.games.set(tg, (res.games.get(tg) || 0) + p);
+            res.diff.set(td, (res.diff.get(td) || 0) + p);
             if (ntb) res.tb += p;
           }
         } else {
           const nk = `${nsa},${nsb},${naf},${ntb}`;
           const nd = next.get(nk) || new Map();
-          for (const [games, pr] of dist) nd.set(games + g, (nd.get(games + g) || 0) + pr * s.pr);
+          for (const [gk, pr] of dist) { const [games, diff] = gk.split("|").map(Number); const k2 = `${games + g}|${diff + dd}`; nd.set(k2, (nd.get(k2) || 0) + pr * s.pr); }
           next.set(nk, nd);
         }
       }
@@ -97,10 +101,90 @@ export function projectMatch(pa, pb, bestOf = 3) {
   const lines = bestOf === 5 ? [34.5, 36.5, 38.5, 40.5] : [20.5, 21.5, 22.5, 23.5];
   const over = Object.fromEntries(lines.map((l) => [l, Math.round([...res.games].filter(([g]) => g > l).reduce((s, [, p]) => s + p, 0) * 100)]));
   return {
-    win: res.win, holdA: holdProb(pa), holdB: holdProb(pb),
+    win: res.win, holdA: holdProb(pa), holdB: holdProb(pb), firstSet: res.firstSet,
     sets: Object.fromEntries(Object.entries(res.sets).map(([k, v]) => [k, Math.round(v * 100)])),
-    expectedGames: r1(exp), overGames: over, tiebreak: Math.round(res.tb * 100),
+    setsExact: res.sets, gamesDist: Object.fromEntries(res.games), diffDist: Object.fromEntries(res.diff),
+    expectedGames: r1(exp), overGames: over, tiebreak: Math.round(res.tb * 100), tiebreakExact: res.tb,
   };
+}
+
+/* ----- Probabilité en direct, recalculée à partir du score exact ----- */
+/** Probabilité que le serveur gagne le jeu à partir du score en points (a = points du serveur, b = du relanceur). */
+function gameFrom(p, a, b) {
+  const q = 1 - p, deuce = (p * p) / (p * p + q * q);
+  const memo = new Map();
+  const f = (x, y) => {
+    if (x >= 4 && x - y >= 2) return 1;
+    if (y >= 4 && y - x >= 2) return 0;
+    if (x >= 3 && y >= 3) { if (x === y) return deuce; return x > y ? p + q * deuce : p * deuce; }
+    const k = x * 10 + y; if (memo.has(k)) return memo.get(k);
+    const v = p * f(x + 1, y) + q * f(x, y + 1); memo.set(k, v); return v;
+  };
+  return f(a, b);
+}
+/** Probabilité que A gagne le set depuis (jeux A, jeux B), A servant le prochain jeu ou non, avec la probabilité de gagner le jeu en cours. */
+function setFrom(pa, pb, gA, gB, aServes, pCurA) {
+  const ha = holdProb(pa), hb = holdProb(pb);
+  const memo = new Map();
+  const f = (i, j, aSrv, first) => {
+    if ((i >= 6 && i - j >= 2) || i === 7) return 1;
+    if ((j >= 6 && j - i >= 2) || j === 7) return 0;
+    if (i === 6 && j === 6) return aSrv ? tiebreakProb(pa, pb) : 1 - tiebreakProb(pb, pa);
+    const k = `${i},${j},${aSrv}`;
+    if (!first && memo.has(k)) return memo.get(k);
+    const pw = first && pCurA != null ? pCurA : aSrv ? ha : 1 - hb;
+    const v = pw * f(i + 1, j, !aSrv, false) + (1 - pw) * f(i, j + 1, !aSrv, false);
+    if (!first) memo.set(k, v);
+    return v;
+  };
+  return f(gA, gB, aServes, true);
+}
+const PTS = { "0": 0, "15": 1, "30": 2, "40": 3, "A": 4, "AD": 4 };
+/** state : { setsA, setsB, gamesA, gamesB, ptsA, ptsB ("0","15","30","40","AD"), aServing, bestOf } */
+export function liveWinProb(pa, pb, st) {
+  const need = st.bestOf === 5 ? 3 : 2;
+  const a = PTS[String(st.ptsA ?? "0").toUpperCase()] ?? 0, b = PTS[String(st.ptsB ?? "0").toUpperCase()] ?? 0;
+  const inTb = st.gamesA === 6 && st.gamesB === 6;
+  let pSet;
+  if (inTb) pSet = st.aServing ? tiebreakProb(pa, pb) : 1 - tiebreakProb(pb, pa); // approximation : tie-break pris depuis le début
+  else {
+    const pCur = st.aServing ? gameFrom(pa, a, b) : 1 - gameFrom(pb, b, a);
+    pSet = setFrom(pa, pb, st.gamesA, st.gamesB, st.aServing, pCur);
+  }
+  const pSetFresh = 0.5 * (setDist(pa, pb, true).filter((x) => x.a).reduce((s, x) => s + x.pr, 0) + setDist(pa, pb, false).filter((x) => x.a).reduce((s, x) => s + x.pr, 0));
+  const memo = new Map();
+  const m = (sa, sb) => {
+    if (sa === need) return 1; if (sb === need) return 0;
+    const k = sa * 10 + sb; if (memo.has(k)) return memo.get(k);
+    const v = pSetFresh * m(sa + 1, sb) + (1 - pSetFresh) * m(sa, sb + 1); memo.set(k, v); return v;
+  };
+  return pSet * m(st.setsA + 1, st.setsB) + (1 - pSet) * m(st.setsA, st.setsB + 1);
+}
+
+/** Toutes les cotes « justes » (sans marge) d'un match de tennis, à partir de la projection. */
+export function tennisFairMarkets(proj, nA, nB, bestOf = 3) {
+  if (!proj) return [];
+  const out = [];
+  const add = (group, label, p) => { if (p > 0.001 && p < 0.999) out.push({ group, label, prob: Math.round(p * 1000) / 10, fair: Math.round((1 / p) * 100) / 100 }); };
+  add("Vainqueur", nA, proj.win); add("Vainqueur", nB, 1 - proj.win);
+  add("1er set", nA, proj.firstSet); add("1er set", nB, 1 - proj.firstSet);
+  const need = bestOf === 5 ? 3 : 2;
+  for (const [k, v] of Object.entries(proj.setsExact).sort((x, y) => y[1] - x[1])) { const [x, y] = k.split("-").map(Number); add("Score en sets", `${x > y ? nA : nB} ${Math.max(x, y)}-${Math.min(x, y)}`, v); }
+  const setsA = Object.entries(proj.setsExact).filter(([k]) => Number(k.split("-")[0]) >= 1).reduce((s, [, v]) => s + v, 0);
+  const setsB = Object.entries(proj.setsExact).filter(([k]) => Number(k.split("-")[1]) >= 1).reduce((s, [, v]) => s + v, 0);
+  add("Gagne au moins un set", nA, setsA); add("Gagne au moins un set", nB, setsB);
+  add("Tie-break dans le match", "Oui", proj.tiebreakExact); add("Tie-break dans le match", "Non", 1 - proj.tiebreakExact);
+  const gd = Object.entries(proj.gamesDist).map(([g, p]) => [Number(g), p]);
+  const lines = bestOf === 5 ? [32.5, 34.5, 36.5, 38.5, 40.5, 42.5] : [18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5];
+  for (const l of lines) { const o = gd.filter(([g]) => g > l).reduce((s, [, p]) => s + p, 0); add("Total de jeux", `Plus de ${String(l).replace(".", ",")}`, o); add("Total de jeux", `Moins de ${String(l).replace(".", ",")}`, 1 - o); }
+  const dd = Object.entries(proj.diffDist).map(([d, p]) => [Number(d), p]);
+  for (const h of [1.5, 2.5, 3.5, 4.5, 5.5]) {
+    add("Handicap jeux", `${nA} −${String(h).replace(".", ",")}`, dd.filter(([d]) => d > h).reduce((s, [, p]) => s + p, 0));
+    add("Handicap jeux", `${nB} −${String(h).replace(".", ",")}`, dd.filter(([d]) => -d > h).reduce((s, [, p]) => s + p, 0));
+    add("Handicap jeux", `${nA} +${String(h).replace(".", ",")}`, dd.filter(([d]) => d > -h).reduce((s, [, p]) => s + p, 0));
+    add("Handicap jeux", `${nB} +${String(h).replace(".", ",")}`, dd.filter(([d]) => -d > -h).reduce((s, [, p]) => s + p, 0));
+  }
+  return out;
 }
 
 /* ----- Construction des profils joueurs ----- */
@@ -208,6 +292,20 @@ export function predict(A, B, ctx) {
     const lg = Math.log(p / (1 - p)) + fat;
     p = 1 / (1 + Math.exp(-lg));
   }
+  // Projection alignée sur la probabilité finale : on ajuste légèrement les points au service des deux joueurs
+  // pour que tous les marchés (sets, jeux, handicap) restent cohérents avec l'estimation finale.
+  if (proj && Math.abs(proj.win - p) > 0.005) {
+    const pa0 = proj.pointA / 100, pb0 = proj.pointB / 100;
+    let lo = -0.12, hi = 0.12, best = proj;
+    for (let k = 0; k < 18; k++) {
+      const d = (lo + hi) / 2;
+      const t = projectMatch(clamp(pa0 + d, 0.35, 0.9), clamp(pb0 - d, 0.35, 0.9), bo);
+      best = t; t.pointA = Math.round(clamp(pa0 + d, 0.35, 0.9) * 1000) / 10; t.pointB = Math.round(clamp(pb0 - d, 0.35, 0.9) * 1000) / 10;
+      if (t.win < p) lo = d; else hi = d;
+      if (Math.abs(t.win - p) < 0.003) break;
+    }
+    proj = best;
+  }
   return { prob: Math.round(p * 100), elo: pElo != null ? Math.round(pElo * 100) : null, point: pPoint != null ? Math.round(pPoint * 100) : null, fatigueShift: Math.round(fat * 100) / 100, proj };
 }
 
@@ -261,6 +359,18 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
       prob: pr?.prob ?? null, model: pr, fatigue: { [m.na]: fatA, [m.nb]: fatB }, odds,
     };
     row.value = m.st === "P" ? tennisValueRow(row, A, B) : null;
+    if (pr?.proj) {
+      row.fair = tennisFairMarkets(pr.proj, m.na, m.nb, bestOf);
+      if (m.st === "L" && m.sets.length && m.srv) {
+        // Probabilité en direct : sets terminés, jeux du set en cours, points du jeu en cours, serveur
+        const done = m.sets.slice(0, -1), curS = m.sets[m.sets.length - 1];
+        const setsA = done.filter((x) => x[0] > x[1]).length, setsB = done.filter((x) => x[1] > x[0]).length;
+        try {
+          const lp = liveWinProb(pr.proj.pointA / 100, pr.proj.pointB / 100, { setsA, setsB, gamesA: curS[0] || 0, gamesB: curS[1] || 0, ptsA: m.gs[0] ?? "0", ptsB: m.gs[1] ?? "0", aServing: m.srv === 1, bestOf });
+          row.liveProb = Math.round(lp * 100);
+        } catch {}
+      }
+    }
     return row;
   }).sort((x, y) => (y.live - x.live) || (x.st === "final") - (y.st === "final") || y.r1 - x.r1);
   const finished = Object.values(st.matches).filter((m) => (m.st === "F" || m.st === "R") && m.w);

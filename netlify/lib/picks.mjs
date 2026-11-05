@@ -3,6 +3,7 @@ import { meta, newIdSafe } from "./picks-util.mjs";
 import { loadIndex } from "./sync.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
+import { getOdds } from "./odds.mjs";
 
 /* Paris publiés automatiquement par l'agent : un Safe (cote < 1,70), un Fun (cote 2 à 4) et un Ultra fun (cote ≥ 4),
    choisis à partir des probabilités du modèle (saison complète) comparées aux cotes. Réglés automatiquement après les matchs. */
@@ -164,8 +165,13 @@ export async function settlePicks() {
     for (const s of b.auto.selections) {
       if (String(s.fixtureId).startsWith("t")) {
         atp ||= await loadAtp();
-        const m = atp.matches?.[String(s.fixtureId).slice(1)];
+        const mid = String(s.fixtureId).slice(1), m = atp.matches?.[mid];
         if (m?.st === "W") { b.status = "void"; continue; }
+        // Cote de clôture (dernière cote relevée avant le début du match) pour la CLV
+        if (!s.close && m && m.st !== "P" && atp.odds?.[mid]?.length) {
+          const os = atp.odds[mid].map((o) => (o.p1 && o.p1 !== m.a ? { a: o.b, b: o.a } : o));
+          s.close = Math.round(Math.max(...os.map((o) => (s.key === "t1" ? o.a : o.b))) * 100) / 100;
+        }
         if (!m || !(m.st === "F" || m.st === "R") || !m.w) { allDone = false; continue; }
         if ((s.key === "t1") !== (m.w === "a")) allWon = false;
         s.result = m.score || m.sets.map((x) => `${x[0]}-${x[1]}`).join(" ");
@@ -207,6 +213,27 @@ export async function reviewPicks(cards, w = 0.5) {
     if (bad) {
       b.status = "void"; b.settledAt = Date.now(); b.settledBy = "Agent IA";
       b.voidReason = `Retiré avant le match : avec les compositions officielles, nos chances pour « ${bad.s.market} » passent de ${bad.s.prob} % à ${bad.prob} %, la cote de ${bad.s.odd.toFixed(2)} ne paie plus assez.`;
+    }
+    if (changed) await store.setJSON(key, b);
+  }
+}
+
+/** Cote de clôture des paris foot : relevée dans les 25 minutes avant le coup d'envoi (pour mesurer la CLV). */
+export async function captureClosing(maxFetch = 3) {
+  const store = bets();
+  const { blobs } = await store.list();
+  let n = 0;
+  for (const { key } of blobs) {
+    if (n >= maxFetch) break;
+    const b = await store.get(key, { type: "json" });
+    if (!b?.auto || b.status !== "pending") continue;
+    let changed = false;
+    for (const s of b.auto.selections) {
+      if (s.close || String(s.fixtureId).startsWith("t") || !s.kickoff) continue;
+      const t = new Date(s.kickoff).getTime() - Date.now();
+      if (t > 25 * 60e3 || t < -5 * 60e3) continue;
+      const o = await getOdds(s.fixtureId, true, 10 * 60e3).catch(() => null); n++;
+      if (o?.[s.key]) { s.close = o[s.key]; changed = true; }
     }
     if (changed) await store.setJSON(key, b);
   }

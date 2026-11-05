@@ -4,7 +4,8 @@ import { loadIndex, getDetails, getTeamPlayers } from "../lib/sync.mjs";
 import { teamProfile, squad } from "../lib/stats.mjs";
 import { fdEnabled, fdIndex, fdYearIndex, headToHead } from "../lib/fd.mjs";
 import { scorerPicks, findSeasonTeam } from "../lib/scorers.mjs";
-import { aiEnabled, analyse, allowQuestion } from "../lib/ai.mjs";
+import { aiEnabled, analyse, allowQuestion, agentAvailable, agentRun } from "../lib/ai.mjs";
+import { TOOLS, runTool } from "../lib/expert.mjs";
 
 /* Agent IA : construit un dossier de statistiques compact, puis demande l'analyse au modèle. */
 
@@ -101,6 +102,26 @@ export default async (req) => {
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
   if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : ajoute la clé GROQ_API_KEY dans Netlify." }, 503);
   const b = await readBody(req);
+  // Agent expert : réponse envoyée en direct (étapes de calcul, puis analyse). Limite d'exécution : 60 s.
+  if (b.mode === "chat" && agentAvailable()) {
+    const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "anon";
+    if (!(await allowQuestion(ip))) return json({ error: "Limite atteinte : 12 questions par heure. Réessaie un peu plus tard." }, 429);
+    const history = (Array.isArray(b.history) ? b.history : []).slice(-8).map((m) => ({ role: m.role === "ai" ? "ai" : "user", text: String(m.text || "").slice(0, 2000) }));
+    if (!history.length || history[history.length - 1].role !== "user") return json({ error: "Question manquante." }, 400);
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(ctrl) {
+        const send = (o) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
+        try {
+          const text = await agentRun(history, TOOLS, runTool, (step) => send({ type: "step", text: step }));
+          send({ type: "answer", text });
+        } catch (e) { send({ type: "error", text: e.message }); }
+        ctrl.close();
+      },
+    });
+    return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (b.mode === "chat") { b.mode = "ask"; b.question = (Array.isArray(b.history) ? b.history : []).slice(-1)[0]?.text || ""; }
   try {
     let d = null, ttl = 3 * 3600e3;
     if (b.mode === "match") d = await matchDossier(b.id);

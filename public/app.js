@@ -207,7 +207,7 @@ const loadYear = (l) => load("yr" + l, async () => { S.year[l] = await api(`/api
 const loadTop = (l) => load("top" + l, async () => { S.top[l] = await api(`/api/football?r=top&league=${l}`); });
 const loadTennis = (t) => load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); });
 const loadTPlayer = (t, id) => load("tp" + id, async () => { S.tPlayer[id] = (await api(`/api/tennis?tour=${t}&id=${encodeURIComponent(id)}`)).player; });
-const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; });
+const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 
 const LOADERS = {
@@ -432,22 +432,42 @@ async function aiRun(payload, target) {
     if (el.isConnected) el.innerHTML = aiBox(md(r.text));
   } catch (e) { if (el.isConnected) el.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
 }
-const SUGGEST = ["Quels matchs d'aujourd'hui ont le plus de chances de dépasser 2,5 buts ?", "Quelle équipe joue le mieux à domicile parmi les matchs de demain ?", "Dans quels matchs à venir les deux équipes ont-elles le plus de chances de marquer ?", "Quel match à venir paraît le plus déséquilibré selon les chiffres ?"];
+const SUGGEST = ["Quelles sont les values du moment, foot et tennis ?", "Quelle est la cote juste d'une victoire du PSG avec plus de 2,5 buts ?", "Sinner contre Alcaraz sur terre battue en 5 sets : qui gagne et en combien de jeux ?", "J'ai trouvé une cote de 2,10 pour le nul ce soir, c'est une value ?", "Marseille à domicile cette saison : combien de matchs à plus de 2,5 buts ?", "Quel est votre bilan et votre CLV ?"];
 function vAgent() {
-  return `<div class="head"><div><span class="eyebrow">Intelligence artificielle</span><h1>Agent IA</h1><p class="lede">Pose une question sur les matchs à venir. L'IA ne juge que les statistiques du site (bilans domicile / extérieur, buts, forme, joueurs) : pas d'avis, pas de rumeurs, pas de certitude.</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Intelligence artificielle</span><h1>Agent IA</h1><p class="lede">Ton analyste personnel. Il ne donne pas d'avis : il calcule. Probabilités de tous les marchés, cote juste d'un combiné (même sur un seul match), duel tennis point par point, tendances sur la saison, vérification d'une cote que tu as trouvée, values du moment et notre bilan. Il montre les calculs qu'il fait.</p></div></div>
   <section class="card chat">
-    <div class="chat-log" id="chat-log">${S.chat.length ? S.chat.map((m) => m.role === "user" ? `<div class="msg user">${esc(m.text)}</div>` : m.error ? `<div class="errbox">${esc(m.text)}</div>` : `<div class="msg ai">${aiBox(md(m.text))}</div>`).join("") : `<div class="empty"><b>Exemples de questions</b><div class="chips" style="flex-wrap:wrap;justify-content:center">${SUGGEST.map((q) => `<button class="chip" data-suggest="${esc(q)}" type="button">${esc(q)}</button>`).join("")}</div></div>`}
-    ${S.loading.ask ? `<div class="msg ai">${aiBox(`<div class="ai-wait"><span class="dot"></span>L'IA analyse les statistiques…</div>`)}</div>` : ""}</div>
+    <div class="chat-log" id="chat-log">${S.chat.length ? S.chat.map((m) => m.role === "user" ? `<div class="msg user">${esc(m.text)}</div>` : m.error ? `<div class="errbox">${esc(m.text)}</div>` : `<div class="msg ai">${aiBox(`${m.steps?.length ? `<details class="steps"><summary>${m.steps.length} calcul${m.steps.length > 1 ? "s" : ""} effectué${m.steps.length > 1 ? "s" : ""}</summary>${m.steps.map((x) => `<div class="step">✓ ${esc(x)}</div>`).join("")}</details>` : ""}${md(m.text)}`)}</div>`).join("") : `<div class="empty"><b>Exemples de questions</b><div class="chips" style="flex-wrap:wrap;justify-content:center">${SUGGEST.map((q) => `<button class="chip" data-suggest="${esc(q)}" type="button">${esc(q)}</button>`).join("")}</div></div>`}
+    ${S.loading.ask ? `<div class="msg ai">${aiBox(`${(S.steps || []).map((x) => `<div class="step">✓ ${esc(x)}</div>`).join("")}<div class="ai-wait"><span class="dot"></span>${S.steps?.length ? "Je continue…" : "L'agent réfléchit…"}</div>`)}</div>` : ""}</div>
     <form id="f-ask" class="ask"><label for="ask-q" class="sr">Ta question</label><input id="ask-q" maxlength="400" placeholder="Ex. : PSG marque-t-il beaucoup à l'extérieur ?" autocomplete="off" required><button class="btn" type="submit" ${S.loading.ask ? "disabled" : ""}>Demander</button></form>
     <p class="dim" style="font-size:.76rem">12 questions par heure. Les réponses sont des lectures statistiques, pas des conseils de mise. Jouer comporte des risques.</p>
   </section>`;
 }
 async function ask(q) {
-  S.chat.push({ role: "user", text: q }); S.loading.ask = true; render();
-  try { const r = await api("/api/agent", { method: "POST", body: JSON.stringify({ mode: "ask", question: q }) }); S.chat.push({ role: "ai", text: r.text }); }
-  catch (e) { S.chat.push({ role: "ai", text: e.message, error: true }); }
-  S.loading.ask = false; render();
-  const log = $("#chat-log"); if (log) log.scrollTop = log.scrollHeight;
+  S.chat.push({ role: "user", text: q }); S.loading.ask = true; S.steps = []; render();
+  const scroll = () => { const log = $("#chat-log"); if (log) log.scrollTop = log.scrollHeight; };
+  try {
+    const r = await fetch("/api/agent", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "chat", history: S.chat.filter((m) => !m.error).slice(-8) }) });
+    if (!r.ok || !(r.headers.get("content-type") || "").includes("ndjson")) {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "L'agent n'a pas pu répondre.");
+      S.chat.push({ role: "ai", text: j.text });
+    } else {
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === "step") { S.steps.push(ev.text); render(); scroll(); }
+          if (ev.type === "answer") S.chat.push({ role: "ai", text: ev.text, steps: S.steps.slice() });
+          if (ev.type === "error") throw new Error(ev.text);
+        }
+      }
+    }
+  } catch (e) { S.chat.push({ role: "ai", text: e.message, error: true }); }
+  S.loading.ask = false; S.steps = []; render(); scroll();
 }
 
 /* ---------- Qui mettre buteur ---------- */
@@ -578,7 +598,7 @@ function tennisToday(list) {
   const side = (m, k) => { const fin = m.st === "final"; const id = m["p" + k]; return `<div class="tside ${fin && m.w !== id ? "lose" : ""}">${avatar({ photo: m["ph" + k], name: m["n" + k] })}<div style="min-width:0"><div class="tn">${esc(m["n" + k])}${fin && m.w === id ? " ✓" : ""}</div><div class="dim" style="font-size:.72rem">${m["r" + k] ? "n° " + m["r" + k] : "non classé top 150"}</div></div><div class="tright">${m.prob != null ? `<b class="mono tp">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}</div></div>`; };
   const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
     return `<button class="tmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}"><div class="tmeta"><span class="mtime ${live ? "live" : ""}">${live ? "Live" : fin ? "Fin" : (m.day && m.day !== parisToday() ? "Demain " : "") + fmtTime(m.d)}</span><span class="dim">${esc(m.t)} · ${esc(m.r)}</span><span class="pill neutral"><i class="s-${esc(m.s)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[m.s] || ""}</span>${m.value ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}</div>
-    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}${m.model?.proj ? `<div class="dim" style="font-size:.74rem">≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0].join(" : ")} %</div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div></button>`; };
+    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}${m.liveProb != null ? `<div class="live-prob"><span class="pill live">En direct</span> ${esc(m.n1)} <b>${m.liveProb} %</b> · ${esc(m.n2)} <b>${100 - m.liveProb} %</b></div>` : ""}${m.model?.proj ? `<div class="dim" style="font-size:.74rem">≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0].join(" : ")} %</div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div></button>`; };
   return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · % = chances de victoire (modèle Elo 2026)${list.some((m) => m.odds) ? " · chiffre de droite = cote" : ""} · clique pour le duel</span></div><div class="tgrid">${list.map(row).join("")}</div></section>`;
 }
 function tournamentsHtml(list) {
@@ -650,6 +670,13 @@ function h2hHtml(h) {
   ${hasNew ? `<p class="dim" style="font-size:.76rem">${h.model ? "Calculé sur les deux dernières saisons ATP : scores, statistiques de chaque match au service et au retour (source BALLDONTLIE)." : "Calculé à partir des scores de la saison. Les stats au service ne sont pas disponibles avec la formule actuelle."}</p>` : ""}`;
 }
 
+/* Cotes justes de tous les marchés, avec vérification instantanée de la cote trouvée chez son bookmaker */
+function fairHtml(list) {
+  const groups = [...new Set(list.map((x) => x.group))];
+  return `<details class="fair" open><summary><b>Toutes les cotes justes</b> <span class="muted" style="font-size:.8rem">· entre la cote de ton bookmaker pour voir tout de suite si c'est une value</span></summary>
+  ${groups.map((g) => `<h4 style="margin:12px 0 6px">${esc(g)}</h4><div class="tablewrap"><table class="fairt"><thead><tr><th>Pari</th><th class="num">Chances</th><th class="num">Cote juste</th><th class="num">Ta cote</th><th>Verdict</th></tr></thead><tbody>${list.filter((x) => x.group === g).map((x) => `<tr><td>${esc(x.label)}</td><td class="num">${String(x.prob).replace(".", ",")} %</td><td class="num"><b>${x.fair.toFixed(2)}</b></td><td class="num"><input class="evin" inputmode="decimal" data-evp="${x.prob}" placeholder="ex. ${(x.fair * 1.08).toFixed(2)}" aria-label="Ta cote pour ${esc(x.label)}"></td><td class="evout"></td></tr>`).join("")}</tbody></table></div>`).join("")}
+  <p class="dim" style="font-size:.76rem">Cote juste = cote sans marge correspondant à nos chances. Une cote supérieure est une value selon le modèle, pas une certitude.</p></details>`;
+}
 function projHtml(h, a, b) {
   const m = h.model, p = m.proj;
   const parts = `<div class="tboxes">${[["Modèle Elo", m.elo != null ? m.elo + " %" : "–"], ["Modèle point par point", m.point != null ? m.point + " %" : "–"], ["Estimation finale", (m.prob ?? "–") + " %"]].map(([l, v]) => `<div class="tbox"><small>${l}</small><b>${v}</b><span>${esc(a.name)}</span></div>`).join("")}</div>`;
@@ -660,6 +687,7 @@ function projHtml(h, a, b) {
   <div class="grid2" style="margin-top:12px"><div><h4 style="margin-bottom:6px">Score en sets</h4>${bars(sets.map(([k, v]) => [k.replace("-", " – ") + (Number(k[0]) > Number(k[2]) ? " pour " + a.name : " pour " + b.name), v]))}</div>
   <div><h4 style="margin-bottom:6px">Nombre de jeux</h4><p class="muted" style="font-size:.85rem">Environ <b style="color:var(--ink)">${String(p.expectedGames).replace(".", ",")}</b> jeux attendus · tie-break dans le match : <b style="color:var(--ink)">${p.tiebreak} %</b></p>${bars(Object.entries(p.overGames).map(([l, v]) => ["Plus de " + String(l).replace(".", ","), v]))}</div></div>
   ${m.fatigueShift ? `<p class="dim" style="font-size:.78rem">Correction de fatigue appliquée (temps passé sur le court dans le tournoi) : ${m.fatigueShift > 0 ? "+" : ""}${Math.round(m.fatigueShift * 25)} points environ.</p>` : ""}
+  ${m.fair?.length ? fairHtml(m.fair) : ""}
   <p class="dim" style="font-size:.76rem">Méthode : points gagnés au service et au retour de chaque joueur sur la surface (matchs récents pondérés, corrigés du niveau des adversaires), probabilité de gagner chaque jeu, tie-break et set calculée exactement, puis combinée au classement Elo. Une projection n'est pas une certitude.</p></section>`;
 }
 async function runDuel(a, b, surf, scroll = true) {
@@ -698,7 +726,8 @@ function vResultats() {
   const hist = S.history || [];
   return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">Tous les paris publiés avant les matchs, gagnés comme perdus. Rien n'est retiré. Le rendement est donné en pourcentage des unités jouées.</p></div></div>
   ${errBox("bets")}
-  <div class="kpis">${kpi(done.length, "paris réglés", true)}${kpi(rate(bets) + " %", "réussite")}${kpi((roi("all") > 0 ? "+" : "") + roi("all") + " %", "rendement (ROI)")}${kpi(avgWin, "cote moyenne gagnante")}</div>
+  <div class="kpis">${kpi(done.length, "paris réglés", true)}${kpi(rate(bets) + " %", "réussite")}${kpi((roi("all") > 0 ? "+" : "") + roi("all") + " %", "rendement (ROI)")}${kpi(avgWin, "cote moyenne gagnante")}${S.clv ? kpi((S.clv.avg > 0 ? "+" : "") + String(S.clv.avg).replace(".", ",") + " %", `CLV moyenne (${S.clv.n} paris)`) : ""}</div>
+  ${S.clv ? `<p class="dim" style="font-size:.8rem">CLV : écart entre la cote à laquelle nous publions et la cote juste avant le match. Positive, elle montre que nous prenons de meilleures cotes que le marché final : c'est l'indicateur de fond suivi par les parieurs professionnels, plus fiable que la réussite sur un petit nombre de paris. Nous battons la cote de clôture sur ${S.clv.beat} % de nos paris.</p>` : ""}
   <div class="cats">${Object.keys(LABEL).map((k) => { const l = bets.filter((b) => b.cat === k); const n = l.filter((b) => b.status === "won" || b.status === "lost").length; return `<div class="cat"><span class="pill ${k}">${LABEL[k]}</span><span><b>${rate(l)} %</b> réussite</span><span><b>${roi(k) > 0 ? "+" : ""}${roi(k)} %</b> ROI</span><span class="dim">${n} pari${n > 1 ? "s" : ""}</span></div>`; }).join("")}</div>
   ${!S.bets ? skel(3) : !bets.length ? empty("Aucun pari publié sur le site pour l'instant.", "Les prochains pronostics apparaîtront ici avant les matchs.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Match · pari</th><th>Niveau</th><th class="num">Cote</th><th class="num">Proba</th>${admin ? '<th class="num">Mise (privé)</th>' : ""}<th>Statut</th><th>Capture</th>${admin ? "<th>Admin</th>" : ""}</tr></thead><tbody>
   ${bets.map((b) => `<tr><td class="mono">${fmtDay(b.date)}</td><td style="white-space:normal;min-width:200px"><b>${esc(b.match)}</b><br><span class="muted">${esc(b.sport)} · ${esc(b.bet)}${b.author === "Agent IA" ? " · agent IA" : ""}</span>${b.voidReason ? `<br><span class="dim" style="font-size:.78rem">${esc(b.voidReason)}</span>` : ""}</td><td><span class="pill ${b.cat}">${LABEL[b.cat]}</span></td><td class="num">${Number(b.odds).toFixed(2)}</td><td class="num">${b.prob != null ? b.prob + " %" : "–"}</td>${admin ? `<td class="num">${b.units ?? "–"} u</td>` : ""}<td class="${STATUS[b.status][1]}">${b.status === "void" && b.voidReason ? "Retiré" : STATUS[b.status][0]}</td><td>${b.proofAt ? `<button class="thumb" data-proof="${proofUrl(b)}" type="button" aria-label="Voir la capture"><img src="${proofUrl(b)}" alt="" loading="lazy"></button>` : '<span class="dim">–</span>'}</td>${admin ? `<td><div class="row-actions">${b.status === "pending" ? `<button class="btn ghost" data-settle="${b.id}" data-st="won">Gagné</button><button class="btn ghost" data-settle="${b.id}" data-st="lost">Perdu</button><button class="btn ghost" data-settle="${b.id}" data-st="void">Remb.</button>` : `<button class="btn ghost" data-settle="${b.id}" data-st="pending">Rouvrir</button>`}<button class="btn ghost" data-addproof="${b.id}">${b.proofAt ? "Changer la capture" : "Ajouter la capture"}</button><button class="btn ghost" data-delbet="${b.id}">Supprimer</button></div></td>` : ""}</tr>`).join("")}
@@ -894,6 +923,14 @@ document.addEventListener("click", async (e) => {
   } catch (err) { flash(err.message); }
 });
 function flash(msg) { const el = document.createElement("div"); el.className = "errbox"; el.textContent = msg; $("#view").prepend(el); setTimeout(() => el.remove(), 6000); }
+document.addEventListener("input", (e) => {
+  const el = e.target; if (!el.classList?.contains("evin")) return;
+  const p = Number(el.dataset.evp) / 100, o = Number(String(el.value).replace(",", "."));
+  const out = el.closest("tr")?.querySelector(".evout"); if (!out) return;
+  if (!(o > 1)) { out.innerHTML = ""; return; }
+  const ev = Math.round((p * o - 1) * 1000) / 10;
+  out.innerHTML = ev > 0 ? `<span class="pill safe">Value +${String(ev).replace(".", ",")} %</span>` : `<span class="pill fun">${String(ev).replace(".", ",")} %</span>`;
+});
 let searchTimer;
 document.addEventListener("input", (e) => {
   if (e.target.id !== "t-search") return;

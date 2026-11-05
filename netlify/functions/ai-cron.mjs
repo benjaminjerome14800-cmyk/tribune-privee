@@ -1,6 +1,6 @@
 import { parisDate, FINISHED } from "../lib/football.mjs";
 import { buildCards, aiMatch, aiSummary, getMatchAi, getSummary, tennisPicks, aiEnabled, slim } from "../lib/report.mjs";
-import { generatePicks, settlePicks, enrichPicks, reviewPicks } from "../lib/picks.mjs";
+import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing } from "../lib/picks.mjs";
 import { recordCards, modelWeight } from "../lib/calibration.mjs";
 import { meta, addDays } from "../lib/football.mjs";
 import { combined } from "./tennis.mjs";
@@ -16,6 +16,7 @@ export default async () => {
   try { const y = (await meta().get(`day:${addDays(date, -1)}`, { type: "json" }))?.fixtures || []; await recordCards(cards, y); } catch {}
   try { await settlePicks(); } catch {}
   try { await reviewPicks(cards, w); } catch {}
+  try { await captureClosing(3); } catch {}
   let atpRows = [];
   try { const t = await combined("atp"); if (t?.engine) atpRows = t.today || []; } catch {}
   try { await generatePicks(date, cards, slim, w, atpRows); } catch {}

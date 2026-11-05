@@ -134,6 +134,7 @@ const maxMatches = (all) => all.reduce((m, p) => Math.max(m, p.all.matches), 0);
 
 /* Partie publique : scores, classements, équipes, matchs de l'année, bilan du jour. Sans cotes ni analyses IA. */
 const PUBLIC = new Set(["live", "standings", "teams", "team", "year", "day", "match", "status"]);
+const noInternal = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === "_m" ? undefined : v)));
 const noOdds = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === "odds" || k === "liveOdds" || k === "ai" ? undefined : v)));
 
 export default async (req) => {
@@ -221,7 +222,7 @@ export default async (req) => {
       if (FINISHED.has(f.status) && !idx.details[id]) await ensureDetails([id]);
       out = { fixture: (await loadIndex()).fixtures[id], details: await getDetails(id) };
     } else return json({ error: "Requête inconnue" }, 400);
-    return json(stripMedia(pub ? noOdds(out) : out));
+    return json(stripMedia(pub ? noOdds(out) : noInternal(out)));
   } catch (e) {
     return json({ error: e.message || "Erreur des données foot" }, 502);
   }

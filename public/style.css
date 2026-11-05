@@ -427,3 +427,12 @@ body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):no
 body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitennis], body.public .copybet{display:none !important}
 .foot-login{margin-top:6px}
 .foot-login .linkish{font-weight:700;text-decoration:underline;color:var(--muted)}
+
+/* Agent : étapes de calcul */
+.step{font-size:.8rem;color:#5fd38d;margin:2px 0}
+.steps{margin-bottom:8px}
+.steps summary{cursor:pointer;font-size:.78rem;color:var(--muted)}
+
+.fairt .evin{width:72px;background:var(--card2);border:1px solid var(--line2);border-radius:8px;color:var(--ink);padding:4px 6px;text-align:right;font:600 .85rem var(--mono)}
+.fair summary{cursor:pointer;margin:12px 0}
+.live-prob{font-size:.8rem;display:flex;gap:6px;align-items:center;flex-wrap:wrap}

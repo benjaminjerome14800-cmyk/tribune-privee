@@ -27,10 +27,10 @@ function parse(entry) {
 }
 
 /** Cotes d'un match (cache 3 h). fetch=false : lecture du cache seulement. */
-export async function getOdds(fixtureId, fetch = true) {
+export async function getOdds(fixtureId, fetch = true, maxAge = 3 * 3600e3) {
   const key = String(fixtureId);
   const hit = await store().get(key, { type: "json" });
-  if (hit && (hit.t + 3 * 3600e3 > Date.now() || !fetch)) return hit.v;
+  if (hit && (hit.t + maxAge > Date.now() || !fetch)) return hit.v;
   if (!fetch || !(await canSpend("sync"))) return hit?.v ?? null;
   try {
     const res = await api(`/odds?fixture=${fixtureId}`);
@@ -99,10 +99,10 @@ export function matchModel(idx, homeTeam, awayTeam, league, adj = {}, xg = null)
   la = Math.max(0.15, Math.min(4.5, la * (adj.away || 1)));
   const tau = (i, j) => (i === 0 && j === 0 ? 1 - lh * la * RHO : i === 0 && j === 1 ? 1 + lh * RHO : i === 1 && j === 0 ? 1 + la * RHO : i === 1 && j === 1 ? 1 - RHO : 1);
   let p1 = 0, pX = 0, p2 = 0, o15 = 0, o25 = 0, o35 = 0, btts = 0, tot = 0, h2p = 0, a2p = 0, csH = 0, csA = 0, ho15 = 0, ao15 = 0;
-  const scores = [];
+  const scores = [], mat = [];
   for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
     const p = pois(i, lh) * pois(j, la) * tau(i, j);
-    tot += p;
+    tot += p; (mat[i] ||= [])[j] = p;
     if (i > j) p1 += p; else if (i === j) pX += p; else p2 += p;
     if (i + j > 1.5) o15 += p; if (i + j > 2.5) o25 += p; if (i + j > 3.5) o35 += p;
     if (i > 0 && j > 0) btts += p;
@@ -123,6 +123,7 @@ export function matchModel(idx, homeTeam, awayTeam, league, adj = {}, xg = null)
       scores_les_plus_probables: scores.sort((a, b) => b[2] - a[2]).slice(0, 5).map(([i, j, p]) => `${i}-${j} (${r(p)} %)`),
     },
     sample: Math.min(H.n, A.n), adjusted: !!(adj.home || adj.away), xgUsed,
+    _m: mat.map((row) => row.map((x) => Math.round((x / tot) * 1e5) / 1e5)), // matrice des scores (usage interne : combinés)
   };
 }
 
