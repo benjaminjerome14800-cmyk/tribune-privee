@@ -141,7 +141,7 @@ export async function aiMatch(date, card) {
   const key = `am:${date}:${card.fixture.id}`;
   const hit = await rstore().get(key, { type: "json" });
   if (hit) return hit.text;
-  const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "premium");
+  const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "standard");
   await rstore().setJSON(key, { t: Date.now(), text: r.text });
   return r.text;
 }

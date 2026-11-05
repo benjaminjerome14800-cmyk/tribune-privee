@@ -436,3 +436,11 @@ body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitenni
 .fairt .evin{width:72px;background:var(--card2);border:1px solid var(--line2);border-radius:8px;color:var(--ink);padding:4px 6px;text-align:right;font:600 .85rem var(--mono)}
 .fair summary{cursor:pointer;margin:12px 0}
 .live-prob{font-size:.8rem;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+
+/* Pari du match, alertes direct */
+.mprow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line2)}
+.mprow:first-of-type{border-top:0}
+.mpnums{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.alert-row{padding:12px 0;border-top:1px solid var(--line2)}
+.alert-row:first-of-type{border-top:0}
+@media (max-width:640px){.mprow{grid-template-columns:1fr auto}.mprow .copybet{grid-column:1/-1}}

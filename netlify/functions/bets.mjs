@@ -1,7 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
 
-const CATS = ["safe", "medium", "fun"];
+const CATS = ["safe", "medium", "fun", "live"];
 const STATUS = ["pending", "won", "lost", "void"];
 
 /**

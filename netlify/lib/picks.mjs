@@ -31,7 +31,10 @@ function fairProb(o, k) {
 }
 
 /** Candidats tennis (vainqueur du match), à partir des matchs ATP à venir avec cotes et probabilités du moteur. */
-function tennisCandidates(rows, w) {
+export function tennisCandidates(rows, w) {
+  return tennisCandidatesAll(rows, w).filter((x) => x.ev <= 1.35);
+}
+function tennisCandidatesAll(rows, w) {
   const out = [];
   for (const m of rows || []) {
     if (m.st !== "scheduled" || m.prob == null || !m.odds?.o1 || !m.odds?.o2) continue;
@@ -44,7 +47,10 @@ function tennisCandidates(rows, w) {
   return out;
 }
 
-function candidates(cards, w = 0.5, tennisRows = []) {
+export function candidates(cards, w = 0.5, tennisRows = []) {
+  return candidatesAll(cards, w, tennisRows).filter((x) => x.ev <= 1.35); // au-delà de +35 %, c'est plus souvent un manque de données qu'une vraie occasion
+}
+function candidatesAll(cards, w, tennisRows) {
   const out = tennisCandidates(tennisRows, w);
   for (const c of cards) {
     if (c.fixture.status !== "NS" || !c.model || !c.odds || c.model.sample < 5) continue;
@@ -149,7 +155,12 @@ export async function enrichPicks(cards, slimCard) {
   }
 }
 
-const wins = (key, gh, ga) => ({ home: gh > ga, draw: gh === ga, away: gh < ga, over25: gh + ga > 2, under25: gh + ga < 3, bttsYes: gh > 0 && ga > 0, bttsNo: gh === 0 || ga === 0,
+export const wins = (key, gh, ga) => {
+  const m = /^(over|under)L(\d+(?:\.\d+)?)$/.exec(key);
+  if (m) return m[1] === "over" ? gh + ga > Number(m[2]) : gh + ga < Number(m[2]);
+  return winsBase(key, gh, ga);
+};
+const winsBase = (key, gh, ga) => ({ home: gh > ga, draw: gh === ga, away: gh < ga, over25: gh + ga > 2, under25: gh + ga < 3, bttsYes: gh > 0 && ga > 0, bttsNo: gh === 0 || ga === 0,
   over15: gh + ga > 1, under15: gh + ga < 2, over35: gh + ga > 3, under35: gh + ga < 4, dc1X: gh >= ga, dcX2: gh <= ga, dc12: gh !== ga }[key]);
 
 /** Règle automatiquement les paris de l'agent une fois les matchs terminés. */
@@ -237,4 +248,15 @@ export async function captureClosing(maxFetch = 3) {
     }
     if (changed) await store.setJSON(key, b);
   }
+}
+
+/** Pari en direct (après un but du non-favori) : publié avec l'heure, la minute et le score, suivi et réglé comme les autres. */
+export async function publishLiveBet(x) {
+  const id = newIdSafe();
+  await bets().setJSON(id, {
+    id, date: x.date, sport: x.sport, cat: "live", match: x.match, bet: x.market, odds: x.odd, units: 0.5, prob: x.prob,
+    analysis: `${x.note}. Nos chances recalculées : ${x.prob} %, la cote paie comme ${Math.round(100 / x.odd)} %. Un pari en direct reste risqué : les cotes bougent vite.`,
+    status: "pending", author: "Agent IA", createdAt: Date.now(),
+    auto: { selections: [{ fixtureId: x.fid, key: x.key, market: x.market, odd: x.odd, prob: x.prob, match: x.match, kickoff: x.kickoff, sport: x.sport, live: true }] },
+  });
 }

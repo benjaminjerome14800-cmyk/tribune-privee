@@ -10,7 +10,8 @@ const S = {
   bets: null, cat: "safe", codes: null,
   loading: {}, errors: {},
 };
-const LABEL = { safe: "Safe", medium: "Fun", fun: "Ultra fun" };
+const LABEL = { safe: "Safe", medium: "Fun", fun: "Ultra fun", live: "Direct" };
+const TABS = { safe: "Safe", medium: "Fun", fun: "Ultra fun", match: "Pari du match", live: "Direct" };
 const STATUS = { pending: ["En cours", "st-pending"], won: ["Gagné", "st-won"], lost: ["Perdu", "st-lost"], void: ["Remboursé", "st-void"] };
 const LIVE = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"]);
 const OVER = new Set(["FT", "AET", "PEN"]);
@@ -192,6 +193,7 @@ setInterval(() => {
   const every = Math.max(20, S.live?.refresh || S.me.liveRefresh || 60) * 1000;
   if (S.view === "direct" && Date.now() - lastLive > every) { lastLive = Date.now(); loadLive(true); }
   if (S.view === "tennis" && S.tTab === "jour" && Date.now() - lastTennis > 90e3) { lastTennis = Date.now(); loadTennis(S.tour); }
+  if (S.view === "paris" && S.cat === "live" && Date.now() - lastTennis > 60e3) { lastTennis = Date.now(); load("alerts", async () => { S.alerts = (await api("/api/football?r=alerts")).alerts; }, true); }
   if (S.sheet && !$("#modal").hidden && S.sheet.live && Date.now() - lastSheet > Math.max(20, S.sheet.refresh || 60) * 1000) { lastSheet = Date.now(); refreshSheet(); }
 }, 10e3);
 
@@ -207,6 +209,7 @@ const loadYear = (l) => load("yr" + l, async () => { S.year[l] = await api(`/api
 const loadTop = (l) => load("top" + l, async () => { S.top[l] = await api(`/api/football?r=top&league=${l}`); });
 const loadTennis = (t) => load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); });
 const loadTPlayer = (t, id) => load("tp" + id, async () => { S.tPlayer[id] = (await api(`/api/tennis?tour=${t}&id=${encodeURIComponent(id)}`)).player; });
+const loadExtras = () => { if (isPublic()) return; if (!S.mp) load("mp", async () => { S.mp = await api("/api/football?r=matchpicks"); }, true); if (!S.alerts) load("alerts", async () => { S.alerts = (await api("/api/football?r=alerts")).alerts; }, true); };
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 
@@ -226,8 +229,8 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  paris: () => !S.bets && loadBets(),
-  resultats: () => { if (!S.bets) loadBets(); if (!isPublic() && !S.calib) load("calib", async () => { S.calib = await api("/api/football?r=calib"); }, true); },
+  paris: () => { if (!S.bets) loadBets(); loadExtras(); },
+  resultats: () => { if (!S.bets) loadBets(); loadExtras(); if (!isPublic() && !S.calib) load("calib", async () => { S.calib = await api("/api/football?r=calib"); }, true); },
   admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); },
 };
 
@@ -707,12 +710,41 @@ function summary(bets) {
   const bal = done.reduce((s, b) => s + profit(b), 0), staked = done.reduce((s, b) => s + b.units, 0);
   return { n: done.length, rate: done.length ? Math.round((won / done.length) * 100) : 0, bal, roi: staked ? (bal / staked) * 100 : 0 };
 }
+function tipCard(t) {
+  return `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">${esc(t.bet)}</div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`;
+}
 function vParis() {
   const list = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat);
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Paris du moment</h1><p class="lede">Chaque jour, l'agent IA publie trois paris choisis à partir de tous les matchs de la saison : <b>Safe</b> (cote sous 1,70), <b>Fun</b> (cote de 2 à 4) et <b>Ultra fun</b> (cote de 4 et plus), avec la probabilité estimée qu'ils passent. Ils sont réglés automatiquement après les matchs et comptent dans nos résultats.</p></div>
-  <div class="seg" role="group" aria-label="Niveau de risque">${Object.keys(LABEL).map((k) => `<button data-cat="${k}" aria-pressed="${k === S.cat}">${LABEL[k]}</button>`).join("")}</div></div>
-  ${errBox("bets")}${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Les prochains arrivent ici.") : ""}
-  <div class="tips">${list.map((t) => `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">${esc(t.bet)}</div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`).join("")}</div>`;
+  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Paris du moment</h1><p class="lede">L'agent IA publie chaque jour un <b>Safe</b> (cote sous 1,70), un <b>Fun</b> (cote de 2 à 4) et un <b>Ultra fun</b> (cote de 4 et plus), <b>le pari de chaque match</b>, et des <b>paris en direct</b> quand l'équipe ou le joueur non favori marque ou fait le break. Chaque pari est suivi et réglé automatiquement, gagné ou perdu.</p></div>
+  <div class="seg" role="group" aria-label="Type de pari">${Object.entries(TABS).map(([k, l]) => `<button data-cat="${k}" aria-pressed="${k === S.cat}">${l}</button>`).join("")}</div></div>${errBox("bets")}`;
+  if (S.cat === "match") return head + matchPicksHtml();
+  if (S.cat === "live") return head + liveHtml(list);
+  return head + `${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Les prochains arrivent ici.") : ""}
+  <div class="tips">${list.map(tipCard).join("")}</div>`;
+}
+function mpRow(p) {
+  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;
+  return `<div class="mprow"><div style="min-width:0"><div class="dim" style="font-size:.74rem">${esc(p.sport)} · ${esc(p.league || "")} · ${p.sport === "Tennis" ? esc(p.round || "") : p.kickoff ? fmtDay(p.kickoff) + " " + fmtTime(p.kickoff) : ""}</div><b>${esc(p.match)}</b><div>${esc(p.market)}</div></div>
+  <div class="mpnums"><span class="odds">${Number(p.odd).toFixed(2)}</span><span class="dim" style="font-size:.76rem">${p.prob} % · cote ${Math.round(100 / p.odd)} %</span>${p.value ? `<span class="pill safe">Value +${String(p.ev).replace(".", ",")} %</span>` : `<span class="pill neutral">Lecture du modèle</span>`}${st}</div>
+  <button class="btn ghost copybet" type="button" data-copy="${esc(`${p.match} : ${p.market} @ ${Number(p.odd).toFixed(2)}`)}">Copier</button></div>`;
+}
+function matchPicksHtml() {
+  const d = S.mp;
+  if (!d) return skel(3);
+  const s = d.summary;
+  const today = d.today?.picks || [], yest = d.yesterday?.picks || [];
+  return `${s?.all?.paris ? `<div class="kpis">${kpi(s.all.paris, "paris du match réglés", true)}${kpi(s.all.reussite + " %", "réussite")}${kpi((s.all.roi > 0 ? "+" : "") + String(s.all.roi).replace(".", ",") + " %", "rendement (1 unité par pari)")}${s.value?.paris ? kpi((s.value.roi > 0 ? "+" : "") + String(s.value.roi).replace(".", ",") + " %", `rendement des values (${s.value.paris})`) : ""}</div>` : ""}
+  <div class="notice"><div><b>Le pari de chaque match.</b> Pour chaque match avec des cotes, l'agent retient le pari où la cote paie le mieux nos chances. <span class="pill safe">Value</span> : la cote paie plus que nos chances. <span class="pill neutral">Lecture du modèle</span> : pas d'écart net, c'est le scénario le plus cohérent avec les chiffres. Aucun n'est une certitude.</div></div>
+  <section class="card"><div class="card-head"><h2>Aujourd'hui</h2><span class="muted" style="font-size:.8rem">${today.length} paris</span></div>${today.length ? today.map(mpRow).join("") : `<p class="muted">Les paris arrivent dès que les cotes des matchs sont publiées.</p>`}</section>
+  ${yest.length ? `<section class="card"><div class="card-head"><h2>Hier</h2></div>${yest.map(mpRow).join("")}</section>` : ""}`;
+}
+function liveHtml(list) {
+  const al = S.alerts || [];
+  return `<div class="notice"><div><b>Direct.</b> Quand l'équipe non favorite marque (foot) ou que le joueur non favori fait le break ou gagne le 1er set (tennis), l'agent recalcule les chances avec le score et le temps restant. Foot : si la cote en direct paie nettement plus, un pari est publié et suivi. Tennis : cotes justes en direct à comparer avec ton bookmaker. Les cotes en direct bougent très vite : prudence.</div></div>
+  ${list.length ? `<div class="tips">${list.map(tipCard).join("")}</div>` : ""}
+  <section class="card"><div class="card-head"><h2>Alertes du jour</h2><span class="muted" style="font-size:.8rem">${al.length} alerte${al.length > 1 ? "s" : ""}</span></div>
+  ${al.length ? al.map((a) => `<div class="alert-row"><div class="dim" style="font-size:.74rem">${new Date(a.t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · ${esc(a.sport)} · ${esc(a.league || "")}${a.minute ? ` · ${a.minute}e min` : ""}</div><b>${esc(a.match)}</b> <span class="mono">${esc(a.score || "")}</span><div class="pill live" style="margin:6px 0">${esc(a.event)}</div>
+  <div class="tablewrap"><table><thead><tr><th>Pari</th><th class="num">Chances</th><th class="num">Cote juste</th><th class="num">Cote</th><th class="num">Écart</th></tr></thead><tbody>${a.markets.map((m) => `<tr><td>${esc(m.pari)}</td><td class="num">${m.proba} %</td><td class="num"><b>${m.cote_juste ?? "–"}</b></td><td class="num">${m.cote ?? "–"}</td><td class="num">${m.ev != null ? (m.ev > 0 ? "+" : "") + m.ev + " %" : "–"}</td></tr>`).join("")}</tbody></table></div>${a.bet ? `<p style="margin-top:6px">Pari publié : <b>${esc(a.bet)}</b></p>` : ""}</div>`).join("") : `<p class="muted">Aucune alerte pour l'instant aujourd'hui.</p>`}</section>`;
 }
 const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
 function vResultats() {
@@ -732,6 +764,7 @@ function vResultats() {
   ${!S.bets ? skel(3) : !bets.length ? empty("Aucun pari publié sur le site pour l'instant.", "Les prochains pronostics apparaîtront ici avant les matchs.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Match · pari</th><th>Niveau</th><th class="num">Cote</th><th class="num">Proba</th>${admin ? '<th class="num">Mise (privé)</th>' : ""}<th>Statut</th><th>Capture</th>${admin ? "<th>Admin</th>" : ""}</tr></thead><tbody>
   ${bets.map((b) => `<tr><td class="mono">${fmtDay(b.date)}</td><td style="white-space:normal;min-width:200px"><b>${esc(b.match)}</b><br><span class="muted">${esc(b.sport)} · ${esc(b.bet)}${b.author === "Agent IA" ? " · agent IA" : ""}</span>${b.voidReason ? `<br><span class="dim" style="font-size:.78rem">${esc(b.voidReason)}</span>` : ""}</td><td><span class="pill ${b.cat}">${LABEL[b.cat]}</span></td><td class="num">${Number(b.odds).toFixed(2)}</td><td class="num">${b.prob != null ? b.prob + " %" : "–"}</td>${admin ? `<td class="num">${b.units ?? "–"} u</td>` : ""}<td class="${STATUS[b.status][1]}">${b.status === "void" && b.voidReason ? "Retiré" : STATUS[b.status][0]}</td><td>${b.proofAt ? `<button class="thumb" data-proof="${proofUrl(b)}" type="button" aria-label="Voir la capture"><img src="${proofUrl(b)}" alt="" loading="lazy"></button>` : '<span class="dim">–</span>'}</td>${admin ? `<td><div class="row-actions">${b.status === "pending" ? `<button class="btn ghost" data-settle="${b.id}" data-st="won">Gagné</button><button class="btn ghost" data-settle="${b.id}" data-st="lost">Perdu</button><button class="btn ghost" data-settle="${b.id}" data-st="void">Remb.</button>` : `<button class="btn ghost" data-settle="${b.id}" data-st="pending">Rouvrir</button>`}<button class="btn ghost" data-addproof="${b.id}">${b.proofAt ? "Changer la capture" : "Ajouter la capture"}</button><button class="btn ghost" data-delbet="${b.id}">Supprimer</button></div></td>` : ""}</tr>`).join("")}
   </tbody></table></div></section>`}
+  ${!isPublic() && S.mp?.summary?.all?.paris ? `<section class="card"><div class="card-head"><h2>Pari du match</h2><span class="muted" style="font-size:.8rem">1 unité par pari, tous les paris publiés</span></div><div class="kpis">${kpi(S.mp.summary.all.paris, "paris réglés", true)}${kpi(S.mp.summary.all.reussite + " %", "réussite")}${kpi((S.mp.summary.all.roi > 0 ? "+" : "") + String(S.mp.summary.all.roi).replace(".", ",") + " %", "rendement")}${S.mp.summary.value?.paris ? kpi((S.mp.summary.value.roi > 0 ? "+" : "") + String(S.mp.summary.value.roi).replace(".", ",") + " %", "rendement des values") : ""}</div></section>` : ""}
   ${!isPublic() && S.calib ? calibHtml(S.calib) : ""}
   <p class="dim" style="font-size:.8rem">Historique complet : chaque pari publié avant le match reste affiché, gagné ou perdu, et compte dans les statistiques. Les résultats passés ne préjugent pas des résultats futurs. Aucun pronostic ne garantit un gain.</p>`;
 }
@@ -812,12 +845,12 @@ function vRisques() {
 }
 function vLegal() {
   return `<section class="prose"><span class="eyebrow">Obligatoire</span><h1>Mentions légales</h1>
-  <p><b>À compléter dès l'immatriculation de la société, avant toute activité payante.</b></p>
-  <h2>Éditeur</h2><p>[Dénomination de la SAS] · capital de [montant] € · siège : [adresse] · RCS [ville] [numéro] · contact : [adresse e-mail]</p>
-  <h2>Directeur de la publication</h2><p>[Nom du président de la SAS]</p>
+  <p><b>À compléter avant toute activité payante.</b></p>
+  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI) · [adresse professionnelle] · SIRET [numéro] · contact : [adresse e-mail]</p>
+  <h2>Directeur de la publication</h2><p>[Prénom et nom de l'entrepreneur individuel]</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · [adresse à recopier depuis le site de Netlify]</p>
   <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari et n'est pas un opérateur de jeux. Les analyses sont des opinions : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
-  <h2>Sources des données</h2><p>Football : API-Football et football-data.org. Tennis : BALLDONTLIE. Cotes : The Odds API et API-Football.</p>
+  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE. Cotes : API-Football et BALLDONTLIE. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
   <h2>Données personnelles</h2><p>Données collectées : code d'accès et date de connexion, et, pour les abonnés, les informations nécessaires au paiement (traitées par le prestataire de paiement). [Durée de conservation, droits d'accès et de suppression, contact à compléter.]</p>
   <h2>Conditions de vente de l'accès VIP</h2><p>[À rédiger avec un avocat avant l'ouverture des ventes. Doivent figurer : le prix TTC et ce qu'il comprend, la durée de l'accès, le fait que le paiement est unique, les modalités de remboursement, le renoncement exprès au droit de rétractation pour un accès immédiat à un contenu numérique, l'absence de toute garantie de résultat, et le contact du service client.]</p></section>`;
 }
