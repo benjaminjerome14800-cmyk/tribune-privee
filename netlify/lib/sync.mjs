@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { api, canSpend, compact, leagueIds, meta, parisDate, addDays, seasonStart, FINISHED } from "./football.mjs";
+import { api, canSpend, compact, leagueIds, meta, parisDate, addDays, seasonStart, FINISHED, quota } from "./football.mjs";
 
 /* Synchronisation progressive, dans la limite du quota gratuit :
    1. récupère les matchs jour par jour (de la veille jusqu'au début de saison),
@@ -126,6 +126,20 @@ export async function runSync({ maxCalls = 3, budgetMs = 8000 } = {}) {
   let idx;
   try {
     idx = await loadIndex();
+    // Formule payante détectée (quota annoncé par API-Football) : on lève les limites du gratuit
+    let q = await quota();
+    if (q.limit <= 100 && (!idx.planCheck || idx.planCheck + 3600e3 < Date.now())) {
+      try { await api("/status"); } catch {}
+      idx.planCheck = Date.now(); changed = true; q = await quota();
+    }
+    if (q.limit > 100) {
+      if (idx.minDate) { delete idx.minDate; changed = true; log.push("formule payante : saison complète accessible"); }
+      if (idx.mode === "single" || idx.detailsBlocked) { idx.mode = "ids"; idx.detailsBlocked = null; changed = true; }
+      maxCalls = Math.max(maxCalls, 15);
+    }
+    // Nouvelles compétitions suivies : les jours déjà balayés sont repris pour les ajouter
+    const sig = [...leagueIds()].sort().join(",");
+    if (idx.leaguesSig !== sig) { idx.swept = {}; idx.leaguesSig = sig; changed = true; }
     const today = parisDate();
     const start = effectiveStart(idx);
     const followed = leagueIds();

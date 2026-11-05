@@ -35,11 +35,12 @@ async function dayFixtures(date) {
   const active = (hit?.fixtures || []).some((f) => LIVE.has(f.status) || (f.status === "NS" && f.ts * 1000 - now < 30 * 60e3 && f.ts * 1000 + 3 * 3600e3 > now));
   const q = await quota();
   const ttl = active ? LIVE_REFRESH(q.limit) * 1000 : 3 * 3600e3;
-  if ((!hit || hit.t + ttl < now) && (await canSpend("live"))) {
+  const sig = [...leagueIds()].sort().join(",");
+  if ((!hit || hit.t + ttl < now || hit.lg !== sig) && (await canSpend("live"))) {
     try {
       const res = await api(`/fixtures?date=${date}&timezone=Europe/Paris`);
       const ids = leagueIds();
-      hit = { t: Date.now(), fixtures: res.filter((x) => ids.has(x.league?.id)).map(compact) };
+      hit = { t: Date.now(), lg: sig, fixtures: res.filter((x) => ids.has(x.league?.id)).map(compact) };
       await m.setJSON(key, hit);
     } catch (e) {
       if (!hit) throw e;
