@@ -28,8 +28,7 @@ export default async () => {
       if (ready) {
         let tennis = [];
         try { tennis = tennisPicks(await combined("atp")); } catch {}
-        try { await aiSummary(date, cached, tennis, ready); } catch {}
-        return;
+        try { await aiSummary(date, cached, tennis, ready); return; } catch {} // en cas d'échec, le passage continue normalement
       }
     }
   }
