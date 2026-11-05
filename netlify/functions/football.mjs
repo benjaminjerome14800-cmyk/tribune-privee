@@ -131,11 +131,16 @@ async function topPlayers(league) {
 }
 const maxMatches = (all) => all.reduce((m, p) => Math.max(m, p.all.matches), 0);
 
+/* Partie publique : scores, classements, équipes, matchs de l'année, bilan du jour. Sans cotes ni analyses IA. */
+const PUBLIC = new Set(["live", "standings", "teams", "team", "year", "day", "match", "status"]);
+const noOdds = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === "odds" || k === "liveOdds" || k === "ai" ? undefined : v)));
+
 export default async (req) => {
-  const { error } = await guard(req);
-  if (error) return error;
   const u = new URL(req.url);
   const r = u.searchParams.get("r");
+  const { user, error } = await guard(req, PUBLIC.has(r) ? "public" : "vip");
+  if (error) return error;
+  const pub = user.role === "public";
   const rawId = u.searchParams.get("id") || "";
   const id = Number(rawId);
   const league = Number(u.searchParams.get("league"));
@@ -206,14 +211,15 @@ export default async (req) => {
           if (d?.status) Object.assign(tf, { status: d.status, elapsed: d.elapsed, gh: d.gh, ga: d.ga });
           const lo = LIVE.has(tf.status) ? (await liveOdds().catch(() => ({})))[tf.id] : null;
           const q = await quota();
-          return json(stripMedia({ fixture: { ...tf, liveOdds: lo || undefined }, details: d, refresh: LIVE_REFRESH(q.limit), live: LIVE.has(tf.status) }));
+          const sheet = { fixture: { ...tf, liveOdds: lo || undefined }, details: d, refresh: LIVE_REFRESH(q.limit), live: LIVE.has(tf.status) };
+          return json(stripMedia(pub ? noOdds(sheet) : sheet));
         }
       }
       if (!f) return json({ error: "Match introuvable" }, 404);
       if (FINISHED.has(f.status) && !idx.details[id]) await ensureDetails([id]);
       out = { fixture: (await loadIndex()).fixtures[id], details: await getDetails(id) };
     } else return json({ error: "Requête inconnue" }, 400);
-    return json(stripMedia(out));
+    return json(stripMedia(pub ? noOdds(out) : out));
   } catch (e) {
     return json({ error: e.message || "Erreur des données foot" }, 502);
   }

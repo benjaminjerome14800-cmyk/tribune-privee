@@ -3,7 +3,7 @@ import { LEAGUES, media, LIVE_REFRESH, quota } from "../lib/football.mjs";
 import { accessOpen } from "../lib/core.mjs";
 
 export default async (req) => {
-  const { user, error } = await guard(req);
+  const { user, error } = await guard(req, "public");
   if (error) return error;
   return json({
     role: user.role,

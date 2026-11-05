@@ -6,7 +6,7 @@ import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-05-b";
+export const VERSION = "2026-11-05-c";
 
 export default async () => {
   const keys = {
@@ -17,6 +17,7 @@ export default async () => {
     ODDS_API_KEY: !!(process.env.ODDS_API_KEY || "").trim(),
     SESSION_SECRET: !!process.env.SESSION_SECRET,
     SITE_CODE_personnalise: !!process.env.SITE_CODE,
+    ADMIN_CODES: !!(process.env.ADMIN_CODES || "").trim(),
   };
   const out = { version: VERSION, keys, sources: {} };
   if (fdEnabled()) {

@@ -69,7 +69,7 @@ export function adminCodes() {
 export async function getUser(req) {
   const s = readSession(req);
   if (!s) return null;
-  if (s.role === "admin") return adminCodes().length ? s : null;
+  if (s.role === "admin") return s;
   if (s.role === "member") return s.v === siteCode().length + ":" + siteCode().slice(-2) ? s : null; // invalidé si le code du site change
   const rec = await getStore("codes").get(s.code, { type: "json" });
   if (!rec || rec.revoked) return null;
@@ -78,15 +78,16 @@ export async function getUser(req) {
   return s;
 }
 
-/** Site toujours fermé : il faut le code d'accès (SITE_CODE), un code VIP ou un code admin. */
-export const accessOpen = () => false;
+/** Partie publique ouverte à tous (scores, classements, résultats). Le reste demande une connexion. */
+export const accessOpen = () => true;
 /** Code d'accès commun du site. Modifiable avec la variable SITE_CODE dans Netlify. */
 export const siteCode = () => normCode(process.env.SITE_CODE || "bistoufadams24");
 
+/** role "public" : tout le monde (visiteur non connecté = rôle public). "vip" : connecté (VIP, membre ou admin). "admin" : admins. */
 export async function guard(req, role = "vip") {
   const u = await getUser(req);
-  if (!u && role !== "admin" && accessOpen()) return { user: { role: "public", code: "" } };
-  if (!u) return { error: json({ error: role === "admin" ? "Connecte-toi avec ton code admin." : "Site privé : entre le code d'accès." }, 401) };
+  if (!u && role === "public") return { user: { role: "public", code: "" } };
+  if (!u) return { error: json({ error: role === "admin" ? "Connecte-toi avec ton code admin." : "Réservé aux membres : connecte-toi." }, 401) };
   if (role === "admin" && u.role !== "admin") return { error: json({ error: "Réservé aux admins." }, 403) };
   return { user: u };
 }

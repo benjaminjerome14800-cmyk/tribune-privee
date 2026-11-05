@@ -422,3 +422,8 @@ body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):no
 .odds-mini.is-live b{color:var(--live)}
 .xi{list-style:none;padding:0;margin:0;display:grid;gap:3px;font-size:.86rem}
 .copybet{align-self:flex-start;font-size:.8rem;padding:6px 12px}
+
+/* Partie publique : les outils réservés aux membres sont masqués */
+body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitennis], body.public .copybet{display:none !important}
+.foot-login{margin-top:6px}
+.foot-login .linkish{font-weight:700;text-decoration:underline;color:var(--muted)}

@@ -34,7 +34,7 @@ const sign = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
 async function api(path, opts = {}) {
   const r = await fetch(path, { credentials: "same-origin", headers: { "content-type": "application/json" }, ...opts });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { showGate(j.error); throw new Error(j.error || "Connexion requise"); }
+  if (r.status === 401) { showGate(j.error, true); throw new Error(j.error || "Connexion requise"); }
   if (!r.ok) throw new Error(j.error || `Erreur ${r.status}`);
   return j;
 }
@@ -104,24 +104,31 @@ function renderNav() {
   const top = S.view.split("-")[0];
   const map = { equipe: "equipes", joueur: "joueurs" };
   const cur = map[top] || top;
-  $("#nav").innerHTML = NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin").map((n) => n.length === 1
+  const navList = isPublic()
+    ? [["Football"], ["direct", "Direct", I.live], ["hier", "Bilan du jour", I.day], ["matchs", "Matchs de l'année", I.day], ["classements", "Classements", I.table], ["equipes", "Équipes", I.shield], ["Tennis"], ["tennis", "Tennis", I.ball], ["Transparence"], ["resultats", "Nos résultats", I.chart], ["Infos"], ["risques", "Jeu responsable", I.heart], ["vip", "Espace membres", I.spark]]
+    : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
+  $("#nav").innerHTML = navList.map((n) => n.length === 1
     ? `<div class="nav-group">${n[0]}</div>`
     : `<a class="nav-item" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}</a>`).join("");
   const st = S.status?.sync;
   $("#side-foot").innerHTML = `${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
-  ${S.me?.role === "public" || S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
+  ${S.me?.role === "public" ? `<button class="btn ghost" id="login-btn" type="button">Connexion</button>` : S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
 }
 
 function parseHash() {
-  const h = decodeURIComponent(location.hash.slice(1)) || "rapport";
+  const h = decodeURIComponent(location.hash.slice(1)) || (S.me?.role === "public" ? "direct" : "rapport");
   const [view, ...rest] = h.split("-");
   return { view, param: rest.join("-") };
 }
+/* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
+const PUBLIC_VIEWS = new Set(["direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "resultats", "risques", "legal", "vip"]);
+const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
   const { view, param } = parseHash();
-  S.view = VIEWS[view] ? view : "rapport";
+  S.view = VIEWS[view] ? view : isPublic() ? "direct" : "rapport";
   S.param = param;
+  if (isPublic() && !PUBLIC_VIEWS.has(S.view)) { S.locked = S.view; S.view = "vip"; } else S.locked = null;
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
   render(); window.scrollTo(0, 0);
   LOADERS[S.view]?.();
@@ -154,14 +161,15 @@ $("#gate-form").addEventListener("submit", async (e) => {
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("#code").value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#code").value = ""; await boot();
+    $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "rapport";
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
 
 async function boot() {
-  try { S.me = await api("/api/me"); } catch { document.body.classList.add("locked"); $("#gate").hidden = false; return; }
+  try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", leagues: [], showMedia: true, liveRefresh: 1800 }; }
   $("#gate").hidden = true; document.body.classList.remove("locked");
+  document.body.classList.toggle("public", S.me.role === "public");
   if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
   if (S.me.role === "vip") {
     const stamp = `${S.me.code} · ${new Date().toLocaleDateString("fr-FR")}`;
@@ -535,7 +543,8 @@ function vTennis() {
   const h = S.h2h.res;
   const tab = S.tTab;
   const vals = d?.values || [];
-  const tabs = [["jour", "Aujourd'hui", d?.today?.length], ["values", "Values", vals.length], ["duel", "Duel"], ["classement", "Classement"]];
+  if (isPublic() && !["jour", "classement"].includes(S.tTab)) S.tTab = "jour";
+  const tabs = isPublic() ? [["jour", "Aujourd'hui", d?.today?.length], ["classement", "Classement"]] : [["jour", "Aujourd'hui", d?.today?.length], ["values", "Values", vals.length], ["duel", "Duel"], ["classement", "Classement"]];
   return `<div class="head"><div><span class="eyebrow">Tennis ${S.tour.toUpperCase()}</span><h1>Tennis</h1><p class="lede">Matchs du jour en direct, chances de victoire de chaque joueur (modèle Elo calculé sur toute la saison 2026), values face aux cotes, duels détaillés et classement.</p></div>
   <div class="seg" role="group" aria-label="Circuit">${["atp", "wta"].map((t) => `<button data-tour="${t}" aria-pressed="${S.tour === t}">${t.toUpperCase()}</button>`).join("")}</div></div>
   <div class="subtabs" role="group" aria-label="Sections tennis">${tabs.map(([k, l, n]) => `<button type="button" data-ttab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
@@ -800,7 +809,13 @@ function vAdmin() {
   ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.label)}</td><td class="mono">${fmtDay(c.expires)}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
-const VIEWS = { matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+function vVip() {
+  return `<section class="prose"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
+  <p>Cette partie du site (rapport IA du jour, paris du moment, analyses des buteurs, agent IA, values et duels tennis) est réservée aux membres.</p>
+  <p><button class="btn" type="button" id="vip-login">Se connecter</button></p>
+  <p class="dim" style="font-size:.85rem">Les scores, classements, fiches équipes et l'historique complet de nos résultats restent en accès libre. Aucun pronostic ne garantit un gain. Réservé aux plus de 18 ans.</p></section>`;
+}
+const VIEWS = { vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
@@ -816,7 +831,7 @@ document.addEventListener("click", async (e) => {
   if (!el || !S.me) return;
   const d = el.dataset;
   try {
-    if (el.id === "login-btn") return showGate("", true);
+    if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login") return showGate("", true);
     if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }

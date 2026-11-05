@@ -21,6 +21,8 @@ export default async (req) => {
   }
 
   if (c === siteCode()) {
+    // Sans code admin configuré dans Netlify, le code du site donne l'accès admin (gestion des paris et des codes VIP).
+    if (!admins.length) return json({ ok: true, role: "admin" }, 200, { "set-cookie": sessionCookie({ role: "admin", code: "Admin" }) });
     return json({ ok: true, role: "member" }, 200, {
       "set-cookie": sessionCookie({ role: "member", code: "Membre", v: siteCode().length + ":" + siteCode().slice(-2) }),
     });

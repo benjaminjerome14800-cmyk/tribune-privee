@@ -25,9 +25,11 @@ export default async (req) => {
   const url = new URL(req.url);
 
   if (req.method === "GET") {
-    const { user, error } = await guard(req);
+    const { user, error } = await guard(req, "public");
     if (error) return error;
     let bets = await listAll("bets");
+    // Public : uniquement les paris terminés (historique complet, gagnés et perdus). Les paris en cours restent réservés aux membres.
+    if (user.role === "public") bets = bets.filter((b) => b.status === "won" || b.status === "lost" || b.status === "void").map(({ analysis, proofAt, ...b }) => b);
     bets.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt);
     // Les mises restent privées : seuls les admins les reçoivent. Le public reçoit le résultat en % (ROI).
     if (user.role !== "admin") bets = bets.map(({ units, settledBy, ...b }) => ({ ...b, ret: b.status === "won" ? b.odds - 1 : b.status === "lost" ? -1 : 0 }));

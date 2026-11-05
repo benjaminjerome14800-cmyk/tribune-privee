@@ -324,8 +324,10 @@ export default async (req) => {
     await store.setJSON(id, p);
     return json({ player: p }, 201);
   }
-  const { error } = await guard(req);
+  const id0 = u.searchParams.get("id"), h0 = u.searchParams.get("h2h");
+  const { user, error } = await guard(req, id0 || h0 ? "vip" : "public");
   if (error) return error;
+  const pub = user.role === "public";
   const tour = u.searchParams.get("tour") === "wta" ? "wta" : "atp";
   try {
     let d = await combined(tour, { refresh: true });
@@ -346,7 +348,8 @@ export default async (req) => {
       return json({ a: pa, b: pb, meetings: meet, lastMatch: d.lastMatch, surface, prob: matchProb(pa, pb, surface) });
     }
     return json({
-      tour, source: d.source || "", progress: d.progress || null, values: d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: d.today || [], tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
+      ...(pub ? { publicView: true } : {}),
+      tour, source: d.source || "", progress: d.progress || null, values: pub ? [] : d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: (d.today || []).map((m) => (pub ? { ...m, prob: null, odds: null, value: null } : m)), tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
       players: d.players.map(({ recent, ...p }) => p),
     });
   } catch (e) {
