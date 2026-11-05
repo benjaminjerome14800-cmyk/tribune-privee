@@ -1,0 +1,115 @@
+import { getStore } from "@netlify/blobs";
+import { api, canSpend, compact, leagueIds, meta, parisDate, FINISHED, LIVE } from "./football.mjs";
+import { loadIndex } from "./sync.mjs";
+import { fdEnabled, fdIndex } from "./fd.mjs";
+import { scorerPicks, findSeasonTeam } from "./scorers.mjs";
+import { getOdds, matchModel, valueSpots } from "./odds.mjs";
+import { aiEnabled, analyse } from "./ai.mjs";
+
+/* Rapport du jour : cotes, probabilités du modèle, écarts de cotes, buteurs, tennis, puis analyses rédigées par l'IA. */
+
+const rstore = () => getStore("report");
+const normLast = (n) => String(n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[\s.]+/).filter((w) => w.length > 2).pop() || "";
+
+export async function seasonIdx() {
+  if (fdEnabled()) { try { const fi = await fdIndex([...new Set([...leagueIds(), 94, 88, 40])]); if (Object.keys(fi.fixtures).length) return fi; } catch {} }
+  return loadIndex();
+}
+
+export async function todayFixtures(date, allowFetch) {
+  const m = meta();
+  let hit = await m.get(`day:${date}`, { type: "json" });
+  if ((!hit || hit.t + 3 * 3600e3 < Date.now()) && allowFetch && (await canSpend("live"))) {
+    try {
+      const res = await api(`/fixtures?date=${date}&timezone=Europe/Paris`);
+      const ids = leagueIds();
+      hit = { t: Date.now(), fixtures: res.filter((x) => ids.has(x.league?.id)).map(compact) };
+      await m.setJSON(`day:${date}`, hit);
+    } catch {}
+  }
+  return (hit?.fixtures || []).sort((a, b) => a.ts - b.ts);
+}
+
+const words = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[\s.\-]+/).filter(Boolean);
+/** Même joueur : nom de famille identique et même initiale de prénom ("K. Mbappé" = "Kylian Mbappé"). */
+function sameName(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.length || !B.length) return false;
+  if (A.join(" ") === B.join(" ")) return true;
+  if (normLast(a) !== normLast(b)) return false;
+  return A[0][0] === B[0][0];
+}
+
+/** Fiches de match du jour. maxOddsFetch : nombre de cotes à aller chercher (0 = cache seulement). */
+export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
+  const fixtures = await todayFixtures(date, maxOddsFetch > 0);
+  const season = await seasonIdx();
+  const cards = [];
+  let fetched = 0;
+  for (const f of fixtures) {
+    const sh = fdEnabled() ? findSeasonTeam(f.home, season, f.league) : f.home;
+    const sa = fdEnabled() ? findSeasonTeam(f.away, season, f.league) : f.away;
+    const model = matchModel(season, sh, sa, f.league);
+    const canFetch = f.status === "NS" && fetched < maxOddsFetch;
+    const odds = await getOdds(f.id, canFetch);
+    if (canFetch) fetched++;
+    const values = valueSpots(model, odds, { home: f.home.name, away: f.away.name });
+    let picks = [];
+    if (!FINISHED.has(f.status)) {
+      const [r] = await scorerPicks([f], season);
+      picks = (r?.picks || []).slice(0, 4).map((p) => {
+        const o = odds?.scorers?.find((x) => sameName(x.name, p.name));
+        const edge = o ? Math.round(((p.prob / 100) * o.odd - 1) * 100) : null;
+        return { ...p, odd: o?.odd || null, edge, value: edge != null && edge >= 8 && p.level !== "faible" };
+      });
+    }
+    cards.push({ fixture: f, model, odds: odds ? { ...odds, scorers: undefined } : null, values, picks });
+  }
+  return cards;
+}
+
+/* ----- Tennis : chances de chaque joueur sur les matchs du jour (si les matchs sont disponibles) ----- */
+export function tennisPicks(t) {
+  if (!t?.matchesTier || !t.today?.length) return [];
+  const byId = Object.fromEntries((t.players || []).map((p) => [p.id, p]));
+  return t.today.filter((m) => m.st === "scheduled" || m.st === "in_progress" || m.live).slice(0, 12).map((m) => {
+    const a = byId[m.p1], b = byId[m.p2];
+    const surfPct = (p) => { const s = p?.surf?.[m.s]; return s && s.w + s.l >= 3 ? s.pct : p?.winPct ?? 50; };
+    const sa = surfPct(a), sb = surfPct(b);
+    const ra = a?.rank || 300, rb = b?.rank || 300;
+    const pRank = Math.pow(rb, 0.85) / (Math.pow(ra, 0.85) + Math.pow(rb, 0.85));
+    const pSurf = (sa + 5) / (sa + sb + 10);
+    const p = m.prob ?? Math.round((0.55 * pRank + 0.45 * pSurf) * 100);
+    const why = (x, s, r) => [x?.rank ? `n° ${x.rank} mondial` : "hors classement disponible", x?.surf?.[m.s] ? `${s} % de victoires sur ${m.s === "Clay" ? "terre battue" : m.s === "Grass" ? "gazon" : "dur"} (${x.surf[m.s].w}-${x.surf[m.s].l})` : `${x?.winPct ?? "–"} % de victoires cette saison`, x?.form ? `forme récente ${x.form.slice(-5)}` : null, x?.elo ? `Elo ${x.eloS?.[m.s] && x.nS?.[m.s] >= 3 ? x.eloS[m.s] + " sur cette surface" : x.elo}` : null, x?.tb?.w + x?.tb?.l ? `tie-breaks ${x.tb.w}-${x.tb.l}` : null].filter(Boolean);
+    return { match: m, p1: { name: m.n1, prob: p, reasons: why(a, sa, ra) }, p2: { name: m.n2, prob: 100 - p, reasons: why(b, sb, rb) } };
+  });
+}
+
+/* ----- Rédaction par l'IA ----- */
+export const slim = (c) => ({
+  match: `${c.fixture.home.name} – ${c.fixture.away.name}`, competition: c.fixture.leagueName, heure: c.fixture.date,
+  probabilites_modele_pct: c.model && { domicile: c.model.home, nul: c.model.draw, exterieur: c.model.away, plus_2_5: c.model.over25, les_deux_marquent: c.model.bttsYes, buts_attendus: `${c.model.xgHome} - ${c.model.xgAway}`, matchs_min_echantillon: c.model.sample },
+  cotes: c.odds && { bookmaker: c.odds.bookmaker, domicile: c.odds.home, nul: c.odds.draw, exterieur: c.odds.away, plus_2_5: c.odds.over25, moins_2_5: c.odds.under25, btts_oui: c.odds.bttsYes },
+  ecarts_de_cote: c.values.map((v) => ({ pari: v.market, cote: v.odd, proba_modele_pct: v.prob, proba_implicite_cote_pct: v.implied, ecart_pct: v.edge })),
+  buteurs_modele: c.picks.map((p) => ({ joueur: p.name, equipe: p.team.name, proba_pct: p.prob, fiabilite: p.level, cote: p.odd, raisons: p.reasons })),
+});
+
+export async function aiMatch(date, card) {
+  const key = `am:${date}:${card.fixture.id}`;
+  const hit = await rstore().get(key, { type: "json" });
+  if (hit) return hit.text;
+  const r = await analyse(null, 0, `Rédige l'analyse de ce match pour la page du jour : lecture des probabilités du modèle, tendance de buts, buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`);
+  await rstore().setJSON(key, { t: Date.now(), text: r.text });
+  return r.text;
+}
+
+export async function aiSummary(date, cards, tennis) {
+  const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les écarts de cote repérés** (cotes plus généreuses que nos probabilités ; rappelle que les grosses cotes restent peu probables et qu'il faut miser petit), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => !FINISHED.has(c.fixture.status)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
+  const r = await analyse(null, 0, content.slice(0, 16000));
+  await rstore().setJSON(`sum:${date}`, { t: Date.now(), text: r.text });
+  return r.text;
+}
+
+export const getMatchAi = async (date, id) => (await rstore().get(`am:${date}:${id}`, { type: "json" }))?.text || null;
+export const getSummary = async (date) => rstore().get(`sum:${date}`, { type: "json" });
+export { aiEnabled };

@@ -1,0 +1,87 @@
+import { getStore } from "@netlify/blobs";
+import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
+import { HISTORY } from "../lib/history.mjs";
+
+const CATS = ["safe", "medium", "fun"];
+const STATUS = ["pending", "won", "lost", "void"];
+
+/**
+ * Un pari = un pronostic. Tant qu'il est "pending" il apparaît dans l'onglet Paris.
+ * Une fois réglé (gagné, perdu, remboursé), il reste dans l'historique Résultats : rien n'est jamais masqué.
+ */
+/** ROI calculé côté serveur avec les vraies mises, pour ne jamais exposer les montants. */
+function roi(all) {
+  const out = {};
+  for (const key of ["all", ...CATS]) {
+    const done = all.filter((b) => (b.status === "won" || b.status === "lost") && (key === "all" || b.cat === key) && b.units > 0);
+    const staked = done.reduce((s, b) => s + b.units, 0);
+    const profit = done.reduce((s, b) => s + (b.status === "won" ? b.units * (b.odds - 1) : -b.units), 0);
+    out[key] = staked ? Math.round((profit / staked) * 1000) / 10 : 0;
+  }
+  return out;
+}
+
+export default async (req) => {
+  const store = getStore("bets");
+  const url = new URL(req.url);
+
+  if (req.method === "GET") {
+    const { user, error } = await guard(req);
+    if (error) return error;
+    let bets = await listAll("bets");
+    bets.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt);
+    // Les mises restent privées : seuls les admins les reçoivent. Le public reçoit le résultat en % (ROI).
+    if (user.role !== "admin") bets = bets.map(({ units, settledBy, ...b }) => ({ ...b, ret: b.status === "won" ? b.odds - 1 : b.status === "lost" ? -1 : 0 }));
+    return json({ bets, history: HISTORY, roi: roi(await listAll("bets")) });
+  }
+
+  const { user, error } = await guard(req, "admin");
+  if (error) return error;
+
+  if (req.method === "POST") {
+    const b = await readBody(req);
+    const odds = Number(b.odds);
+    const units = Number(b.units);
+    if (!b.match || !b.bet || !(odds >= 1.01) || !(units > 0) || !CATS.includes(b.cat)) {
+      return json({ error: "Champs manquants : match, pari, niveau, cote (≥ 1,01) et mise." }, 400);
+    }
+    const bet = {
+      id: newId(),
+      date: clip(b.date, 10) || new Date().toISOString().slice(0, 10),
+      sport: ["Tennis", "Multi"].includes(b.sport) ? b.sport : "Foot",
+      cat: b.cat,
+      match: clip(b.match, 120),
+      bet: clip(b.bet, 160),
+      odds: Math.round(odds * 100) / 100,
+      units: Math.round(units * 100) / 100,
+      analysis: clip(b.analysis, 1200),
+      status: "pending",
+      author: user.code,
+      createdAt: Date.now(),
+    };
+    await store.setJSON(bet.id, bet);
+    return json({ bet }, 201);
+  }
+
+  const id = url.searchParams.get("id");
+  const existing = id && (await store.get(id, { type: "json" }));
+  if (!existing) return json({ error: "Pari introuvable" }, 404);
+
+  if (req.method === "PATCH") {
+    const { status } = await readBody(req);
+    if (!STATUS.includes(status)) return json({ error: "Statut invalide" }, 400);
+    const bet = { ...existing, status, settledAt: status === "pending" ? null : Date.now(), settledBy: user.code };
+    await store.setJSON(id, bet);
+    return json({ bet });
+  }
+
+  if (req.method === "DELETE") {
+    await store.delete(id);
+    await getStore("proofs").delete(id).catch(() => {});
+    return json({ ok: true });
+  }
+
+  return json({ error: "Méthode non autorisée" }, 405);
+};
+
+export const config = { path: "/api/bets" };

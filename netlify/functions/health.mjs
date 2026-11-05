@@ -1,0 +1,41 @@
+import { json } from "../lib/core.mjs";
+import { fdEnabled, fdLeague } from "../lib/fd.mjs";
+import { quota, LEAGUES } from "../lib/football.mjs";
+import { loadIndex, syncStatus } from "../lib/sync.mjs";
+import { oddsQuota } from "../lib/tennis-odds.mjs";
+import { loadSeason, progress } from "../lib/espn-tennis.mjs";
+
+/* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
+export const VERSION = "2026-11-05-a";
+
+export default async () => {
+  const keys = {
+    API_FOOTBALL_KEY: !!process.env.API_FOOTBALL_KEY,
+    FOOTBALL_DATA_KEY: fdEnabled(),
+    GROQ_API_KEY: !!process.env.GROQ_API_KEY,
+    BALLDONTLIE_KEY: !!process.env.BALLDONTLIE_KEY,
+    ODDS_API_KEY: !!(process.env.ODDS_API_KEY || "").trim(),
+    SESSION_SECRET: !!process.env.SESSION_SECRET,
+    SITE_CODE_personnalise: !!process.env.SITE_CODE,
+  };
+  const out = { version: VERSION, keys, sources: {} };
+  if (fdEnabled()) {
+    try {
+      const d = await fdLeague(LEAGUES()[0].id);
+      out.sources.footballData = { ok: true, matchs_saison: d?.matches?.length || 0, termines: (d?.matches || []).filter((m) => m.status === "FT").length };
+    } catch (e) { out.sources.footballData = { ok: false, erreur: e.message }; }
+  }
+  if (process.env.GROQ_API_KEY) {
+    try {
+      const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY.trim()}` } });
+      const j = await r.json().catch(() => ({}));
+      out.sources.groq = r.ok ? { ok: true, modeles: (j.data || []).length } : { ok: false, erreur: j.error?.message || String(r.status) };
+    } catch (e) { out.sources.groq = { ok: false, erreur: e.message }; }
+  }
+  try { const se = await loadSeason(); out.sources.tennisEspn = { chargement: progress(se), matchs_atp: Object.keys(se.atp || {}).length, matchs_wta: Object.keys(se.wta || {}).length, classement_atp: (se.ranks?.atp || []).length }; } catch (e) { out.sources.tennisEspn = { erreur: e.message }; }
+  try { out.sources.coteTennis = await oddsQuota(); } catch {}
+  try { out.sources.apiFootball = { quota: await quota(), base: await syncStatus(await loadIndex()) }; } catch (e) { out.sources.apiFootball = { erreur: e.message }; }
+  return json(out);
+};
+
+export const config = { path: "/api/health" };

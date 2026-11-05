@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0a0e13">
+<title>Tribune Privée</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="locked">
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="#direct" aria-label="Tribune Privée, accueil"><span class="brand-mark">TP</span><span class="brand-name">Tribune<b>Privée</b></span></a>
+    <nav id="nav" aria-label="Sections"></nav>
+    <div class="side-foot" id="side-foot"></div>
+  </aside>
+  <main id="main"><div class="page" id="view"></div>
+    <footer class="foot">
+      <p><b>Jouer comporte des risques : endettement, isolement, dépendance.</b> Pour être aidé, appelez le 09 74 75 13 13 (appel non surtaxé). Interdit aux mineurs. Aucun pronostic ne garantit un gain.</p>
+      <p>Données : API-Football, football-data.org, ESPN (tennis). <a href="#legal">Mentions légales</a></p>
+    </footer>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Détail">
+  <div class="modal-box"><button class="modal-close" data-close aria-label="Fermer">×</button><div id="modal-body"></div></div>
+</div>
+
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+  <form id="gate-form" class="gate-box">
+    <span class="brand-mark big">TP</span>
+    <h2 id="gate-title">Connexion</h2>
+    <p class="muted">Site privé. Entre le code d'accès pour continuer. Réservé aux plus de 18 ans.</p>
+    <label for="code">Code d'accès</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" required>
+    <label class="check"><input type="checkbox" id="adult" required> J'ai 18 ans ou plus</label>
+    <button class="btn" type="submit">Entrer</button>
+    <div class="err" id="gate-err" aria-live="polite"></div>
+    <a id="gate-tg" class="muted" hidden target="_blank" rel="noopener">Obtenir un code sur Telegram</a>
+    <button type="button" id="gate-close" class="linkish" hidden>Retour au site</button>
+      </form>
+</div>
+<div id="shield" aria-hidden="true"><span>Contenu masqué</span></div>
+<div id="mark" aria-hidden="true"></div>
+<script src="/app.js"></script>
+</body>
+</html>

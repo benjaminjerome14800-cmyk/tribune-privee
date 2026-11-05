@@ -1,0 +1,912 @@
+"use strict";
+/* Tribune Privée — interface. Toutes les données viennent des fonctions /api/*. */
+
+const S = {
+  me: null, view: "direct", param: null,
+  league: null, live: null, day: null, dayDate: null, status: null,
+  standings: {}, standMode: "all", teams: {}, team: {}, top: {},
+  scorers: {}, scWhen: "today", year: {}, yMonth: "all", chat: [], aiCache: {},
+  tour: "atp", tTab: "jour", tennis: {}, tPlayer: {}, tSearch: "", h2h: { a: "", b: "", res: null },
+  bets: null, cat: "safe", codes: null,
+  loading: {}, errors: {},
+};
+const LABEL = { safe: "Safe", medium: "Fun", fun: "Ultra fun" };
+const STATUS = { pending: ["En cours", "st-pending"], won: ["Gagné", "st-won"], lost: ["Perdu", "st-lost"], void: ["Remboursé", "st-void"] };
+const LIVE = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"]);
+const OVER = new Set(["FT", "AET", "PEN"]);
+const POS = { G: "Gardien", D: "Défenseur", M: "Milieu", F: "Attaquant" };
+const SURF_FR = { Hard: "Dur", Clay: "Terre battue", Grass: "Gazon", Carpet: "Moquette" };
+const STAT_FR = [["possession", "Possession", "%"], ["xg", "Buts attendus (xG)", ""], ["shots", "Tirs", ""], ["shotsOn", "Tirs cadrés", ""], ["corners", "Corners", ""], ["fouls", "Fautes", ""], ["yellow", "Cartons jaunes", ""], ["passPct", "Passes réussies", "%"], ["saves", "Arrêts", ""]];
+
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const initials = (n) => String(n || "?").split(/[\s.\-]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 45% 36%)`; };
+const tz = { timeZone: "Europe/Paris" };
+const fmtDay = (d) => new Date(d).toLocaleDateString("fr-FR", { ...tz, day: "2-digit", month: "2-digit" });
+const fmtLong = (d) => new Date(d + (d.length === 10 ? "T12:00:00Z" : "")).toLocaleDateString("fr-FR", { ...tz, weekday: "long", day: "numeric", month: "long" });
+const fmtTime = (d) => new Date(d).toLocaleTimeString("fr-FR", { ...tz, hour: "2-digit", minute: "2-digit" });
+const ymdToFr = (s) => s ? `${s.slice(6, 8)}/${s.slice(4, 6)}/${s.slice(0, 4)}` : "";
+const parisToday = () => new Intl.DateTimeFormat("fr-CA", tz).format(new Date());
+const shiftDay = (s, n) => { const d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const sign = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { credentials: "same-origin", headers: { "content-type": "application/json" }, ...opts });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showGate(j.error); throw new Error(j.error || "Connexion requise"); }
+  if (!r.ok) throw new Error(j.error || `Erreur ${r.status}`);
+  return j;
+}
+
+/* ---------- Visuels ---------- */
+const logo = (t, cls = "") => t?.logo && S.me?.showMedia
+  ? `<img class="logo ${cls}" src="${esc(t.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+  : `<span class="mono-badge ${cls}" style="background:${hue(t?.name)};${cls === "lg" ? "width:64px;height:64px;font-size:1.3rem" : cls === "xl" ? "width:96px;height:96px;font-size:1.8rem" : ""}">${esc(initials(t?.name))}</span>`;
+const photoOf = (p) => p?.photo || (/^\d+$/.test(String(p?.id ?? "")) ? `https://media.api-sports.io/football/players/${p.id}.png` : null);
+const avatar = (p, cls = "") => photoOf(p) && S.me?.showMedia
+  ? `<img class="avatar ${cls}" src="${esc(photoOf(p))}" alt="${esc(p.name || "")}" data-ini="${esc(initials(p?.name))}" data-bg="${esc(hue(p?.name))}" loading="lazy" referrerpolicy="no-referrer">`
+  : `<span class="avatar avatar-fb ${cls}" style="background:${hue(p?.name)}">${esc(initials(p?.name))}</span>`;
+const form = (s) => `<span class="form">${[...(s || "")].map((c) => `<i class="${c}">${c}</i>`).join("")}</span>`;
+const kpi = (v, l, gold) => `<div class="kpi ${gold ? "gold" : ""}"><b>${esc(v)}</b><small>${esc(l)}</small></div>`;
+const rt = (v) => v == null ? `<span class="rt lo">–</span>` : `<span class="rt ${v >= 7.2 ? "hi" : v >= 6.7 ? "mid" : "lo"}">${Number(v).toFixed(1)}</span>`;
+const skel = (n = 3) => Array(n).fill('<div class="skel"></div>').join("");
+const empty = (t, s = "") => `<div class="empty"><b>${esc(t)}</b>${s ? `<span>${esc(s)}</span>` : ""}</div>`;
+const errBox = (key) => S.errors[key] ? `<div class="errbox">${esc(S.errors[key])}</div>` : "";
+
+function vsRows(rows, hLabel, aLabel) {
+  return `<div class="vs"><div class="vs-legend"><span class="h">${esc(hLabel)}</span><span class="a">${esc(aLabel)}</span></div>
+  ${rows.filter(([, h, a]) => h != null || a != null).map(([label, h, a, unit = ""]) => {
+    const hv = Number(h) || 0, av = Number(a) || 0, max = Math.max(hv, av, 0.0001);
+    return `<div class="vs-row"><div class="lbl">${esc(label)}</div><span class="v">${h ?? "–"}${unit}</span><div class="vs-track"><span><i class="h" style="width:${(hv / max) * 100}%"></i></span><span><i class="a" style="width:${(av / max) * 100}%"></i></span></div><span class="v">${a ?? "–"}${unit}</span></div>`;
+  }).join("")}</div>`;
+}
+function bars(rows, unit = "%") {
+  const vals = rows.map((r) => r[1]).filter((v) => v != null);
+  const max = Math.max(...vals, 0);
+  return `<div class="bars">${rows.map(([k, v, cls]) => `<div class="bar ${v === max && vals.length > 1 ? "best" : ""}"><span>${esc(k)}</span><div class="track"><div class="fill ${cls || ""}" style="width:${v == null ? 0 : Math.min(100, v)}%"></div></div><output>${v == null ? "–" : v + unit}</output></div>`).join("")}</div>`;
+}
+function spark(values) {
+  const v = values.filter((x) => x != null);
+  if (v.length < 2) return "";
+  const w = 300, h = 56, min = Math.min(...v, 6), max = Math.max(...v, 8);
+  const pts = v.map((x, i) => [(i / (v.length - 1)) * (w - 12) + 6, h - 8 - ((x - min) / (max - min || 1)) * (h - 16)]);
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const last = pts[pts.length - 1];
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Évolution des notes"><path d="${d} L${last[0]} ${h} L6 ${h} Z" fill="rgba(244,183,64,.12)"/><path d="${d}" fill="none" stroke="#f4b740" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="#f4b740"/></svg>`;
+}
+
+/* ---------- Navigation ---------- */
+const I = {
+  live: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg>',
+  day: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>',
+  table: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v16"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+  ball: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5c4 2 9 2 13 0M5.5 18.5c4-2 9-2 13 0"/></svg>',
+  ticket: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3z"/><path d="M13 4v16"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-8-5-8-11a5 5 0 0 1 8-4 5 5 0 0 1 8 4c0 6-8 11-8 11z"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.6L18 9.5l-4.2 1.9L12 16l-1.8-4.6L6 9.5l4.2-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
+  cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
+};
+const NAV = [
+  ["Aujourd'hui"], ["rapport", "Rapport IA du jour", I.spark],
+  ["Football"], ["direct", "Direct", I.live], ["hier", "Analyse du jour", I.day], ["buteurs", "Qui mettre buteur", I.target], ["matchs", "Matchs de l'année", I.day], ["classements", "Classements", I.table], ["equipes", "Équipes", I.shield], ["joueurs", "Joueurs", I.user],
+  ["Intelligence artificielle"], ["agent", "Agent IA", I.spark],
+  ["Tennis"], ["tennis", "Tennis", I.ball],
+  ["Pronostics"], ["paris", "Paris du moment", I.ticket], ["resultats", "Résultats", I.chart],
+  ["Infos"], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
+];
+function renderNav() {
+  const liveCount = (S.live?.fixtures || []).filter((f) => LIVE.has(f.status)).length;
+  const top = S.view.split("-")[0];
+  const map = { equipe: "equipes", joueur: "joueurs" };
+  const cur = map[top] || top;
+  $("#nav").innerHTML = NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin").map((n) => n.length === 1
+    ? `<div class="nav-group">${n[0]}</div>`
+    : `<a class="nav-item" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}</a>`).join("");
+  const st = S.status?.sync;
+  $("#side-foot").innerHTML = `${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
+  ${S.me?.role === "public" || S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
+}
+
+function parseHash() {
+  const h = decodeURIComponent(location.hash.slice(1)) || "rapport";
+  const [view, ...rest] = h.split("-");
+  return { view, param: rest.join("-") };
+}
+function route() {
+  if (!S.me) return;
+  const { view, param } = parseHash();
+  S.view = VIEWS[view] ? view : "rapport";
+  S.param = param;
+  if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
+  render(); window.scrollTo(0, 0);
+  LOADERS[S.view]?.();
+}
+window.addEventListener("hashchange", route);
+function render() {
+  if (!S.me) return;
+  renderNav();
+  $("#view").innerHTML = VIEWS[S.view]();
+}
+
+async function load(key, fn, quiet) {
+  if (S.loading[key]) return;
+  S.loading[key] = true; S.errors[key] = null;
+  if (!quiet) render();
+  try { await fn(); } catch (e) { S.errors[key] = e.message; }
+  S.loading[key] = false; render();
+}
+
+/* ---------- Démarrage ---------- */
+function showGate(msg, closable = false) {
+  document.body.classList.add("locked"); $("#gate").hidden = false; $("#gate-close").hidden = !closable;
+  $("#gate-err").textContent = msg || "";
+  setTimeout(() => $("#code").focus(), 50);
+}
+$("#gate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
+  try {
+    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("#code").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Connexion impossible");
+    $("#code").value = ""; await boot();
+  } catch (err) { $("#gate-err").textContent = err.message; }
+  btn.disabled = false;
+});
+
+async function boot() {
+  try { S.me = await api("/api/me"); } catch { document.body.classList.add("locked"); $("#gate").hidden = false; return; }
+  $("#gate").hidden = true; document.body.classList.remove("locked");
+  if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
+  if (S.me.role === "vip") {
+    const stamp = `${S.me.code} · ${new Date().toLocaleDateString("fr-FR")}`;
+    $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
+  } else $("#mark").innerHTML = "";
+  if (!S.league) S.league = S.me.leagues[0]?.id;
+  route();
+  // Fait avancer la base de stats en arrière-plan, puis rafraîchit l'état
+  pulse();
+}
+async function pulse() {
+  try { await fetch("/api/sync", { method: "POST", credentials: "same-origin" }); } catch {}
+  try { S.status = await api("/api/football?r=status"); renderNav(); } catch {}
+}
+setInterval(() => { if (!document.hidden && S.me) pulse(); }, 5 * 60e3);
+/* Direct : rafraîchi au rythme annoncé par le serveur (30 min en gratuit, quelques dizaines de secondes en formule payante). */
+let lastLive = 0, lastTennis = 0, lastSheet = 0;
+setInterval(() => {
+  if (document.hidden || !S.me) return;
+  const every = Math.max(20, S.live?.refresh || S.me.liveRefresh || 60) * 1000;
+  if (S.view === "direct" && Date.now() - lastLive > every) { lastLive = Date.now(); loadLive(true); }
+  if (S.view === "tennis" && S.tTab === "jour" && Date.now() - lastTennis > 90e3) { lastTennis = Date.now(); loadTennis(S.tour); }
+  if (S.sheet && !$("#modal").hidden && S.sheet.live && Date.now() - lastSheet > Math.max(20, S.sheet.refresh || 60) * 1000) { lastSheet = Date.now(); refreshSheet(); }
+}, 10e3);
+
+/* ---------- Chargements ---------- */
+const loadReport = () => load("report", async () => { S.report = await api("/api/football?r=report"); });
+const loadLive = (quiet) => load("live", async () => { S.live = await api("/api/football?r=live"); }, quiet);
+const loadDay = () => load("day", async () => { S.day = await api(`/api/football?r=day&date=${S.dayDate}`); });
+const loadStandings = (l) => load("st" + l, async () => { S.standings[l] = await api(`/api/football?r=standings&league=${l}`); });
+const loadTeams = (l) => load("tm" + l, async () => { S.teams[l] = (await api(`/api/football?r=teams&league=${l}`)).teams; });
+const loadTeam = (id) => load("team" + id, async () => { S.team[id] = await api(`/api/football?r=team&id=${id}`); });
+const loadScorers = (w) => load("sc" + w, async () => { S.scorers[w] = await api(`/api/football?r=scorers&when=${w}`); });
+const loadYear = (l) => load("yr" + l, async () => { S.year[l] = await api(`/api/football?r=year&league=${l}`); });
+const loadTop = (l) => load("top" + l, async () => { S.top[l] = await api(`/api/football?r=top&league=${l}`); });
+const loadTennis = (t) => load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); });
+const loadTPlayer = (t, id) => load("tp" + id, async () => { S.tPlayer[id] = (await api(`/api/tennis?tour=${t}&id=${encodeURIComponent(id)}`)).player; });
+const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; });
+const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
+
+const LOADERS = {
+  direct: () => loadLive(),
+  rapport: () => !S.report && loadReport(),
+  hier: () => { if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1); if (!S.day || S.day.date !== S.dayDate) loadDay(); },
+  classements: () => !S.standings[S.league] && loadStandings(S.league),
+  matchs: () => !S.year[S.league] && loadYear(S.league),
+  equipes: () => !S.teams[S.league] && loadTeams(S.league),
+  equipe: () => S.param && !S.team[S.param] && loadTeam(S.param),
+  joueurs: () => !S.top[S.league] && loadTop(S.league),
+  buteurs: () => { if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); if (!S.top[S.league]) loadTop(S.league); },
+  tennis: () => {
+    const [t, id] = (S.param || "").split("~");
+    if (t) S.tour = t;
+    if (!S.tennis[S.tour]) loadTennis(S.tour);
+    if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
+  },
+  paris: () => !S.bets && loadBets(),
+  resultats: () => !S.bets && loadBets(),
+  admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); },
+};
+
+function leagueChips(extra = "") {
+  return `<div class="chips" role="group" aria-label="Championnat">${S.me.leagues.map((l) => `<button class="chip" data-league="${l.id}" aria-pressed="${l.id === S.league}">${esc(l.name)}</button>`).join("")}${extra}</div>`;
+}
+const sinceFr = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+function syncNotice() {
+  const st = S.status?.sync;
+  if (!st) return "";
+  if (st.limited) return `<div class="notice"><div><b>Statistiques calculées sur les matchs depuis le ${sinceFr(st.since)} (${st.matches} matchs).</b> La version gratuite de l'API ne donne accès qu'aux matchs de la veille au lendemain : la base s'enrichit automatiquement chaque jour.</div></div>`;
+  if (st.pct >= 100) return "";
+  return `<div class="notice"><div><b>La base de statistiques se construit (${st.pct} %).</b> Les chiffres se complètent automatiquement au fil des heures.</div></div>`;
+}
+
+/* ---------- Direct ---------- */
+function matchRow(f, opts = {}) {
+  const live = LIVE.has(f.status), over = OVER.has(f.status);
+  const time = live ? `<div class="mtime live">${f.status === "HT" ? "MT" : (f.elapsed ?? "") + "'"}</div>` : over ? `<div class="mtime">Fin</div>` : f.status === "PST" ? `<div class="mtime">Reporté</div>` : `<div class="mtime">${fmtTime(f.date)}</div>`;
+  const hl = over && f.gh < f.ga, al = over && f.ga < f.gh;
+  return `<button class="mrow" data-match="${f.id}" type="button">${opts.date ? `<div class="mtime">${fmtDay(f.date)}</div>` : time}
+    <div class="mteams"><div class="mteam ${hl ? "lose" : ""}">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="mteam ${al ? "lose" : ""}">${logo(f.away)}<span>${esc(f.away.name)}</span></div>${oddsMini(f)}</div>
+    <div class="mscore ${live ? "live" : ""}"><span class="${hl ? "lose" : ""}">${f.gh ?? "–"}</span><span class="${al ? "lose" : ""}">${f.ga ?? "–"}</span></div></button>`;
+}
+function oddsMini(f) {
+  const lo = LIVE.has(f.status) ? f.liveOdds : null;
+  const o = lo?.home ? lo : f.odds?.home ? f.odds : null;
+  const x = (v) => (v ? Number(v).toFixed(2) : "–");
+  if (!o && !lo?.ou) return "";
+  return `<div class="odds-mini ${lo ? "is-live" : ""}">${lo ? `<span class="pill live" style="padding:0 6px">cotes live</span>` : ""}${o ? `<span>1 <b>${x(o.home)}</b></span><span>N <b>${x(o.draw)}</b></span><span>2 <b>${x(o.away)}</b></span>` : ""}${lo?.ou ? `<span>+${lo.ou.line} <b>${x(lo.ou.over)}</b></span><span>−${lo.ou.line} <b>${x(lo.ou.under)}</b></span>` : ""}</div>`;
+}
+function groupByLeague(list) {
+  const g = new Map();
+  for (const f of list) { if (!g.has(f.league)) g.set(f.league, { name: f.leagueName, logo: f.leagueLogo, list: [] }); g.get(f.league).list.push(f); }
+  return [...g.values()];
+}
+function vDirect() {
+  const d = S.live;
+  const list = d?.fixtures || [];
+  const nLive = list.filter((f) => LIVE.has(f.status)).length;
+  const upd = d?.updatedAt ? `Mis à jour à ${fmtTime(d.updatedAt)}` : "";
+  return `<div class="head"><div><span class="eyebrow">${d ? fmtLong(d.date) : "Aujourd'hui"}</span><h1>Direct</h1>
+    <p class="lede">${nLive ? `<span class="pill live">${nLive} en cours</span> ` : ""}${list.length} match${list.length > 1 ? "s" : ""} aujourd'hui dans les championnats suivis. ${upd}</p></div>
+    <a class="btn ghost" href="#hier">Analyse d'hier →</a></div>
+  ${errBox("live")}
+  ${!d && S.loading.live ? skel(4) : ""}
+  ${d && !list.length ? empty("Pas de match aujourd'hui dans les championnats suivis.", "Consulte l'analyse d'hier ou les classements.") : ""}
+  ${groupByLeague(list).map((g) => `<section class="league-block"><div class="league-head">${g.logo && S.me.showMedia ? `<img class="logo" src="${esc(g.logo)}" alt="">` : ""}${esc(g.name)}<span class="n">${g.list.length} match${g.list.length > 1 ? "s" : ""}</span></div>${g.list.map((f) => matchRow(f)).join("")}</section>`).join("")}`;
+}
+
+/* ---------- Analyse d'une journée ---------- */
+function vHier() {
+  if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1);
+  const d = S.day && S.day.date === S.dayDate ? S.day : null;
+  const today = parisToday();
+  const head = `<div class="head"><div><span class="eyebrow">Analyse</span><h1>Bilan de la journée</h1><p class="lede">Tendances, joueurs du jour et statistiques de chaque match.</p></div>
+    <div class="daynav"><button class="btn icon" data-day="-1" aria-label="Jour précédent">‹</button><strong>${fmtLong(S.dayDate)}</strong><button class="btn icon" data-day="1" aria-label="Jour suivant" ${S.dayDate >= shiftDay(today, -1) ? "disabled" : ""}>›</button></div></div>`;
+  if (!d) return head + errBox("day") + skel(4);
+  if (!d.count) return head + syncNotice() + empty(d.swept ? "Aucun match terminé ce jour-là dans les championnats suivis." : "Cette journée n'est pas encore dans la base.", d.swept ? "" : "Elle sera ajoutée automatiquement dans les prochaines heures.");
+  const s = d.summary;
+  return head + `
+  <div class="kpis">${kpi(d.count, "matchs joués", true)}${kpi(s.goalsAvg, "buts par match")}${kpi(s.o25Pct + " %", "plus de 2,5 buts")}${kpi(s.bttsPct + " %", "les deux équipes marquent")}${kpi(s.homePct + " %", "victoires à domicile")}${kpi(s.drawPct + " %", "matchs nuls")}${kpi(s.awayPct + " %", "victoires à l'extérieur")}${kpi(s.comebacks, "remontées après la mi-temps")}</div>
+  ${d.stars.length ? `<section class="card"><div class="card-head"><h2>Joueurs du jour</h2><span class="muted">Meilleures notes du jour</span></div><div class="stars">${d.stars.map((p) => `<div class="star">${avatar(p)}<div><b>${p.rating.toFixed(1)}</b><div style="font-weight:700">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.teamName)} · ${p.g ? p.g + " but" + (p.g > 1 ? "s" : "") : ""}${p.g && p.a ? ", " : ""}${p.a ? p.a + " passe" + (p.a > 1 ? "s" : "") : ""}${!p.g && !p.a ? esc(p.match) : ""}</div></div></div>`).join("")}</div></section>` : ""}
+  ${groupByLeague(d.matches).map((g) => `<section class="grid2" style="gap:14px"><h2 style="grid-column:1/-1">${esc(g.name)}</h2>${g.list.map(dayCard).join("")}</section>`).join("")}`;
+}
+function dayCard(m) {
+  const st = m.stats;
+  const H = st ? st[m.home.id] || {} : {}, A = st ? st[m.away.id] || {} : {};
+  const gH = (m.goals || []).filter((g) => g.team === m.home.id), gA = (m.goals || []).filter((g) => g.team === m.away.id);
+  const gl = (g) => `${esc(g.player)}${g.min ? ` ${g.min}'` : ""}${g.goals > 1 ? ` ×${g.goals}` : ""}${g.detail === "Penalty" ? " (pén.)" : g.detail === "Own Goal" ? " (csc)" : ""}`;
+  return `<article class="mcard" data-match="${m.id}">
+    <div class="mcard-top"><div class="t">${logo(m.home)}<span>${esc(m.home.name)}</span></div><div class="sc">${m.gh} - ${m.ga}${m.hth != null ? `<small>MT ${m.hth}-${m.hta}</small>` : ""}</div><div class="t a"><span>${esc(m.away.name)}</span>${logo(m.away)}</div></div>
+    ${gH.length || gA.length ? `<div class="scorers"><div>${gH.map(gl).join("<br>")}</div><div class="a">${gA.map(gl).join("<br>")}</div></div>` : ""}
+    ${st ? vsRows([["Possession", H.possession, A.possession, "%"], ["xG", H.xg, A.xg], ["Tirs", H.shots, A.shots], ["Tirs cadrés", H.shotsOn, A.shotsOn]], m.home.name, m.away.name) : `<p class="dim" style="font-size:.8rem">Statistiques détaillées en cours de récupération.</p>`}
+    ${m.top ? `<div class="row"><span>Homme du match : <b style="color:var(--ink)">${esc(m.top.name)}</b></span>${rt(m.top.rating)}</div>` : ""}
+  </article>`;
+}
+
+/* ---------- Matchs de l'année ---------- */
+function vMatchs() {
+  const d = S.year[S.league];
+  const months = d ? [...new Set(d.matches.map((m) => m.date.slice(0, 7)))] : [];
+  const list = d ? d.matches.filter((m) => S.yMonth === "all" || m.date.startsWith(S.yMonth)) : [];
+  const groups = {};
+  for (const m of list) (groups[m.date.slice(0, 10)] ||= []).push(m);
+  const s = d?.summary;
+  return `<div class="head"><div><span class="eyebrow">Historique</span><h1>Matchs de l'année ${d?.year || ""}</h1><p class="lede">Tous les matchs de l'année civile : fin de la saison précédente depuis janvier, puis la saison en cours. Ce sont ces matchs que l'agent IA utilise pour ses analyses.</p></div></div>
+  ${leagueChips()}${errBox("yr" + S.league)}
+  ${!d ? skel(5) : `<div class="kpis">${kpi(s.played, "matchs joués", true)}${kpi(s.goalsAvg, "buts par match")}${kpi(s.o25Pct + " %", "plus de 2,5 buts")}${kpi(s.bttsPct + " %", "les deux marquent")}${kpi(s.homePct + " %", "victoires à domicile")}${kpi(s.drawPct + " %", "nuls")}${kpi(s.awayPct + " %", "victoires à l'extérieur")}${kpi(s.upcoming, "matchs à venir")}</div>
+  <div class="chips" role="group" aria-label="Mois"><button class="chip" data-ymonth="all" aria-pressed="${S.yMonth === "all"}">Tous</button>${months.map((mo) => `<button class="chip" data-ymonth="${mo}" aria-pressed="${S.yMonth === mo}">${new Date(mo + "-15T12:00:00Z").toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</button>`).join("")}</div>
+  ${Object.entries(groups).slice(0, 60).map(([day, ms]) => `<section class="league-block"><div class="league-head">${fmtLong(day)}<span class="n">${esc(ms[0].round || "")}</span></div>${ms.map((f) => matchRow(f)).join("")}</section>`).join("") || empty("Aucun match pour cette période.")}`}`;
+}
+
+/* ---------- Classements ---------- */
+function vClassements() {
+  const st = S.standings[S.league];
+  const mode = S.standMode;
+  const rows = st?.rows || [];
+  const n = rows.length;
+  const pick = (r) => (mode === "all" ? r : r[mode]);
+  const sorted = mode === "all" ? rows : [...rows].sort((a, b) => pick(b).pts - pick(a).pts || pick(b).diff - pick(a).diff);
+  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Classements</h1><p class="lede">${S.status?.fd ? "Saison complète." : `Calculés à partir des matchs enregistrés${S.status?.sync ? " depuis le " + sinceFr(S.status.sync.since) : ""}.`} Domicile et extérieur séparés pour repérer les équipes qui changent de visage.</p></div>
+  <div class="seg" role="group" aria-label="Type de classement">${[["all", "Général"], ["home", "Domicile"], ["away", "Extérieur"]].map(([k, l]) => `<button data-stand="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div></div>
+  ${leagueChips()}${S.status?.fd ? "" : syncNotice()}${errBox("st" + S.league)}
+  ${!st ? skel(6) : !n ? empty("Pas encore de match enregistré pour ce championnat.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>#</th><th>Équipe</th><th class="num">J</th><th class="num">V</th><th class="num">N</th><th class="num">D</th><th class="num">Buts</th><th class="num">Diff</th><th class="num">Pts</th><th class="num">+2,5</th><th class="num">BTTS</th><th>Forme</th></tr></thead><tbody>
+  ${sorted.map((r, i) => { const x = pick(r); return `<tr class="clickable ${i < 4 && n > 10 ? "zone-ucl" : ""} ${i >= n - 3 && n > 10 ? "zone-down" : ""}" data-team="${r.team.id}"><td class="rank">${i + 1}</td><td class="team">${logo(r.team)}${esc(r.team.name)}</td><td class="num">${x.p}</td><td class="num">${x.w}</td><td class="num">${x.d}</td><td class="num">${x.l}</td><td class="num">${x.gf}:${x.ga}</td><td class="num">${x.diff > 0 ? "+" : ""}${x.diff}</td><td class="num"><b>${x.pts}</b></td><td class="num">${x.o25Pct}%</td><td class="num">${x.bttsPct}%</td><td>${form(r.form)}</td></tr>`; }).join("")}
+  </tbody></table></div></section>`}`;
+}
+
+/* ---------- Équipes ---------- */
+function vEquipes() {
+  const list = S.teams[S.league];
+  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Équipes</h1><p class="lede">Choisis une équipe : bilan domicile / extérieur, tendances de buts, statistiques de match et effectif complet.</p></div></div>
+  ${leagueChips()}${errBox("tm" + S.league)}
+  ${!list ? skel(3) : !list.length ? empty("Pas encore d'équipe enregistrée pour ce championnat.") : `<div class="tiles">${list.map((t) => `<button class="tile" data-team="${t.id}" type="button">${logo(t, "lg")}<span>${esc(t.name)}</span></button>`).join("")}</div>`}`;
+}
+function vEquipe() {
+  const t = S.team[S.param];
+  if (!t) return `<button class="back" data-back>‹ Retour</button>${errBox("team" + S.param)}${skel(5)}`;
+  const A = t.all, H = t.home, W = t.away, ms = t.matchStats;
+  const sq = t.squad || [];
+  const groups = {};
+  for (const p of sq) (groups[p.pos || "?"] ||= []).push(p);
+  return `<button class="back" data-back>‹ Retour</button>
+  <section class="hero">${logo(t.team, "xl")}<div style="flex:1;min-width:220px"><span class="eyebrow">Fiche équipe</span><h1>${esc(t.team.name)}</h1>
+    <div class="hero-meta">${form(t.form)}<span>${A.p} matchs analysés</span>${t.leagues.map((l) => `<span class="pill neutral">${esc(l.name)} · ${l.pts} pts</span>`).join("")}</div></div><button class="btn" data-aiteam="${S.param}" type="button">${I.spark}Analyse IA de l'équipe</button></section>
+  <div id="ai-team"></div>
+  <div class="kpis">${kpi(A.winPct + " %", "victoires", true)}${kpi(A.gfAvg, "buts marqués / match")}${kpi(A.gaAvg, "buts encaissés / match")}${kpi(A.o25Pct + " %", "matchs à +2,5 buts")}${kpi(A.bttsPct + " %", "les deux marquent")}${kpi(A.csPct + " %", "clean sheets")}</div>
+  ${t.year && t.year.matches > A.p ? `<section class="card"><div class="card-head"><h2>Toute l'année ${new Date().getFullYear()}</h2><span class="muted" style="font-size:.8rem">${t.year.matches} matchs, fin de saison précédente comprise</span></div><div class="kpis">${kpi(t.year.all.winPct + " %", "victoires", true)}${kpi(t.year.all.gfAvg, "buts marqués / match")}${kpi(t.year.all.gaAvg, "buts encaissés / match")}${kpi(t.year.all.o25Pct + " %", "+2,5 buts")}${kpi(t.year.all.bttsPct + " %", "les deux marquent")}${kpi(t.year.home.winPct + " % / " + t.year.away.winPct + " %", "victoires dom. / ext.")}</div></section>` : ""}
+  <div class="grid2">
+    <section class="card"><div class="card-head"><h2>Domicile vs extérieur</h2></div>
+    ${vsRows([["Matchs", H.p, W.p], ["Victoires", H.winPct, W.winPct, "%"], ["Nuls", H.drawPct, W.drawPct, "%"], ["Buts marqués / match", H.gfAvg, W.gfAvg], ["Buts encaissés / match", H.gaAvg, W.gaAvg], ["+2,5 buts", H.o25Pct, W.o25Pct, "%"], ["Les deux marquent", H.bttsPct, W.bttsPct, "%"], ["Clean sheets", H.csPct, W.csPct, "%"], ["Points", H.pts, W.pts]], "Domicile", "Extérieur")}</section>
+    <section class="card"><div class="card-head"><h2>Profil de jeu</h2><span class="muted" style="font-size:.8rem">Moyenne sur ${ms.matches} matchs détaillés${S.status?.sync?.limited ? " depuis le " + sinceFr(S.status.sync.since) : ""}</span></div>
+    ${ms.matches ? vsRows(STAT_FR.slice(0, 7).map(([k, l, u]) => [l, ms.for[k], ms.against[k], u]), t.team.name, "Adversaires") : `<p class="muted">Les statistiques de match (tirs, possession, xG) arrivent au fil de la synchronisation.</p>`}
+    <div class="row"><span>Mène à la pause : ${t.halfTime.lead} fois, gagne ${t.halfTime.leadWonPct} %</span><span>Mené à la pause : ${t.halfTime.behind} fois, ${t.halfTime.behindPts} pts récupérés</span></div></section>
+  </div>
+  <div class="grid2">
+    <section class="league-block"><div class="league-head">Derniers matchs</div>${t.recent.map((r) => `<button class="mrow" data-match="${r.id}" type="button"><div class="mtime">${fmtDay(r.date)}</div><div class="mteams"><div class="mteam">${logo(r.opp)}<span>${r.home ? "vs" : "à"} ${esc(r.opp.name)}</span></div><div class="dim" style="font-size:.74rem">${esc(r.league)}</div></div><div class="mscore">${form(r.res)}<span style="font-size:.85rem">${r.gf}-${r.ga}</span></div></button>`).join("") || `<div class="empty">Aucun match</div>`}</section>
+    <section class="league-block"><div class="league-head">Prochains matchs</div>${t.upcoming.map((r) => `<div class="mrow" style="cursor:default"><div class="mtime">${fmtDay(r.date)}<br>${fmtTime(r.date)}</div><div class="mteams"><div class="mteam">${logo(r.opp)}<span>${r.home ? "vs" : "à"} ${esc(r.opp.name)}</span></div><div class="dim" style="font-size:.74rem">${esc(r.league)}</div></div><div></div></div>`).join("") || `<div class="empty">Calendrier à venir après la prochaine synchronisation</div>`}</section>
+  </div>
+  <section class="card"><div class="card-head"><h2>Effectif</h2><span class="muted" style="font-size:.8rem">${sq.length} joueurs utilisés${S.status?.sync?.limited ? " depuis le " + sinceFr(S.status.sync.since) : ""} · note moyenne API-Football</span></div>
+  ${sq.length ? ["G", "D", "M", "F", "?"].filter((k) => groups[k]).map((k) => `<div style="display:grid;gap:10px"><h3 class="muted">${POS[k] || "Autres"}s</h3><div class="players">${groups[k].map((p) => `<button class="pcard" data-player="${t.apiTeamId ?? t.team.id}~${p.id}" type="button">${avatar(p)}<div style="min-width:0"><div class="pn">${esc(p.name)}</div><div class="ps">${p.all.matches} m · ${p.all.goals} b · ${p.all.assists} p</div></div>${rt(p.all.rating)}</button>`).join("")}</div></div>`).join("") : `<p class="muted">L'effectif apparaît dès que les détails des matchs sont synchronisés.</p>`}
+  </section>`;
+}
+
+/* ---------- Rapport IA du jour ---------- */
+function oddCell(label, odd, prob) {
+  return `<div class="oc"><span class="ol">${label}</span><b>${odd ? odd.toFixed(2) : "–"}</b>${prob != null ? `<small>nous : ${prob} %</small>` : ""}</div>`;
+}
+function vRapport() {
+  const r = S.report;
+  if (!r) return `<div class="head"><div><span class="eyebrow">Aujourd'hui</span><h1>Rapport IA du jour</h1></div></div>${errBox("report")}${skel(4)}`;
+  const upcoming = r.cards.filter((c) => !OVER.has(c.fixture.status));
+  const values = upcoming.flatMap((c) => c.values.map((v) => ({ ...v, c }))).sort((a, b) => b.edge - a.edge);
+  const scorerValues = upcoming.flatMap((c) => c.picks.filter((p) => p.value).map((p) => ({ ...p, c })));
+  return `<div class="head"><div><span class="eyebrow">${fmtLong(r.date)}</span><h1>Rapport IA du jour</h1><p class="lede">Publié automatiquement par notre agent IA à partir des statistiques, des cotes d'avant-match et de notre modèle de probabilités. ${r.summaryAt ? `Mis à jour à ${fmtTime(r.summaryAt)}.` : ""}</p></div></div>
+  ${!r.aiOn ? `<div class="notice"><div><b>Agent IA pas encore activé.</b> Ajoute la clé GROQ_API_KEY dans Netlify : l'agent rédigera alors ce rapport tout seul chaque jour. Les chiffres ci-dessous sont déjà calculés.</div></div>` : ""}
+  ${r.summary ? aiBox(md(r.summary)) : r.aiOn ? `<div class="notice"><div><b>L'agent rédige le rapport.</b> Il analyse les matchs un par un au fil de la journée (limite gratuite), le résumé arrive dès que tous les matchs sont traités.</div></div>` : ""}
+  <section class="card"><div class="card-head"><h2>Écarts de cote repérés</h2><span class="muted" style="font-size:.8rem">Cotes plus généreuses que nos probabilités</span></div>
+  <p class="muted" style="font-size:.85rem">Un écart veut dire que le bookmaker paie plus que ce que nos chiffres estiment. Ce n'est pas une certitude : une cote de 4 reste perdante environ 3 fois sur 4. Les grosses cotes se jouent toujours petit.</p>
+  ${values.length || scorerValues.length ? `<div class="vals">${values.map((v) => `<button class="val" data-match="${v.c.fixture.id}" type="button"><div><b>${esc(v.market)}</b><div class="muted" style="font-size:.78rem">${esc(v.c.fixture.home.name)} – ${esc(v.c.fixture.away.name)} · ${fmtTime(v.c.fixture.date)}</div></div><div class="val-n"><span class="odds-big">${v.odd.toFixed(2)}</span><small>nous ${v.prob} % · cote ${v.implied} %</small></div>${v.big ? '<span class="pill fun">Grosse cote</span>' : `<span class="pill safe">+${v.edge} %</span>`}</button>`).join("")}${scorerValues.map((p) => `<div class="val"><div><b>${esc(p.name)} buteur</b><div class="muted" style="font-size:.78rem">${esc(p.c.fixture.home.name)} – ${esc(p.c.fixture.away.name)}</div></div><div class="val-n"><span class="odds-big">${p.odd.toFixed(2)}</span><small>nous ${p.prob} % · cote ${Math.round(100 / p.odd)} %</small></div><span class="pill ${p.odd >= 3 ? "fun" : "safe"}">${p.odd >= 3 ? "Grosse cote" : "+" + p.edge + " %"}</span></div>`).join("")}</div>` : `<p class="muted">Aucun écart significatif repéré pour l'instant${upcoming.some((c) => c.odds) ? "" : " (les cotes arrivent au fil de la journée)"}.</p>`}</section>
+  ${upcoming.length ? `<h2>Matchs du jour</h2><div class="grid2">${upcoming.map(reportCard).join("")}</div>` : empty("Pas de match à venir aujourd'hui dans les championnats suivis.")}
+  ${r.tvalues?.length ? valuesHtml(r.tvalues, false).replace(">Values<", ">Values tennis du jour<") : ""}
+  <section class="card"><div class="card-head"><h2>Tennis du jour</h2></div>
+  ${r.tennis.length ? `<div class="grid2">${r.tennis.map((t) => `<div class="pick"><div class="dim" style="font-size:.76rem">${esc(t.match.t)} · ${esc(t.match.r)} · ${SURF_FR[t.match.s] || esc(t.match.s)}</div>${[t.p1, t.p2].map((x) => `<div><div class="row"><b style="color:var(--ink)">${esc(x.name)}</b><b class="mono" style="color:var(--gold)">${x.prob} %</b></div><div class="track" style="height:6px;margin:6px 0"><i style="display:block;height:100%;width:${x.prob}%;background:var(--gold);border-radius:4px"></i></div><ul>${x.reasons.map((y) => `<li>${esc(y)}</li>`).join("")}</ul></div>`).join("")}</div>`).join("")}</div>` : `<p class="muted">Les chances par match de tennis s'affichent quand les matchs du jour sont disponibles (formule « matchs » de BALLDONTLIE). Le classement et les tournois restent dans l'onglet Tennis.</p>`}</section>
+  <p class="dim" style="font-size:.78rem">Estimations statistiques, pas des conseils de mise. Jouer comporte des risques : endettement, isolement, dépendance. 09 74 75 13 13.</p>`;
+}
+function reportCard(c) {
+  const f = c.fixture, m = c.model, o = c.odds;
+  return `<section class="card"><div class="mcard-top"><div class="t">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="sc" style="font-size:1rem">${LIVE.has(f.status) ? `<span class="live">${f.elapsed ?? ""}'</span>` : fmtTime(f.date)}<small>${esc(f.leagueName)}</small></div><div class="t a"><span>${esc(f.away.name)}</span>${logo(f.away)}</div></div>
+  <div class="odds-grid">${oddCell("1", o?.home, m?.home)}${oddCell("N", o?.draw, m?.draw)}${oddCell("2", o?.away, m?.away)}${oddCell("+2,5", o?.over25, m?.over25)}${oddCell("BTTS", o?.bttsYes, m?.bttsYes)}</div>
+  <div class="row" style="font-size:.76rem"><span>${o ? `Cotes ${esc(o.bookmaker)}` : "Cotes pas encore disponibles"}</span><span>${m ? `Buts attendus ${String(m.xgHome).replace(".", ",")} – ${String(m.xgAway).replace(".", ",")}` : "Pas assez de matchs pour le modèle"}</span></div>
+  ${c.values.length ? `<div class="chips" style="flex-wrap:wrap">${c.values.map((v) => `<span class="pill ${v.big ? "fun" : "safe"}">${esc(v.market)} @ ${v.odd.toFixed(2)} · +${v.edge} %</span>`).join("")}</div>` : ""}
+  ${c.picks.length ? `<div><h3 style="margin-bottom:8px">Buteurs avec des chances ce soir</h3>${c.picks.slice(0, 3).map((p) => `<div class="pick" style="margin-bottom:8px"><div class="pick-head">${avatar(p, "head")}<div style="min-width:0"><div style="font-weight:800">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.team.name)}${p.odd ? ` · cote ${p.odd.toFixed(2)}` : ""}</div></div><div class="pick-prob"><b>${p.prob} %</b><span class="pill ${{ solide: "safe", moyen: "medium", faible: "fun" }[p.level]}">${p.level}</span></div></div><ul>${p.reasons.slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>` : ""}
+  ${c.ai ? `<details class="ai-details"><summary>${I.spark}Lire l'analyse de l'IA</summary>${aiBox(md(c.ai))}</details>` : `<div id="ai-rp-${f.id}"><button class="btn ghost" data-aimatch="${f.id}" data-aitarget="ai-rp-${f.id}" type="button">${I.spark}Analyse IA du match</button></div>`}
+  </section>`;
+}
+
+/* ---------- Agent IA ---------- */
+function md(t) {
+  const lines = esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split(/\n/);
+  let out = "", inList = false;
+  for (const l of lines) {
+    const li = /^\s*[-•*]\s+(.*)/.exec(l);
+    if (li) { if (!inList) { out += "<ul>"; inList = true; } out += `<li>${li[1]}</li>`; continue; }
+    if (inList) { out += "</ul>"; inList = false; }
+    const h = /^#{1,4}\s+(.*)/.exec(l);
+    if (h) out += `<p><b>${h[1]}</b></p>`;
+    else if (l.trim()) out += `<p>${l}</p>`;
+  }
+  return out + (inList ? "</ul>" : "");
+}
+const aiBox = (html) => `<div class="ai-box"><div class="ai-tag">${I.spark}<span>Analyse IA · basée uniquement sur nos statistiques</span></div>${html}</div>`;
+async function aiRun(payload, target) {
+  const key = JSON.stringify(payload);
+  const el = typeof target === "string" ? $(target) : target;
+  if (S.aiCache[key]) { el.innerHTML = aiBox(md(S.aiCache[key])); return; }
+  el.innerHTML = aiBox(`<div class="ai-wait"><span class="dot"></span>L'IA analyse les statistiques…</div>`);
+  try {
+    const r = await api("/api/agent", { method: "POST", body: JSON.stringify(payload) });
+    S.aiCache[key] = r.text;
+    if (el.isConnected) el.innerHTML = aiBox(md(r.text));
+  } catch (e) { if (el.isConnected) el.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+}
+const SUGGEST = ["Quels matchs d'aujourd'hui ont le plus de chances de dépasser 2,5 buts ?", "Quelle équipe joue le mieux à domicile parmi les matchs de demain ?", "Dans quels matchs à venir les deux équipes ont-elles le plus de chances de marquer ?", "Quel match à venir paraît le plus déséquilibré selon les chiffres ?"];
+function vAgent() {
+  return `<div class="head"><div><span class="eyebrow">Intelligence artificielle</span><h1>Agent IA</h1><p class="lede">Pose une question sur les matchs à venir. L'IA ne juge que les statistiques du site (bilans domicile / extérieur, buts, forme, joueurs) : pas d'avis, pas de rumeurs, pas de certitude.</p></div></div>
+  <section class="card chat">
+    <div class="chat-log" id="chat-log">${S.chat.length ? S.chat.map((m) => m.role === "user" ? `<div class="msg user">${esc(m.text)}</div>` : m.error ? `<div class="errbox">${esc(m.text)}</div>` : `<div class="msg ai">${aiBox(md(m.text))}</div>`).join("") : `<div class="empty"><b>Exemples de questions</b><div class="chips" style="flex-wrap:wrap;justify-content:center">${SUGGEST.map((q) => `<button class="chip" data-suggest="${esc(q)}" type="button">${esc(q)}</button>`).join("")}</div></div>`}
+    ${S.loading.ask ? `<div class="msg ai">${aiBox(`<div class="ai-wait"><span class="dot"></span>L'IA analyse les statistiques…</div>`)}</div>` : ""}</div>
+    <form id="f-ask" class="ask"><label for="ask-q" class="sr">Ta question</label><input id="ask-q" maxlength="400" placeholder="Ex. : PSG marque-t-il beaucoup à l'extérieur ?" autocomplete="off" required><button class="btn" type="submit" ${S.loading.ask ? "disabled" : ""}>Demander</button></form>
+    <p class="dim" style="font-size:.76rem">12 questions par heure. Les réponses sont des lectures statistiques, pas des conseils de mise. Jouer comporte des risques.</p>
+  </section>`;
+}
+async function ask(q) {
+  S.chat.push({ role: "user", text: q }); S.loading.ask = true; render();
+  try { const r = await api("/api/agent", { method: "POST", body: JSON.stringify({ mode: "ask", question: q }) }); S.chat.push({ role: "ai", text: r.text }); }
+  catch (e) { S.chat.push({ role: "ai", text: e.message, error: true }); }
+  S.loading.ask = false; render();
+  const log = $("#chat-log"); if (log) log.scrollTop = log.scrollHeight;
+}
+
+/* ---------- Qui mettre buteur ---------- */
+function vButeurs() {
+  const d = S.scorers[S.scWhen];
+  const t = S.top[S.league];
+  const lvl = { solide: "safe", moyen: "medium", faible: "fun" };
+  return `<div class="head"><div><span class="eyebrow">Analyse buteurs</span><h1>Qui mettre buteur</h1><p class="lede">Pour chaque match à venir, les joueurs les plus susceptibles de marquer, avec les chiffres qui justifient le choix : buts et tirs par 90 minutes, temps de jeu, attaque de son équipe et défense adverse au même lieu.</p></div>
+  <div class="seg" role="group" aria-label="Jour">${[["today", "Aujourd'hui"], ["tomorrow", "Demain"]].map(([k, l]) => `<button data-scwhen="${k}" aria-pressed="${S.scWhen === k}">${l}</button>`).join("")}</div></div>
+  <div class="notice"><div><b>Estimation de notre modèle, pas une certitude.</b> La fiabilité dépend du nombre de matchs analysés pour le joueur : <span class="pill safe">solide</span> 6 matchs et plus, <span class="pill medium">moyen</span> 3 à 5, <span class="pill fun">faible</span> moins de 3.</div></div>
+  ${errBox("sc" + S.scWhen)}
+  ${!d ? skel(3) : !d.matches.length ? empty(`Pas de match à venir ${S.scWhen === "today" ? "aujourd'hui" : "demain"} dans les championnats suivis.`) : `<div class="grid2">${d.matches.map((m) => { const f = m.fixture; return `<section class="card"><div class="mcard-top"><div class="t">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="sc" style="font-size:1rem">${fmtTime(f.date)}<small>${esc(f.leagueName)}</small></div><div class="t a"><span>${esc(f.away.name)}</span>${logo(f.away)}</div></div>
+    <div id="ai-sc-${f.id}"><button class="btn ghost" data-aimatch="${f.id}" data-aitarget="ai-sc-${f.id}" type="button">${I.spark}Analyse IA du match</button></div>
+    ${m.picks.length ? m.picks.slice(0, 5).map((p) => `<div class="pick"><div class="pick-head">${avatar(p, "head")}<div style="min-width:0"><div style="font-weight:800">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.team.name)} · ${esc(POS[p.pos] || "")}</div></div><div class="pick-prob"><b>${p.prob} %</b><span class="pill ${lvl[p.level]}">${p.level}</span></div></div><ul>${p.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>`).join("") : `<p class="muted">${esc(m.note || "Pas assez de données sur les joueurs de ce match pour l'instant.")}</p>`}</section>`; }).join("")}</div>`}
+  <div class="head" style="margin-top:12px"><div><span class="eyebrow">Saison</span><h2 style="font-size:1.8rem">Meilleurs buteurs</h2></div></div>
+  ${leagueChips()}${errBox("top" + S.league)}
+  ${!t ? skel(2) : t.season?.length ? `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>#</th><th>Joueur</th><th>Club</th><th class="num">Buts</th><th class="num">Passes</th><th class="num">Péno</th><th class="num">Matchs</th><th class="num">Buts / match</th></tr></thead><tbody>${t.season.map((x, i) => `<tr><td class="rank">${i + 1}</td><td><span class="who">${avatar(x)}<span><b>${esc(x.name)}</b> <span class="dim">${esc(x.nationality)}</span></span></span></td><td class="team">${logo(x.team)}${esc(x.team.name)}</td><td class="num"><b style="color:var(--gold)">${x.goals}</b></td><td class="num">${x.assists ?? "–"}</td><td class="num">${x.penalties ?? "–"}</td><td class="num">${x.played ?? "–"}</td><td class="num">${x.played ? (x.goals / x.played).toFixed(2) : "–"}</td></tr>`).join("")}</tbody></table></div></section>`
+    : `<section class="card"><div class="card-head"><h3>Buteurs ${S.status?.sync?.limited ? "depuis le " + sinceFr(S.status.sync.since) : ""}</h3></div>${t.scorers?.length ? t.scorers.map((p, i) => `<div class="leader" data-player="${p.team.id}~${p.id}"><span class="dim mono">${i + 1}</span>${avatar(p)}<div style="min-width:0"><div style="font-weight:700">${esc(p.name)}</div><div class="sub">${esc(p.team.name)} · ${p.matches} m · ${p.assists} p</div></div><span class="val">${p.value}</span></div>`).join("") : `<p class="muted">Données en cours de construction.</p>`}<p class="dim" style="font-size:.78rem">Le classement officiel des buteurs de toute la saison n'est pas inclus dans les sources gratuites : ce tableau est calculé à partir des matchs analysés par le site.</p></section>`}`;
+}
+
+/* ---------- Joueurs ---------- */
+function vJoueurs() {
+  const t = S.top[S.league];
+  const block = (title, list, unit, fmt = (v) => v) => `<section class="card"><div class="card-head"><h2>${title}</h2></div>${list?.length ? list.map((p, i) => `<div class="leader" data-player="${p.team.id}~${p.id}"><span class="dim mono">${i + 1}</span>${avatar(p)}<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</div><div class="sub">${p.team.logo && S.me.showMedia ? `<img src="${esc(p.team.logo)}" alt="">` : ""}${esc(p.team.name)} · ${p.matches} m</div></div><span class="val">${fmt(p.value)}${unit}</span></div>`).join("") : `<p class="muted">Données en cours de construction.</p>`}</section>`;
+  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Joueurs</h1><p class="lede">Meilleurs buteurs, passeurs et joueurs les mieux notés du championnat. Clique sur un joueur pour son analyse domicile / extérieur.</p></div></div>
+  ${leagueChips()}${syncNotice()}${errBox("top" + S.league)}
+  ${!t ? skel(4) : `<div class="grid2">${block("Buteurs", t.scorers, "")}${block("Passeurs", t.assists, "")}${block("Buts + passes", t.contributions, "")}${block("Meilleures notes", t.rating, "", (v) => Number(v).toFixed(2))}</div>`}`;
+}
+async function openPlayer(teamId, playerId) {
+  openModal(skel(3));
+  try {
+    S.squads ||= {};
+    if (!S.squads[teamId]) S.squads[teamId] = await api(`/api/football?r=squad&id=${teamId}`);
+    const t = S.squads[teamId];
+    const p = t.squad.find((x) => String(x.id) === String(playerId));
+    if (!p) return openModal(empty("Joueur introuvable dans les matchs enregistrés."));
+    const a = p.all, h = p.home, w = p.away;
+    openModal(`<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${avatar(p, "lg")}<div><span class="eyebrow">${esc(POS[p.pos] || "")} · ${esc(t.team.name)}</span><h2 style="font-size:2rem">${esc(p.name)}</h2><div class="hero-meta">${rt(a.rating)}<span>${a.matches} matchs · ${a.starts} titularisations · ${a.minutes} min</span></div></div></div>
+    <div class="kpis">${kpi(a.goals, "buts", true)}${kpi(a.assists, "passes déc.")}${kpi(a.per90, "B+P / 90 min")}${kpi(a.shots ? `${a.shotsOn}/${a.shots}` : "–", "tirs cadrés")}${kpi(a.keyPasses, "passes clés")}${kpi(a.duelsPct + " %", "duels gagnés")}${kpi(a.winPct + " %", "victoires quand il joue")}${kpi(a.yellow + " / " + a.red, "cartons J / R")}</div>
+    <div><h3 style="margin-bottom:12px">Domicile vs extérieur</h3>${vsRows([["Matchs", h.matches, w.matches], ["Buts", h.goals, w.goals], ["Passes déc.", h.assists, w.assists], ["Note moyenne", h.rating, w.rating], ["Victoires de l'équipe", h.winPct, w.winPct, "%"], ["Tirs", h.shots, w.shots]], "Domicile", "Extérieur")}</div>
+    <div><h3 style="margin-bottom:8px">Forme récente (notes)</h3>${spark(p.last.slice().reverse().map((l) => l.rating))}
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Adversaire</th><th class="num">Min</th><th class="num">B</th><th class="num">P</th><th class="num">Note</th></tr></thead><tbody>${p.last.map((l) => `<tr><td class="mono">${fmtDay(l.date)}</td><td>${l.home ? "vs" : "à"} ${esc(l.opp)} ${form(l.res)}</td><td class="num">${l.min}</td><td class="num">${l.g}</td><td class="num">${l.a}</td><td class="num">${l.rating ?? "–"}</td></tr>`).join("")}</tbody></table></div></div>`);
+  } catch (e) { openModal(`<div class="errbox">${esc(e.message)}</div>`); }
+}
+
+/* ---------- Détail d'un match ---------- */
+async function openMatch(id) {
+  const local = [...(S.live?.fixtures || []), ...(S.day?.matches || [])].find((f) => String(f.id) === String(id));
+  if (local) openModal(matchHtml(local, null, true));
+  else openModal(skel(3));
+  try {
+    const r = await api(`/api/football?r=match&id=${id}`);
+    S.sheet = { id, live: !!r.live, refresh: r.refresh }; lastSheet = Date.now();
+    openModal(matchHtml(r.fixture, r.details));
+  } catch (e) {
+    if (!local) openModal(`<div class="errbox">${esc(e.message)}</div>`);
+  }
+}
+async function refreshSheet() {
+  try { const r = await api(`/api/football?r=match&id=${S.sheet.id}`); S.sheet.live = !!r.live; if (!$("#modal").hidden) $("#modal-body").innerHTML = matchHtml(r.fixture, r.details); } catch {}
+}
+function lineupsHtml(f, d) {
+  if (!d?.lineups?.length) return "";
+  const side = (l, t) => `<div><h4 style="margin-bottom:6px">${esc(t.name)} <span class="dim mono">${esc(l.formation)}</span></h4><ol class="xi">${l.xi.map((p) => `<li><span class="mono dim">${p.num ?? ""}</span> ${esc(p.n)}</li>`).join("")}</ol>${l.coach ? `<div class="dim" style="font-size:.76rem;margin-top:6px">Entraîneur : ${esc(l.coach)}</div>` : ""}</div>`;
+  const h = d.lineups.find((l) => l.team === f.home.id), a = d.lineups.find((l) => l.team === f.away.id);
+  return h && a ? `<div><h3 style="margin-bottom:10px">Compositions</h3><div class="grid2">${side(h, f.home)}${side(a, f.away)}</div></div>` : "";
+}
+function matchHtml(f, d, loading) {
+  const live = LIVE.has(f.status);
+  const st = d?.stats, H = st?.[f.home.id] || {}, A = st?.[f.away.id] || {};
+  const goals = d ? (d.events?.length ? d.events.filter((e) => e.type === "Goal" || (e.type === "Card" && e.detail === "Red Card")) : (d.scorers || []).map((s) => ({ ...s, type: "Goal" }))) : [];
+  goals.sort((x, y) => (x.min || 0) - (y.min || 0));
+  const top = d?.players?.filter((p) => p.rating).sort((a, b) => b.rating - a.rating).slice(0, 6) || [];
+  return `<div class="eyebrow" style="text-align:center">${esc(f.leagueName)} · ${fmtLong(f.date)} · ${fmtTime(f.date)}</div>
+  <div class="match-hero"><div class="tm">${logo(f.home, "lg")}${esc(f.home.name)}</div><div><div class="big" style="${live ? "color:var(--live)" : ""}">${f.gh ?? "–"} - ${f.ga ?? "–"}</div><div class="muted" style="margin-top:6px">${live ? `<span class="pill live">${f.status === "HT" ? "Mi-temps" : (f.elapsed ?? "") + "'"}</span>` : OVER.has(f.status) ? "Terminé" : "À venir"}${f.hth != null && OVER.has(f.status) ? ` · MT ${f.hth}-${f.hta}` : ""}</div></div><div class="tm">${logo(f.away, "lg")}${esc(f.away.name)}</div></div>
+  ${goals.length ? `<div class="timeline">${goals.map((g) => { const home = g.team === f.home.id; const txt = `${g.type === "Card" ? "🟥 " : ""}${esc(g.player)}${g.goals > 1 ? " ×" + g.goals : ""}${g.detail === "Penalty" ? " (pén.)" : g.detail === "Own Goal" ? " (csc)" : ""}`; return `<div class="tl"><div class="h">${home ? txt : ""}</div><div class="m">${g.min ? g.min + "'" : "⚽"}</div><div class="a">${home ? "" : txt}</div></div>`; }).join("")}</div>` : ""}
+  ${st ? vsRows(STAT_FR.map(([k, l, u]) => [l, H[k], A[k], u]), f.home.name, f.away.name) : loading ? "" : OVER.has(f.status) ? `<p class="muted" style="text-align:center">Statistiques détaillées pas encore disponibles pour ce match.</p>` : ""}
+  ${f.liveOdds ? `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Cotes en direct</b><span class="pill live">live</span></div>${oddsMini({ ...f, odds: null })}<p class="dim" style="font-size:.74rem;margin-top:6px">Cotes indicatives, elles bougent à chaque action : vérifie chez ton bookmaker.</p></div>` : ""}
+  ${lineupsHtml(f, d)}
+  ${top.length ? `<div><h3 style="margin-bottom:10px">Meilleurs joueurs</h3><div class="players">${top.map((p) => `<button class="pcard" data-player="${p.team}~${p.id}" type="button">${avatar(p)}<div style="min-width:0"><div class="pn">${esc(p.name)}</div><div class="ps">${p.g ? p.g + " b " : ""}${p.a ? p.a + " p " : ""}${p.min} min</div></div>${rt(p.rating)}</button>`).join("")}</div></div>` : ""}
+  ${String(f.id).startsWith("fd") ? "" : `<div id="ai-match"><button class="btn" data-aimatch="${f.id}" type="button">${I.spark}Analyse IA du match</button></div>`}
+  ${f.venue ? `<p class="dim" style="text-align:center;font-size:.8rem">${esc(f.venue)}${f.referee ? " · Arbitre : " + esc(f.referee) : ""}</p>` : ""}`;
+}
+
+/* ---------- Tennis ---------- */
+function vTennis() {
+  const [, id] = (S.param || "").split("~");
+  if (id) return vTPlayer(id);
+  const d = S.tennis[S.tour];
+  const q = S.tSearch.trim().toLowerCase();
+  const list = (d?.players || []).filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, q ? 60 : 100);
+  const opts = (d?.players || []).slice(0, 300).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.rank ? " (" + p.rank + ")" : ""}</option>`).join("");
+  const h = S.h2h.res;
+  const tab = S.tTab;
+  const vals = d?.values || [];
+  const tabs = [["jour", "Aujourd'hui", d?.today?.length], ["values", "Values", vals.length], ["duel", "Duel"], ["classement", "Classement"]];
+  return `<div class="head"><div><span class="eyebrow">Tennis ${S.tour.toUpperCase()}</span><h1>Tennis</h1><p class="lede">Matchs du jour en direct, chances de victoire de chaque joueur (modèle Elo calculé sur toute la saison 2026), values face aux cotes, duels détaillés et classement.</p></div>
+  <div class="seg" role="group" aria-label="Circuit">${["atp", "wta"].map((t) => `<button data-tour="${t}" aria-pressed="${S.tour === t}">${t.toUpperCase()}</button>`).join("")}</div></div>
+  <div class="subtabs" role="group" aria-label="Sections tennis">${tabs.map(([k, l, n]) => `<button type="button" data-ttab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
+  ${errBox("tn" + S.tour)}
+  ${d?.manual ? `<div class="notice"><div><b>Fiches saisies par les admins.</b> La source automatique ne répond pas pour l'instant.</div></div>` : ""}
+  ${d?.matchesTier && !d.seasonComplete ? `<div class="notice"><div><b>Chargement de la saison 2026 : ${d.matchesCount} matchs récupérés${d.progress ? ` (${Math.round((d.progress.done / d.progress.total) * 100)} %)` : ""}.</b> Le site récupère tout seul la saison complète, les stats s'affinent au fil du chargement.</div></div>` : ""}
+  ${!d ? skel(4) : tab === "jour" ? `${vals.length ? valuesHtml(vals.slice(0, 3), true) : ""}${d.today?.length ? tennisToday(d.today) : empty("Pas de match aujourd'hui dans les tournois suivis.")}${d.tournaments?.length ? tournamentsHtml(d.tournaments) : ""}`
+  : tab === "values" ? valuesPage(d)
+  : tab === "duel" ? `<section class="card" id="duel-card"><div class="card-head"><h2>Duel</h2><span class="muted" style="font-size:.8rem">Compare deux joueurs sur une surface</span></div>
+  <form class="grid" id="f-h2h"><label for="h2h-a">Joueur 1<select id="h2h-a" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-b">Joueur 2<select id="h2h-b" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-s">Surface<select id="h2h-s">${["Hard", "Clay", "Grass"].map((k) => `<option value="${k}" ${(S.h2h.s || "Hard") === k ? "selected" : ""}>${SURF_FR[k]}</option>`).join("")}</select></label><div><button class="btn" type="submit">Comparer</button></div></form>
+  ${h ? h2hHtml(h) : `<p class="muted">Choisis deux joueurs, ou clique sur un match du jour pour ouvrir son duel.</p>`}</section>`
+  : `<section class="card flush"><div class="card-head" style="padding:14px 16px 0"><h2>Classement ${S.tour.toUpperCase()}</h2><div class="search"><input id="t-search" placeholder="Rechercher un joueur" value="${esc(S.tSearch)}" autocomplete="off"></div></div>
+  <div style="margin-top:12px">${list.map((p) => `<div class="trow" data-tplayer="${esc(p.id)}"><span class="rk">${p.rank ?? "–"}</span><div class="who" style="min-width:0">${avatar(p)}<div style="min-width:0"><div class="nm"><span class="ioc">${esc(p.ioc)}</span>${esc(p.name)}${p.elo ? ` <span class="dim mono" style="font-size:.72rem">Elo ${p.elo}</span>` : ""}</div><div class="dim" style="font-size:.74rem">${p.points ? p.points + " pts" : ""}${p.movement ? ` <span style="color:${p.movement > 0 ? "var(--win)" : "var(--loss)"}">${p.movement > 0 ? "▲" : "▼"}${Math.abs(p.movement)}</span>` : ""}${p.w + p.l ? ` · ${p.w}V – ${p.l}D` : ""}</div></div></div><div>${form(p.form.slice(-5))}</div>${surfMini(p.surf)}</div>`).join("") || `<div class="empty">Aucun joueur trouvé</div>`}</div></section>`}`;
+}
+function valuesHtml(vals, compact) {
+  return `<section class="card values-card"><div class="card-head"><h2>${compact ? "Meilleures values du jour" : "Values"}</h2>${compact ? `<button class="btn ghost" type="button" data-ttab="values">Tout voir</button>` : ""}</div>
+  <div class="vgrid">${vals.map((v) => `<button type="button" class="vcard" data-tour-of="${esc(v.tour || S.tour)}" data-tduel="${esc(v.side === 1 ? v.p1 : v.p2)},${esc(v.side === 1 ? v.p2 : v.p1)},${esc(v.s)}">
+    <div class="tmeta"><span class="mtime">${fmtDay(v.d)} ${fmtTime(v.d)}</span><span class="dim">${esc(v.t)} · ${esc(v.r)}</span><span class="pill safe">+${v.ev} %</span></div>
+    <div class="vwho">${avatar({ photo: v.side === 1 ? v.ph1 : v.ph2, name: v.player }, "head")}<div style="min-width:0"><div class="tn">${esc(v.player)}</div><div class="dim" style="font-size:.78rem">face à ${esc(v.opp)} · ${SURF_FR[v.s] || ""}</div></div><div class="vodd"><b class="mono">${v.odd.toFixed(2)}</b><small>${esc(v.book)}</small></div></div>
+    <div class="vnums"><div><small>Notre estimation</small><b>${v.prob} %</b></div><div><small>Modèle Elo</small><b>${v.model} %</b></div><div><small>Marché (marge retirée)</small><b>${v.market} %</b></div></div>
+    <span class="btn ghost copybet" role="button" tabindex="0" data-copy="${esc(`${v.player} gagne contre ${v.opp} (${v.t}) @ ${v.odd.toFixed(2)}`)}">Copier le pari</span><div class="dim" style="font-size:.74rem">La cote paie comme si ${esc(v.player)} avait ${Math.round(100 / v.odd)} % de chances. Meilleure cote vue : ${v.best.odd.toFixed(2)} (${esc(v.best.book)}).</div></button>`).join("")}</div></section>`;
+}
+function valuesPage(d) {
+  if (!d.oddsOn) return `<div class="notice"><div><b>Les values tennis ont besoin des cotes.</b> Aucune source gratuite sans inscription ne donne les cotes tennis. The Odds API les donne gratuitement (500 crédits par mois) : crée un compte sur the-odds-api.com, puis ajoute la clé dans Netlify sous le nom <b>ODDS_API_KEY</b>. Le site s'occupe du reste.</div></div>`;
+  return `${d.values?.length ? valuesHtml(d.values, false) : empty("Aucune value pour l'instant.", "Une value apparaît quand notre estimation × la cote dépasse 1,05 sur un match à venir. Pas de value = pas de pari.")}
+  <div class="notice"><div><b>Comment lire une value.</b> On compare nos chances (60 % modèle Elo de la saison, 40 % marché) à ce que paie la cote. Une value n'est pas une certitude : elle n'a de sens que répétée sur beaucoup de paris. Cotes relevées ${d.oddsAt ? "à " + new Date(d.oddsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "toutes les 3 heures"}, à vérifier chez ton bookmaker.</div></div>`;
+}
+function tennisToday(list) {
+  const side = (m, k) => { const fin = m.st === "final"; const id = m["p" + k]; return `<div class="tside ${fin && m.w !== id ? "lose" : ""}">${avatar({ photo: m["ph" + k], name: m["n" + k] })}<div style="min-width:0"><div class="tn">${esc(m["n" + k])}${fin && m.w === id ? " ✓" : ""}</div><div class="dim" style="font-size:.72rem">${m["r" + k] ? "n° " + m["r" + k] : "non classé top 150"}</div></div><div class="tright">${m.prob != null ? `<b class="mono tp">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}</div></div>`; };
+  const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
+    return `<button class="tmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)}"><div class="tmeta"><span class="mtime ${live ? "live" : ""}">${live ? "Live" : fin ? "Fin" : (m.day && m.day !== parisToday() ? "Demain " : "") + fmtTime(m.d)}</span><span class="dim">${esc(m.t)} · ${esc(m.r)}</span><span class="pill neutral"><i class="s-${esc(m.s)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[m.s] || ""}</span>${m.value ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}</div>
+    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div></button>`; };
+  return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · % = chances de victoire (modèle Elo 2026)${list.some((m) => m.odds) ? " · chiffre de droite = cote" : ""} · clique pour le duel</span></div><div class="tgrid">${list.map(row).join("")}</div></section>`;
+}
+function tournamentsHtml(list) {
+  const today = parisToday();
+  const cur = list.filter((t) => t.start <= today && (t.end || t.start) >= today);
+  const next = list.filter((t) => t.start > today).slice(0, 6);
+  const row = (t, live) => `<div class="mrow" style="cursor:default;grid-template-columns:90px minmax(0,1fr) auto"><div class="mtime ${live ? "live" : ""}">${live ? "En cours" : fmtDay(t.start + "T12:00:00Z")}</div><div class="mteams"><div class="mteam"><span>${esc(t.name)}</span></div><div class="dim" style="font-size:.74rem">${esc(t.category || "")}${t.location ? " · " + esc(t.location) : ""}</div></div><span class="pill neutral"><i class="s-${esc(t.surface)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[t.surface] || esc(t.surface || "")}</span></div>`;
+  if (!cur.length && !next.length) return "";
+  return `<section class="league-block"><div class="league-head">Tournois ${cur.length ? "en cours et à venir" : "à venir"}</div>${cur.map((t) => row(t, true)).join("")}${next.map((t) => row(t, false)).join("")}</section>`;
+}
+function surfMini(surf) {
+  return `<div class="surfs">${["Hard", "Clay", "Grass"].map((k) => { const s = surf[k]; return `<div class="surf"><span>${SURF_FR[k]} ${s ? s.pct + "%" : "–"}</span><div class="track"><i class="s-${k}" style="width:${s ? s.pct : 0}%"></i></div></div>`; }).join("")}</div>`;
+}
+function vTPlayer(id) {
+  const p = S.tPlayer[id];
+  if (!p) return `<button class="back" data-back>‹ Retour</button>${errBox("tp" + id)}${skel(4)}`;
+  const sv = p.serve, ix = p.idx || {};
+  const has = p.elo != null;
+  return `<button class="back" data-back>‹ Retour</button>
+  <section class="hero">${p.photo ? avatar(p, "xl") : `<span class="brand-mark big" style="width:96px;height:96px;font-size:2.2rem">${p.rank ?? "–"}</span>`}<div style="flex:1;min-width:220px"><span class="eyebrow">${S.tour.toUpperCase()}${p.rank ? " · n° " + p.rank : ""}${p.country ? " · " + esc(p.country) : p.ioc ? " · " + esc(p.ioc) : ""}${p.age ? " · " + p.age + " ans" : ""}</span><h1>${esc(p.name)}</h1><div class="hero-meta">${form(p.form)}${p.points ? `<span>${p.points} points</span>` : ""}${has ? `<span>Elo ${p.elo}${p.eloTrend ? ` (${p.eloTrend > 0 ? "+" : ""}${p.eloTrend} sur 10 matchs)` : ""}</span>` : ""}</div></div></section>
+  <div class="kpis">${kpi((p.winPct ?? "–") + " %", "victoires 2026", true)}${kpi(`${p.w}-${p.l}`, "bilan")}${p.games != null ? kpi(p.games + " %", "jeux gagnés") : ""}${p.sets != null ? kpi(p.sets + " %", "sets gagnés") : ""}${p.tb?.w + p.tb?.l ? kpi(rec(p.tb), "tie-breaks") : ""}${p.dec?.w + p.dec?.l ? kpi(rec(p.dec), "sets décisifs") : ""}${kpi(`${p.vsTop10.w}-${p.vsTop10.l}`, "contre le top 10")}${p.comeback?.n ? kpi(rec(p.comeback), "après 1er set perdu") : ""}${sv ? kpi(sv.firstWon + " %", "points gagnés 1re balle") + kpi(sv.bpSaved + " %", "balles de break sauvées") : ""}</div>
+  ${has ? `<div class="grid2"><section class="card"><h2>Index de performance</h2>${bars([["Domination (jeux)", ix.domination], ["Clutch", ix.clutch], ["Forme", ix.forme], ["Global", ix.global]], "")}<p class="dim" style="font-size:.76rem">${esc(IDX_INFO.domination)} ${esc(IDX_INFO.clutch)} ${esc(IDX_INFO.global)}</p></section>
+  <section class="card"><h2>Par surface</h2>${bars(Object.entries(SURF_FR).filter(([k]) => p.surf[k]).map(([k, l]) => [`${l} (${p.surf[k].w}-${p.surf[k].l})${p.eloS?.[k] ? " · Elo " + p.eloS[k] : ""}`, p.surf[k].pct, "s-" + k]))}</section></div>
+  ${tierBox(p, Object.entries(p.surf || {}).sort((a, b) => (b[1].w + b[1].l) - (a[1].w + a[1].l))[0]?.[0] || "Hard")}`
+  : `<div class="grid2"><section class="card"><h2>Par surface</h2>${bars(Object.entries(SURF_FR).filter(([k]) => p.surf[k]).map(([k, l]) => [`${l} (${p.surf[k].w}-${p.surf[k].l})`, p.surf[k].pct, "s-" + k]))}</section>
+  ${sv ? `<section class="card"><h2>Au service</h2>${bars([["1res balles", sv.first], ["Gagnés 1re", sv.firstWon], ["Gagnés 2e", sv.secondWon], ["Breaks sauvés", sv.bpSaved]])}</section>` : ""}</div>`}
+  ${p.notes ? `<section class="card"><h2>Analyse</h2><p class="muted" style="white-space:pre-line">${esc(p.notes)}</p></section>` : ""}
+  <section class="card flush" ${p.recent?.length ? "" : "hidden"}><div class="card-head" style="padding:16px 16px 0"><h2>Derniers matchs</h2></div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Tour</th><th>Adversaire</th><th>Score</th><th></th></tr></thead><tbody>${(p.recent || []).map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.r)}</td><td>${m.opp ? `<a href="#tennis-${S.tour}~${esc(m.opp)}">${esc(m.oppName)}</a>` : esc(m.oppName)}</td><td class="mono">${esc(m.sc)}</td><td>${form(m.won ? "V" : "D")}</td></tr>`).join("")}</tbody></table></div></section>`;
+}
+const IDX_INFO = {
+  domination: "Part des jeux gagnés sur la saison (40 % = 0, 60 % = 100).",
+  clutch: "Tie-breaks et sets décisifs gagnés (lissé quand l'échantillon est petit).",
+  forme: "Victoires sur les 10 derniers matchs (lissé).",
+  surface: "Victoires sur la surface du match (lissé).",
+  global: "Rang Elo parmi les joueurs du circuit ayant au moins 8 matchs (100 = le meilleur).",
+};
+function duelBars(rows, a, b) {
+  return rows.map(([label, va, vb, info]) => { const hi = va == null || vb == null ? 0 : va > vb ? 1 : vb > va ? 2 : 0;
+    return `<div class="duel"><div class="duel-top"><b class="${hi === 1 ? "up" : ""}">${va ?? "–"}</b><span>${esc(label)}${info ? ` <i class="info" title="${esc(info)}">i</i>` : ""}</span><b class="${hi === 2 ? "up" : ""}">${vb ?? "–"}</b></div><div class="duel-bars"><div class="l"><i class="${hi === 1 ? "up" : ""}" style="width:${va ?? 0}%"></i></div><div class="r"><i class="${hi === 2 ? "up" : ""}" style="width:${vb ?? 0}%"></i></div></div></div>`; }).join("");
+}
+const rec = (x) => (x && x.w + (x.l ?? x.n - x.w) > 0 ? `${x.w}-${x.l ?? x.n - x.w}` : "–");
+const pctTxt = (x) => (x?.pct != null ? x.pct + " %" : "–");
+function tierBox(p, surface) {
+  const t = p.tiers || {}; const sf = p.surf?.[surface];
+  const box = (l, x) => `<div class="tbox"><small>${l}</small><b class="${x?.pct >= 55 ? "good" : x?.pct != null && x.pct < 45 ? "bad" : ""}">${pctTxt(x)}</b><span>${x ? (x.w + x.l) + " matchs" : "–"}</span></div>`;
+  return `<section class="card tier"><div style="display:flex;gap:12px;align-items:center">${avatar(p)}<div><h3>${esc(p.name)}</h3><span class="muted" style="font-size:.8rem">Bilan 2026 selon le niveau de l'adversaire</span></div></div>
+  <div class="tboxes">${box("Global", { w: p.w, l: p.l, pct: p.winPct })}${box("Sur " + (SURF_FR[surface] || surface).toLowerCase(), sf)}${box("Contre le top 10", t.top10)}${box("Contre les 11e-50e", t.top50)}${box("Contre les autres", t.rest)}</div></section>`;
+}
+function h2hHtml(h) {
+  const a = h.a, b = h.b, sf = h.surface || "Hard";
+  const wa = h.meetings.filter((m) => m.winner === a.id).length, wb = h.meetings.length - wa;
+  const sp = (p, k) => p.surf?.[k]?.pct ?? null;
+  const hasNew = a.idx && Object.keys(a.idx).length && b.idx && Object.keys(b.idx).length;
+  const surfIdx = (p) => p.idx?.[sf] ?? null;
+  return `<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<b>${esc(a.name)}</b><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span></div>
+  <div class="dmid">${h.prob != null ? `<div class="big mono">${h.prob}<small>%</small> <span class="dim">–</span> ${100 - h.prob}<small>%</small></div><div class="muted" style="font-size:.78rem">chances de victoire sur ${(SURF_FR[sf] || sf).toLowerCase()} (modèle Elo 2026)</div><div class="pbar" style="margin-top:8px"><i style="width:${h.prob}%"></i></div>` : ""}<div class="muted" style="font-size:.8rem;margin-top:8px">Face-à-face 2026 : <b style="color:var(--ink)">${wa} - ${wb}</b></div></div>
+  <div class="dp">${avatar(b, "lg")}<b>${esc(b.name)}</b><span class="muted mono">${b.rank ? "n° " + b.rank : "non classé top 150"}${b.elo ? " · Elo " + b.elo : ""}</span></div></div>
+  ${hasNew ? `<section class="card"><h3 style="margin-bottom:6px">Index de performance</h3><div class="muted" style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:6px"><span>${esc(a.name)}</span><span>${esc(b.name)}</span></div>
+    ${duelBars([["Domination (jeux)", a.idx.domination, b.idx.domination, IDX_INFO.domination], ["Clutch", a.idx.clutch, b.idx.clutch, IDX_INFO.clutch], ["Forme", a.idx.forme, b.idx.forme, IDX_INFO.forme], ["Sur " + (SURF_FR[sf] || sf).toLowerCase(), surfIdx(a), surfIdx(b), IDX_INFO.surface], ["Global", a.idx.global, b.idx.global, IDX_INFO.global]], a, b)}</section>
+  <section class="card"><h3 style="margin-bottom:10px">Moments clés</h3>${vsRows([["Jeux gagnés", a.games, b.games, "%"], ["Sets gagnés", a.sets, b.sets, "%"], ["Tie-breaks gagnés", a.tb?.pct, b.tb?.pct, "%"], ["Sets décisifs gagnés", a.dec?.pct, b.dec?.pct, "%"], ["Gagne après avoir perdu le 1er set", a.comeback?.pct, b.comeback?.pct, "%"], ["Gagne après avoir pris le 1er set", a.lead?.pct, b.lead?.pct, "%"]], a.name, b.name)}
+    <p class="dim" style="font-size:.76rem;margin-top:8px">Tie-breaks : ${rec(a.tb)} / ${rec(b.tb)} · Sets décisifs : ${rec(a.dec)} / ${rec(b.dec)} · Après 1er set perdu : ${rec(a.comeback)} / ${rec(b.comeback)}</p></section>
+  <div class="grid2">${tierBox(a, sf)}${tierBox(b, sf)}</div>` : ""}
+  <section class="card"><h3 style="margin-bottom:10px">Par surface</h3>${vsRows([["Victoires (saison)", a.winPct, b.winPct, "%"], ["Sur dur", sp(a, "Hard"), sp(b, "Hard"), "%"], ["Sur terre battue", sp(a, "Clay"), sp(b, "Clay"), "%"], ["Sur gazon", sp(a, "Grass"), sp(b, "Grass"), "%"], ...(a.serve || b.serve ? [["Points gagnés 1re balle", a.serve?.firstWon, b.serve?.firstWon, "%"], ["Points gagnés 2e balle", a.serve?.secondWon, b.serve?.secondWon, "%"], ["Balles de break sauvées", a.serve?.bpSaved, b.serve?.bpSaved, "%"]] : [])], a.name, b.name)}</section>
+  <div id="ai-tennis"><button class="btn" data-aitennis="1" type="button">${I.spark}Analyse IA du duel</button></div>
+  ${h.meetings.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Vainqueur</th><th>Score</th></tr></thead><tbody>${h.meetings.map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.winner === a.id ? a.name : b.name)}</td><td class="mono">${esc(m.sc)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucun affrontement entre eux en 2026.</p>`}
+  ${hasNew ? `<p class="dim" style="font-size:.76rem">Calculé à partir des scores de tous les matchs 2026 (source ESPN). Les stats au service (aces, 1res balles, balles de break) ne sont pas disponibles gratuitement et ne sont donc pas affichées.</p>` : ""}`;
+}
+
+async function runDuel(a, b, surf, scroll = true) {
+  S.h2h.s = surf || "Hard";
+  S.h2h.res = await api(`/api/tennis?tour=${S.tour}&h2h=${encodeURIComponent(a)},${encodeURIComponent(b)}&s=${S.h2h.s}`);
+  render(); if ($("#h2h-a")) { $("#h2h-a").value = a; $("#h2h-b").value = b; }
+  if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+const betText = (t) => (t.auto?.selections?.length ? t.auto.selections.map((x) => `${x.match} : ${x.market} @ ${x.odd.toFixed(2)}`).join("\n") + (t.auto.selections.length > 1 ? `\nCombiné @ ${Number(t.odds).toFixed(2)}` : "") : `${t.match} : ${t.bet} @ ${Number(t.odds).toFixed(2)}`);
+
+/* ---------- Pronostics ---------- */
+const profit = (b) => (b.status === "won" ? b.units * (b.odds - 1) : b.status === "lost" ? -b.units : 0);
+function summary(bets) {
+  const done = bets.filter((b) => b.status === "won" || b.status === "lost");
+  const won = done.filter((b) => b.status === "won").length;
+  const bal = done.reduce((s, b) => s + profit(b), 0), staked = done.reduce((s, b) => s + b.units, 0);
+  return { n: done.length, rate: done.length ? Math.round((won / done.length) * 100) : 0, bal, roi: staked ? (bal / staked) * 100 : 0 };
+}
+function vParis() {
+  const list = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat);
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Paris du moment</h1><p class="lede">Chaque jour, l'agent IA publie trois paris choisis à partir de tous les matchs de la saison : <b>Safe</b> (cote sous 1,70), <b>Fun</b> (cote de 2 à 4) et <b>Ultra fun</b> (cote de 4 et plus), avec la probabilité estimée qu'ils passent. Ils sont réglés automatiquement après les matchs et comptent dans nos résultats.</p></div>
+  <div class="seg" role="group" aria-label="Niveau de risque">${Object.keys(LABEL).map((k) => `<button data-cat="${k}" aria-pressed="${k === S.cat}">${LABEL[k]}</button>`).join("")}</div></div>
+  ${errBox("bets")}${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Les prochains arrivent ici.") : ""}
+  <div class="tips">${list.map((t) => `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">${esc(t.bet)}</div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`).join("")}</div>`;
+}
+const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
+function vResultats() {
+  const bets = S.bets || [];
+  const admin = S.me.role === "admin";
+  const done = bets.filter((b) => b.status === "won" || b.status === "lost");
+  const won = done.filter((b) => b.status === "won");
+  const rate = (list) => { const d = list.filter((b) => b.status === "won" || b.status === "lost"); return d.length ? Math.round((d.filter((b) => b.status === "won").length / d.length) * 100) : 0; };
+  const avgWin = won.length ? (won.reduce((a, b) => a + Number(b.odds), 0) / won.length).toFixed(2) : "–";
+  const roi = (k) => (S.roi?.[k] ?? 0);
+  const hist = S.history || [];
+  return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">Tous les paris publiés à l'avance restent ici, perdants compris, avec la capture du ticket. Les montants sont masqués : le rendement est donné en pourcentage.</p></div></div>
+  ${errBox("bets")}
+  <div class="kpis">${kpi(done.length, "paris réglés", true)}${kpi(rate(bets) + " %", "réussite")}${kpi((roi("all") > 0 ? "+" : "") + roi("all") + " %", "rendement (ROI)")}${kpi(avgWin, "cote moyenne gagnante")}</div>
+  <div class="cats">${Object.keys(LABEL).map((k) => { const l = bets.filter((b) => b.cat === k); const n = l.filter((b) => b.status === "won" || b.status === "lost").length; return `<div class="cat"><span class="pill ${k}">${LABEL[k]}</span><span><b>${rate(l)} %</b> réussite</span><span><b>${roi(k) > 0 ? "+" : ""}${roi(k)} %</b> ROI</span><span class="dim">${n} pari${n > 1 ? "s" : ""}</span></div>`; }).join("")}</div>
+  ${!S.bets ? skel(3) : !bets.length ? empty("Aucun pari publié sur le site pour l'instant.", "Les prochains pronostics apparaîtront ici avant les matchs.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Match · pari</th><th>Niveau</th><th class="num">Cote</th><th class="num">Proba</th>${admin ? '<th class="num">Mise (privé)</th>' : ""}<th>Statut</th><th>Capture</th>${admin ? "<th>Admin</th>" : ""}</tr></thead><tbody>
+  ${bets.map((b) => `<tr><td class="mono">${fmtDay(b.date)}</td><td style="white-space:normal;min-width:200px"><b>${esc(b.match)}</b><br><span class="muted">${esc(b.sport)} · ${esc(b.bet)}${b.author === "Agent IA" ? " · agent IA" : ""}</span></td><td><span class="pill ${b.cat}">${LABEL[b.cat]}</span></td><td class="num">${Number(b.odds).toFixed(2)}</td><td class="num">${b.prob != null ? b.prob + " %" : "–"}</td>${admin ? `<td class="num">${b.units ?? "–"} u</td>` : ""}<td class="${STATUS[b.status][1]}">${STATUS[b.status][0]}</td><td>${b.proofAt ? `<button class="thumb" data-proof="${proofUrl(b)}" type="button" aria-label="Voir la capture"><img src="${proofUrl(b)}" alt="" loading="lazy"></button>` : '<span class="dim">–</span>'}</td>${admin ? `<td><div class="row-actions">${b.status === "pending" ? `<button class="btn ghost" data-settle="${b.id}" data-st="won">Gagné</button><button class="btn ghost" data-settle="${b.id}" data-st="lost">Perdu</button><button class="btn ghost" data-settle="${b.id}" data-st="void">Remb.</button>` : `<button class="btn ghost" data-settle="${b.id}" data-st="pending">Rouvrir</button>`}<button class="btn ghost" data-addproof="${b.id}">${b.proofAt ? "Changer la capture" : "Ajouter la capture"}</button><button class="btn ghost" data-delbet="${b.id}">Supprimer</button></div></td>` : ""}</tr>`).join("")}
+  </tbody></table></div></section>`}
+  ${hist.length ? `<section class="card"><div class="card-head"><h2>Nos gros coups avant le lancement</h2><span class="muted" style="font-size:.8rem">Captures réelles, montants masqués · hors statistiques</span></div>
+  <div class="hist">${hist.map((h) => `<button class="hcard" data-proof="${esc(h.proofs.join("|"))}" type="button"><img src="${esc(h.proofs[0])}" alt="Capture du pari ${esc(h.match)}" loading="lazy"><div class="hbody"><div class="row"><span class="pill ${h.cat}">${LABEL[h.cat]}</span><span class="st-won">Gagné</span></div><b>${esc(h.match)}</b><span class="muted">${esc(h.bet)}</span><div class="row"><span class="mono" style="color:var(--gold);font-size:1.2rem;font-weight:800">${h.odds.toFixed(2)}</span><span>${fmtDay(h.date + "T12:00:00Z")} · ${esc(h.book)}</span></div></div></button>`).join("")}</div>
+  <p class="dim" style="font-size:.78rem">Ces paris ont été joués avant l'ouverture du site : ils montrent notre façon de jouer mais ne comptent pas dans la réussite et le ROI ci-dessus, qui ne portent que sur les pronostics publiés avant les matchs.</p></section>` : ""}`;
+}
+
+/* ---------- Captures : affichage et masquage des montants avant envoi ---------- */
+function openProof(srcs) {
+  openModal(`<h2>Capture du pari</h2><div class="proof-view">${srcs.split("|").map((u) => `<img src="${esc(u)}" alt="Capture du pari">`).join("")}</div><p class="dim" style="font-size:.8rem">Montants et références masqués.</p>`);
+}
+function openProofEditor(betId, file) {
+  const pick = !file;
+  openModal(`<h2>Capture du pari</h2><p class="muted">${pick ? "Choisis la capture d'écran du ticket." : ""} Dessine des rectangles sur la mise, les gains, le solde et la référence du pari pour les masquer. Seule l'image masquée est envoyée.</p>
+  ${pick ? `<input type="file" id="proof-file" accept="image/*">` : ""}
+  <div class="editor"><canvas id="proof-canvas" hidden></canvas></div>
+  <div class="row-actions"><button class="btn ghost" id="proof-undo" type="button">Annuler le dernier masque</button><button class="btn" id="proof-send" type="button" disabled>Envoyer la capture masquée</button></div>
+  <p class="muted" id="proof-msg" aria-live="polite"></p>`);
+  const cv = $("#proof-canvas"), ctx = cv.getContext("2d");
+  let img = null, rects = [], drag = null;
+  const draw = (extra) => {
+    if (!img) return;
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    for (const r of [...rects, ...(extra ? [extra] : [])]) {
+      ctx.fillStyle = "#131a23"; ctx.fillRect(r.x, r.y, r.w, r.h);
+      if (Math.abs(r.w) > 60 && Math.abs(r.h) > 22) { ctx.fillStyle = "#f4b740"; ctx.font = `bold ${Math.max(14, Math.min(28, Math.abs(r.h) / 2.5))}px Manrope, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("MASQUÉ", r.x + r.w / 2, r.y + r.h / 2); }
+    }
+  };
+  const load = (f) => {
+    const url = URL.createObjectURL(f);
+    const im = new Image();
+    im.onload = () => {
+      const scale = Math.min(1, 1100 / im.width);
+      cv.width = Math.round(im.width * scale); cv.height = Math.round(im.height * scale);
+      img = im; rects = []; cv.hidden = false; draw(); $("#proof-send").disabled = false;
+    };
+    im.onerror = () => { $("#proof-msg").textContent = "Image illisible. Essaie une capture en JPEG ou PNG."; };
+    im.src = url;
+  };
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return { x: ((e.clientX - b.left) / b.width) * cv.width, y: ((e.clientY - b.top) / b.height) * cv.height }; };
+  cv.addEventListener("pointerdown", (e) => { if (!img) return; cv.setPointerCapture(e.pointerId); const p = pos(e); drag = { x: p.x, y: p.y, w: 0, h: 0 }; });
+  cv.addEventListener("pointermove", (e) => { if (!drag) return; const p = pos(e); drag.w = p.x - drag.x; drag.h = p.y - drag.y; draw(drag); });
+  cv.addEventListener("pointerup", () => { if (drag && Math.abs(drag.w) > 4 && Math.abs(drag.h) > 4) rects.push(drag); drag = null; draw(); });
+  $("#proof-undo").addEventListener("click", () => { rects.pop(); draw(); });
+  if (pick) $("#proof-file").addEventListener("change", (e) => e.target.files[0] && load(e.target.files[0]));
+  else load(file);
+  $("#proof-send").addEventListener("click", () => {
+    const btn = $("#proof-send"); btn.disabled = true; $("#proof-msg").textContent = "Envoi…";
+    draw();
+    cv.toBlob(async (blob) => {
+      try {
+        const r = await fetch(`/api/proof?id=${betId}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "image/jpeg" }, body: blob });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Envoi impossible");
+        closeModal(); S.bets = null; loadBets();
+      } catch (err) { $("#proof-msg").textContent = err.message; btn.disabled = false; }
+    }, "image/jpeg", 0.85);
+  });
+}
+
+/* ---------- Pages fixes ---------- */
+function vRisques() {
+  return `<section class="prose"><span class="eyebrow">À lire avant de parier</span><h1>Jeu responsable</h1>
+  <p>Les paris sportifs sont des jeux d'argent. Le résultat d'un match reste incertain, quelle que soit la qualité de l'analyse. Nos pronostics sont des opinions : ils ne garantissent aucun gain et peuvent faire perdre de l'argent.</p>
+  <div class="hotline"><span>Joueurs Info Service · aide gratuite et anonyme</span><b>09 74 75 13 13</b><span>Appel non surtaxé</span></div>
+  <h2>Les règles qu'on applique nous-mêmes</h2>
+  <ul><li>Ne parie que l'argent que tu peux perdre sans conséquence sur ton budget.</li><li>Fixe une unité de mise et ne l'augmente jamais pour « se refaire ».</li><li>Ne parie pas à crédit, ni sous l'effet de l'alcool ou de la colère.</li><li>Parie uniquement chez des opérateurs agréés par l'Autorité nationale des jeux (ANJ).</li></ul>
+  <h2>Signes d'alerte</h2>
+  <ul><li>Tu mises plus que prévu ou plus souvent qu'avant.</li><li>Tu caches tes paris à ton entourage.</li><li>Tu empruntes ou repousses des dépenses pour jouer.</li><li>Tu penses aux paris en permanence.</li></ul>
+  <p>Tu peux demander une interdiction volontaire de jeux auprès de l'ANJ : elle s'applique à tous les opérateurs agréés en France.</p>
+  <h2>Responsabilité</h2>
+  <p>Chaque utilisateur décide seul de ses paris et des montants engagés. Les pertes liées aux paris restent à la charge du parieur. Les résultats passés affichés sur ce site ne préjugent pas des résultats futurs. Les jeux d'argent sont interdits aux mineurs.</p></section>`;
+}
+function vLegal() {
+  return `<section class="prose"><span class="eyebrow">Obligatoire</span><h1>Mentions légales</h1>
+  <p>À compléter avec un professionnel avant toute activité payante.</p>
+  <h2>Éditeur</h2><p>[Dénomination] · [adresse] · [immatriculation] · contact : [adresse e-mail]</p>
+  <h2>Directeur de la publication</h2><p>[À compléter]</p>
+  <h2>Hébergeur</h2><p>Netlify, Inc. · [adresse à recopier depuis le site de Netlify]</p>
+  <h2>Sources des données</h2><p>Football : API-Football et football-data.org. Tennis : résultats, classements et photos issus du flux public d'ESPN.</p>
+  <h2>Données personnelles</h2><p>[Données collectées : codes d'accès et dates de connexion uniquement. Durée de conservation, droits, contact.]</p></section>`;
+}
+function vAdmin() {
+  const codes = S.codes || [];
+  const today = parisToday();
+  return `<div class="head"><div><span class="eyebrow">${esc(S.me.code)}</span><h1>Administration</h1></div></div>
+  <section class="card"><h2>Publier un pari</h2>
+  <form class="grid" id="f-bet">
+    <label for="b-date">Date du match<input id="b-date" type="date" value="${today}" required></label>
+    <label for="b-sport">Sport<select id="b-sport"><option>Foot</option><option>Tennis</option><option>Multi</option></select></label>
+    <label for="b-cat">Niveau<select id="b-cat"><option value="safe">Safe</option><option value="medium">Fun</option><option value="fun">Ultra fun</option></select></label>
+    <label for="b-match">Match<input id="b-match" required placeholder="Équipe A – Équipe B"></label>
+    <label for="b-bet">Pari<input id="b-bet" required placeholder="Victoire A"></label>
+    <label for="b-odds">Cote<input id="b-odds" type="number" step="0.01" min="1.01" required></label>
+    <label for="b-units">Mise en unités (privée, sert au ROI)<input id="b-units" type="number" step="0.25" min="0.25" value="1" required></label>
+    <label for="b-analysis" class="wide">Analyse<textarea id="b-analysis" placeholder="Forme, stats domicile/extérieur, surface, absences…"></textarea></label>
+    <label for="b-proof" class="wide">Capture du ticket (facultatif, tu masqueras les montants à l'étape suivante)<input id="b-proof" type="file" accept="image/*"></label>
+    <div><button class="btn" type="submit">Publier</button></div>
+  </form><p class="muted" id="msg-bet" aria-live="polite">Le pari apparaît dans Paris du moment tant qu'il est en cours, puis reste dans Résultats.</p></section>
+  <section class="card"><h2>Base de statistiques</h2>${S.status ? `<div class="kpis">${kpi(S.status.sync.pct + " %", "construction", true)}${kpi(S.status.sync.matches, "matchs enregistrés")}${kpi(S.status.sync.detailed, "matchs détaillés")}${kpi(`${S.status.quota.remaining}/${S.status.quota.limit}`, "requêtes API restantes aujourd'hui")}</div><p class="muted" style="font-size:.82rem">${S.status.sync.detailsBlocked ? "Le plan gratuit refuse le détail des matchs : les stats sont calculées à partir des scores. " : ""}Dernière synchro : ${S.status.lastSync ? fmtTime(S.status.lastSync.at) + " · " + esc((S.status.lastSync.log || []).join(" · ")) : "jamais"}</p>` : skel(1)}</section>
+  <section class="card"><h2>Joueurs de tennis (saisie manuelle)</h2><p class="muted" style="font-size:.85rem">Utilisé tant que la source gratuite de données tennis ne répond pas.</p>
+  <form class="grid" id="f-tennis">
+    <label for="t-name">Nom<input id="t-name" required></label>
+    <label for="t-tour">Circuit<select id="t-tour"><option>ATP</option><option>WTA</option></select></label>
+    <label for="t-ioc">Pays (3 lettres)<input id="t-ioc" maxlength="3" placeholder="FRA"></label>
+    <label for="t-rank">Classement<input id="t-rank" type="number" min="1"></label>
+    <label for="t-w">Victoires (saison)<input id="t-w" type="number" min="0"></label>
+    <label for="t-l">Défaites (saison)<input id="t-l" type="number" min="0"></label>
+    <label for="t-hard">% victoires dur<input id="t-hard" type="number" min="0" max="100"></label>
+    <label for="t-clay">% victoires terre<input id="t-clay" type="number" min="0" max="100"></label>
+    <label for="t-grass">% victoires gazon<input id="t-grass" type="number" min="0" max="100"></label>
+    <label for="t-firstWon">% pts gagnés 1re balle<input id="t-firstWon" type="number" min="0" max="100"></label>
+    <label for="t-secondWon">% pts gagnés 2e balle<input id="t-secondWon" type="number" min="0" max="100"></label>
+    <label for="t-bpSaved">% breaks sauvés<input id="t-bpSaved" type="number" min="0" max="100"></label>
+    <label for="t-form">Forme (ex. VVDVV)<input id="t-form" maxlength="10"></label>
+    <label for="t-notes" class="wide">Analyse<textarea id="t-notes"></textarea></label>
+    <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
+  </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
+  <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Pour plus tard : l'espace payant s'active avec la variable ACCESS_MODE=vip.</p>
+  <form class="grid" id="f-code"><label for="c-label">Abonné (pseudo Telegram)<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <p class="muted" id="msg-code" aria-live="polite"></p>
+  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.label)}</td><td class="mono">${fmtDay(c.expires)}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
+}
+
+const VIEWS = { matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+
+/* ---------- Modale ---------- */
+function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
+function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; S.sheet = null; }
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+/* ---------- Actions ---------- */
+const armed = new WeakSet();
+const confirmClick = (b) => { if (armed.has(b)) return true; armed.add(b); b.textContent = "Confirmer"; return false; };
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-copy],button,[data-match],[data-team],[data-player],[data-tplayer],[data-proof]");
+  if (!el || !S.me) return;
+  const d = el.dataset;
+  try {
+    if (el.id === "login-btn") return showGate("", true);
+    if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
+    if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
+    if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
+    if (d.aimatch) return aiRun({ mode: "match", id: d.aimatch }, d.aitarget ? "#" + d.aitarget : "#ai-match");
+    if (d.aiteam) return aiRun({ mode: "team", id: d.aiteam }, "#ai-team");
+    if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, probabilite_elo_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
+    if (d.suggest) return ask(d.suggest);
+    if (d.proof) return openProof(d.proof);
+    if (d.addproof) return openProofEditor(d.addproof);
+    if (d.player) { const [t, p] = d.player.split("~"); return openPlayer(t, p); }
+    if (d.match) return openMatch(d.match);
+    if (d.team) { closeModal(); location.hash = "equipe-" + d.team; return; }
+    if (d.copy != null) { e.stopPropagation(); try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié ✓"; } catch { el.textContent = "Copie impossible"; } setTimeout(() => (el.textContent = "Copier le pari"), 2000); return; }
+    if (d.ttab) { S.tTab = d.ttab; render(); window.scrollTo({ top: 0 }); return; }
+    if (d.tduel) { const [a, b, sf] = d.tduel.split(","); S.tTab = "duel"; if (S.view !== "tennis") { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
+    if (d.tplayer) { location.hash = `tennis-${S.tour}~${d.tplayer}`; return; }
+    if (d.league) {
+      S.league = Number(d.league); render();
+      if (S.view === "classements" && !S.standings[S.league]) loadStandings(S.league);
+      if (S.view === "matchs" && !S.year[S.league]) loadYear(S.league);
+      if (S.view === "equipes" && !S.teams[S.league]) loadTeams(S.league);
+      if ((S.view === "joueurs" || S.view === "buteurs") && !S.top[S.league]) loadTop(S.league);
+      return;
+    }
+    if (d.stand) { S.standMode = d.stand; return render(); }
+    if (d.ymonth) { S.yMonth = d.ymonth; return render(); }
+    if (d.scwhen) { S.scWhen = d.scwhen; render(); if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); return; }
+    if (d.day) { S.dayDate = shiftDay(S.dayDate, Number(d.day)); render(); return loadDay(); }
+    if (d.tour) { S.tour = d.tour; S.h2h.res = null; location.hash = "tennis-" + d.tour; return; }
+    if (d.cat) { S.cat = d.cat; return render(); }
+    if (d.settle) { await api(`/api/bets?id=${d.settle}`, { method: "PATCH", body: JSON.stringify({ status: d.st }) }); S.bets = null; return loadBets(); }
+    if (d.delbet) { if (!confirmClick(el)) return; await api(`/api/bets?id=${d.delbet}`, { method: "DELETE" }); S.bets = null; return loadBets(); }
+    if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
+    if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
+  } catch (err) { flash(err.message); }
+});
+function flash(msg) { const el = document.createElement("div"); el.className = "errbox"; el.textContent = msg; $("#view").prepend(el); setTimeout(() => el.remove(), 6000); }
+let searchTimer;
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "t-search") return;
+  S.tSearch = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { const pos = e.target.selectionStart; render(); const i = $("#t-search"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 200);
+});
+document.addEventListener("submit", async (e) => {
+  const f = e.target; if (f.id === "gate-form") return;
+  e.preventDefault();
+  const v = (id) => $("#" + id).value;
+  const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
+  try {
+    if (f.id === "f-ask") { const q = v("ask-q").trim(); if (q) await ask(q); return; }
+    if (f.id === "f-h2h") {
+      const a = v("h2h-a"), b = v("h2h-b"); S.h2h.s = v("h2h-s") || "Hard";
+      if (a === b) throw new Error("Choisis deux joueurs différents.");
+      return runDuel(a, b, S.h2h.s, false);
+    }
+    if (f.id === "f-bet") {
+      const file = $("#b-proof").files[0];
+      const r = await api("/api/bets", { method: "POST", body: JSON.stringify({ date: v("b-date"), sport: v("b-sport"), cat: v("b-cat"), match: v("b-match"), bet: v("b-bet"), odds: v("b-odds"), units: v("b-units"), analysis: v("b-analysis") }) });
+      S.bets = null; await loadBets(); $("#msg-bet").textContent = "Pari publié.";
+      if (file) openProofEditor(r.bet.id, file);
+    }
+    if (f.id === "f-tennis") {
+      const body = {}; for (const k of ["name", "tour", "ioc", "rank", "w", "l", "hard", "clay", "grass", "firstWon", "secondWon", "bpSaved", "form", "notes"]) body[k] = v("t-" + k);
+      await api("/api/tennis", { method: "POST", body: JSON.stringify(body) });
+      S.tennis = {}; S.tPlayer = {}; f.reset(); $("#msg-tennis").textContent = "Joueur enregistré.";
+    }
+    if (f.id === "f-code") {
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ label: v("c-label"), days: v("c-days") }) });
+      S.codes = null; await loadCodes(); $("#msg-code").textContent = `Code créé : ${r.code.code}`;
+    }
+  } catch (err) { flash(err.message); }
+  const b2 = document.querySelector(`#${f.id} button[type=submit]`); if (b2) b2.disabled = false;
+});
+
+/* ---------- Protections anti-capture (mode VIP uniquement, dissuasives) ---------- */
+const hide = () => { if (S.me?.role === "vip") document.body.classList.add("away"); };
+const show = () => document.body.classList.remove("away");
+window.addEventListener("blur", hide);
+window.addEventListener("focus", show);
+document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
+document.addEventListener("contextmenu", (e) => { if (S.me?.role === "vip") e.preventDefault(); });
+document.addEventListener("copy", (e) => { if (S.me?.role === "vip" && !e.target.closest?.("input,textarea")) e.preventDefault(); });
+
+boot();
+
+/* Photo de joueur introuvable : on affiche ses initiales à la place */
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains("avatar")) return;
+  const sp = document.createElement("span");
+  sp.className = img.className + " avatar-fb"; sp.style.background = img.dataset.bg || ""; sp.textContent = img.dataset.ini || "";
+  img.replaceWith(sp);
+}, true);
