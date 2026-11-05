@@ -11,7 +11,7 @@ import { combined } from "./tennis.mjs";
    rédige l'analyse des matchs du jour (2 par passage pour rester dans la limite gratuite), puis le rapport. */
 export default async () => {
   const t0 = Date.now();
-  const left = () => 8500 - (Date.now() - t0); // les fonctions s'arrêtent vers 10 s : on garde de la marge
+  const left = () => 24000 - (Date.now() - t0); // tâche planifiée : 30 s maximum chez Netlify, on garde de la marge
   const date = parisDate();
   // Économie : hors des périodes de match, un passage sur trois seulement (toutes les 15 minutes)
   const dayFx = (await meta().get(`day:${date}`, { type: "json" }))?.fixtures || [];
@@ -19,7 +19,21 @@ export default async () => {
   const hot = dayFx.some((f) => LIVE.has(f.status) || (f.status === "NS" && f.ts * 1000 - now < 45 * 60e3 && f.ts * 1000 - now > -150 * 60e3))
     || !!(await meta().get("atpLive", { type: "json" }))?.live;
   if (!hot && new Date().getUTCMinutes() % 15 >= 5) return;
-  const cards = await buildCards(date, { maxOddsFetch: 3 });
+  // Rapport du jour (Claude Sonnet, ~20 s) : passage dédié, sur les données déjà en cache, dès qu'il y a de quoi l'écrire puis toutes les 2 h
+  if (aiEnabled()) {
+    const sum = await getSummary(date);
+    if (!sum || !sum.ready || sum.t + 2 * 3600e3 < Date.now()) {
+      const cached = await buildCards(date, { maxOddsFetch: 0 });
+      const ready = cached.filter((c) => c.fixture.status === "NS" && (c.model || c.odds)).length;
+      if (ready) {
+        let tennis = [];
+        try { tennis = tennisPicks(await combined("atp")); } catch {}
+        try { await aiSummary(date, cached, tennis, ready); } catch {}
+        return;
+      }
+    }
+  }
+  const cards = await buildCards(date, { maxOddsFetch: 12 });
   const w = await modelWeight();
   try { const y = (await meta().get(`day:${addDays(date, -1)}`, { type: "json" }))?.fixtures || []; await recordCards(cards, y); } catch {}
   try { await settlePicks(); } catch {}
@@ -36,17 +50,12 @@ export default async () => {
   if (!aiEnabled() || left() < 4000) return;
   try { await enrichPicks(cards, slim); } catch {}
   if (left() < 4000) return;
+  // Analyses de match : seulement quand on a de quoi analyser (modèle ou cotes), plusieurs par passage si le temps le permet
   for (const c of cards) {
-    if (FINISHED.has(c.fixture.status) || c.fixture.status !== "NS") continue;
+    if (left() < 12000) return;
+    if (c.fixture.status !== "NS" || (!c.model && !c.odds)) continue;
     if (await getMatchAi(date, c.fixture.id)) continue;
     try { await aiMatch(date, c); } catch {}
-    return; // une analyse de match par passage
-  }
-  const sum = await getSummary(date);
-  if ((!sum || sum.t + 3 * 3600e3 < Date.now()) && left() > 4000) {
-    let tennis = [];
-    try { tennis = tennisPicks(await combined("atp")); } catch {}
-    try { await aiSummary(date, cards, tennis); } catch {}
   }
 };
 

@@ -120,7 +120,7 @@ export async function runSync({ maxCalls = 3, budgetMs = 8000 } = {}) {
   const m = meta();
   const lock = await m.get("lock", { type: "json" });
   if (lock && lock.until > Date.now()) return { skipped: "busy" };
-  await m.setJSON("lock", { until: Date.now() + 25000 });
+  await m.setJSON("lock", { until: Date.now() + 35000 });
   const log = [];
   let calls = 0, changed = false;
   let idx;

@@ -30,7 +30,7 @@ function parse(entry) {
 export async function getOdds(fixtureId, fetch = true, maxAge = 3 * 3600e3) {
   const key = String(fixtureId);
   const hit = await store().get(key, { type: "json" });
-  if (hit && (hit.t + maxAge > Date.now() || !fetch)) return hit.v;
+  if (hit && (hit.t + (hit.v ? maxAge : Math.min(maxAge, 30 * 60e3)) > Date.now() || !fetch)) return hit.v;
   if (!fetch || !(await canSpend("sync"))) return hit?.v ?? null;
   try {
     const res = await api(`/odds?fixture=${fixtureId}`);

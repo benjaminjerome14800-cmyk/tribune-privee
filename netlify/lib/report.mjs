@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { api, canSpend, compact, leagueIds, meta, parisDate, FINISHED, LIVE } from "./football.mjs";
+import { api, canSpend, compact, leagueIds, meta, parisDate, FINISHED, LIVE, isPaid } from "./football.mjs";
 import { loadIndex } from "./sync.mjs";
 import { fdEnabled, fdIndex } from "./fd.mjs";
 import { scorerPicks, findSeasonTeam } from "./scorers.mjs";
@@ -15,7 +15,9 @@ const rstore = () => getStore("report");
 const normLast = (n) => String(n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[\s.]+/).filter((w) => w.length > 2).pop() || "";
 
 export async function seasonIdx() {
-  if (fdEnabled()) { try { const fi = await fdIndex([...new Set([...leagueIds(), 94, 88, 40])]); if (Object.keys(fi.fixtures).length) return fi; } catch {} }
+  // Formule payante : l'index API-Football est complet (championnats + coupes d'Europe) ; football-data ne couvre pas les coupes
+  if (await isPaid()) { const i = await loadIndex(); if (Object.keys(i.fixtures).length) return i; }
+  if (fdEnabled()) { try { const fi = await fdIndex([...new Set([...leagueIds(), 94, 88, 40])]); if (Object.keys(fi.fixtures).length) return { ...fi, source: "fd" }; } catch {} }
   return loadIndex();
 }
 
@@ -67,8 +69,8 @@ export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
   const cards = [];
   let fetched = 0, avFetched = 0;
   for (const f of fixtures) {
-    const sh = fdEnabled() ? findSeasonTeam(f.home, season, f.league) : f.home;
-    const sa = fdEnabled() ? findSeasonTeam(f.away, season, f.league) : f.away;
+    const sh = season.source === "fd" ? findSeasonTeam(f.home, season, f.league) : f.home;
+    const sa = season.source === "fd" ? findSeasonTeam(f.away, season, f.league) : f.away;
     // Absences et compositions (formule payante) : jusqu'à 4 relevés par passage
     let avail = null;
     if (f.status === "NS" && (maxOddsFetch > 0 ? avFetched < 4 : true)) {
@@ -138,7 +140,7 @@ export const slim = (c) => ({
 });
 
 export async function aiMatch(date, card) {
-  const key = `am:${date}:${card.fixture.id}`;
+  const key = `am2:${date}:${card.fixture.id}`;
   const hit = await rstore().get(key, { type: "json" });
   if (hit) return hit.text;
   const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "standard");
@@ -146,13 +148,13 @@ export async function aiMatch(date, card) {
   return r.text;
 }
 
-export async function aiSummary(date, cards, tennis) {
-  const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les écarts de cote repérés** (cotes plus généreuses que nos probabilités ; rappelle que les grosses cotes restent peu probables et qu'il faut miser petit), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => !FINISHED.has(c.fixture.status)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
+export async function aiSummary(date, cards, tennis, ready = 0) {
+  const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les écarts de cote repérés** (cotes plus généreuses que nos probabilités ; rappelle que les grosses cotes restent peu probables et qu'il faut miser petit), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => c.fixture.status === "NS" && (c.model || c.odds)).sort((a, b) => (b.values?.length || 0) - (a.values?.length || 0)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
   const r = await analyse(null, 0, content.slice(0, 16000), "premium");
-  await rstore().setJSON(`sum:${date}`, { t: Date.now(), text: r.text });
+  await rstore().setJSON(`sum:${date}`, { t: Date.now(), text: r.text, ready });
   return r.text;
 }
 
-export const getMatchAi = async (date, id) => (await rstore().get(`am:${date}:${id}`, { type: "json" }))?.text || null;
+export const getMatchAi = async (date, id) => (await rstore().get(`am2:${date}:${id}`, { type: "json" }))?.text || null;
 export const getSummary = async (date) => rstore().get(`sum:${date}`, { type: "json" });
 export { aiEnabled };

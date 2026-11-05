@@ -9,11 +9,12 @@ import { standings, teamsOfLeague, teamProfile, teamMatchStats, squad, dayReport
 import { fdEnabled, fdIndex, matchTeam, teamScore, fdScorers, fdYearIndex } from "../lib/fd.mjs";
 import { scorerPicks } from "../lib/scorers.mjs";
 import { getOdds } from "../lib/odds.mjs";
-import { buildCards, getMatchAi, getSummary, tennisPicks } from "../lib/report.mjs";
+import { buildCards, getMatchAi, getSummary, tennisPicks, aiEnabled } from "../lib/report.mjs";
 import { combined } from "./tennis.mjs";
 
 /** Index de la saison complète (football-data.org) si la clé est configurée, sinon l'index API-Football. */
 async function seasonIndex(leagues) {
+  if ((await quota()).limit > 100) { const i = await loadIndex(); if (Object.keys(i.fixtures).length) return i; }
   if (fdEnabled()) {
     try {
       const fi = await fdIndex(leagues);
@@ -70,7 +71,7 @@ async function report() {
   let tennis = [], tvalues = [];
   try { const [ta, tw] = [await combined("atp"), await combined("wta")]; tennis = [...tennisPicks(ta), ...tennisPicks(tw)]; tvalues = [...(ta.values || []), ...(tw.values || [])].sort((a, b) => b.ev - a.ev).slice(0, 4); } catch {}
   const sum = await getSummary(date);
-  return { date, summary: sum?.text || null, summaryAt: sum?.t || null, cards, tennis, tvalues, aiOn: !!process.env.GROQ_API_KEY };
+  return { date, summary: sum?.text || null, summaryAt: sum?.t || null, cards, tennis, tvalues, aiOn: aiEnabled() };
 }
 async function scorers(when) {
   const date = when === "tomorrow" ? addDays(parisDate(), 1) : parisDate();

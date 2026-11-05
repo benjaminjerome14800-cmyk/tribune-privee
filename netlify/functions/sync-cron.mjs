@@ -1,8 +1,8 @@
 import { runSync } from "../lib/sync.mjs";
 
-/** Synchronisation automatique toutes les 20 minutes, même sans visiteur. */
+/** Synchronisation automatique toutes les 15 minutes, même sans visiteur. */
 export default async () => {
-  await runSync({ maxCalls: 4, budgetMs: 8000 });
+  await runSync({ maxCalls: 40, budgetMs: 22000 });
 };
 
-export const config = { schedule: "*/20 * * * *" };
+export const config = { schedule: "*/15 * * * *" };
