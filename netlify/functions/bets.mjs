@@ -1,6 +1,5 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
-import { HISTORY } from "../lib/history.mjs";
 
 const CATS = ["safe", "medium", "fun"];
 const STATUS = ["pending", "won", "lost", "void"];
@@ -32,7 +31,7 @@ export default async (req) => {
     bets.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt);
     // Les mises restent privées : seuls les admins les reçoivent. Le public reçoit le résultat en % (ROI).
     if (user.role !== "admin") bets = bets.map(({ units, settledBy, ...b }) => ({ ...b, ret: b.status === "won" ? b.odds - 1 : b.status === "lost" ? -1 : 0 }));
-    return json({ bets, history: HISTORY, roi: roi(await listAll("bets")) });
+    return json({ bets, history: [], roi: roi(await listAll("bets")) });
   }
 
   const { user, error } = await guard(req, "admin");

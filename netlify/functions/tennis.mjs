@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
-import { espnTour, matchProb } from "../lib/espn-tennis.mjs";
+import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
 
 /* Données tennis gratuites : fichiers publics de Jeff Sackmann (Tennis Abstract), licence CC BY-NC-SA 4.0.
    Utilisation non commerciale uniquement, avec attribution : à remplacer par une source sous licence
@@ -269,7 +269,7 @@ function surfaceStats(players, matchData, rankOf) {
 
 /** Classement officiel + données saisies par les admins (surfaces, service, analyse), rapprochées par le nom. */
 export async function combined(tour, { refresh = false } = {}) {
-  try { const e = await espnTour(tour, { refresh }); if (e.players.length) return e; } catch {}
+  if (espnAllowed()) { try { const e = await espnTour(tour, { refresh }); if (e.players.length) return e; } catch {} }
   return combinedOld(tour);
 }
 async function combinedOld(tour) {

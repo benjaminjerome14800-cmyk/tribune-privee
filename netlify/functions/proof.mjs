@@ -1,6 +1,5 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard } from "../lib/core.mjs";
-import { IMAGES } from "../lib/history-images.mjs";
 
 /* Captures des paris (preuves). Les montants sont masqués dans le navigateur de l'admin avant l'envoi :
    l'image d'origine n'est jamais envoyée ni stockée. Le réencodage supprime aussi les métadonnées (EXIF). */
@@ -11,13 +10,8 @@ const MAX = 4 * 1024 * 1024;
 export default async (req) => {
   const url = new URL(req.url);
   const h = url.searchParams.get("h");
-  if (h) {
-    const { error } = await guard(req);
-    if (error) return error;
-    const b64 = IMAGES[h];
-    if (!b64) return json({ error: "Capture introuvable" }, 404);
-    return new Response(Buffer.from(b64, "base64"), { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" } });
-  }
+  // Les captures gagnantes d'avant le lancement ont été retirées : un historique sélectif est une pratique trompeuse.
+  if (h) return json({ error: "Capture retirée" }, 410);
   const id = (url.searchParams.get("id") || "").replace(/[^a-f0-9]/gi, "");
   if (!id) return json({ error: "id manquant" }, 400);
   const proofs = getStore("proofs");

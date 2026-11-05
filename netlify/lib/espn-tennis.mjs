@@ -12,6 +12,8 @@ const API = "https://site.api.espn.com/apis/site/v2/sports/tennis";
 const store = () => getStore("tennis-espn");
 const KEY = "season-" + new Date().getUTCFullYear();
 const GROUP = { atp: "mens-singles", wta: "womens-singles" };
+/** Désactivé par défaut : les conditions d'ESPN interdisent l'usage commercial et la récupération automatique. */
+export const espnAllowed = () => process.env.TENNIS_ESPN === "on";
 export const photoUrl = (id) => `https://a.espncdn.com/i/headshots/tennis/players/full/${id}.png`;
 
 const parisDay = (d = new Date()) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(d);
