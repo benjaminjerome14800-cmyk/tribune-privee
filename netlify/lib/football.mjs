@@ -60,7 +60,9 @@ async function noteQuota(res) {
 /** "live" garde toujours quelques requêtes ; la synchro laisse une réserve pour le Direct. */
 export async function canSpend(purpose) {
   const q = await quota();
-  return q.remaining > (purpose === "live" ? 3 : LIVE_RESERVE());
+  // Formule payante : 35 % du quota du jour restent réservés au direct, même pendant le chargement de la saison
+  const reserve = Math.max(LIVE_RESERVE(), q.limit > 100 ? Math.round(q.limit * 0.35) : 0);
+  return q.remaining > (purpose === "live" ? 3 : reserve);
 }
 
 export async function api(path) {
