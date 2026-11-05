@@ -4,6 +4,7 @@ import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, p
 import { generateMatchPicks, settleMatchPicks } from "../lib/matchpicks.mjs";
 import { footInPlay, tennisInPlay } from "../lib/inplay.mjs";
 import { recordCards, modelWeight } from "../lib/calibration.mjs";
+import { fetchDayOdds } from "../lib/odds.mjs";
 import { meta, addDays, LIVE } from "../lib/football.mjs";
 import { combined } from "./tennis.mjs";
 
@@ -19,6 +20,8 @@ export default async () => {
   const hot = dayFx.some((f) => LIVE.has(f.status) || (f.status === "NS" && f.ts * 1000 - now < 45 * 60e3 && f.ts * 1000 - now > -150 * 60e3))
     || !!(await meta().get("atpLive", { type: "json" }))?.live;
   if (!hot && new Date().getUTCMinutes() % 15 >= 5) return;
+  // Cotes de tous les matchs du jour en quelques requêtes, avant de construire les fiches
+  try { await fetchDayOdds(date, dayFx.filter((f) => f.status === "NS").map((f) => f.id), 9000); } catch {}
   // Rapport du jour (Claude Sonnet, ~20 s) : passage dédié, sur les données déjà en cache, dès qu'il y a de quoi l'écrire puis toutes les 2 h
   if (aiEnabled()) {
     const sum = await getSummary(date);
@@ -33,6 +36,7 @@ export default async () => {
     }
   }
   const cards = await buildCards(date, { maxOddsFetch: 12 });
+  await meta().setJSON("aiRun", { t: Date.now(), cards: cards.length, models: cards.filter((c) => c.model).length, odds: cards.filter((c) => c.odds).length, values: cards.reduce((s, c) => s + (c.values?.length || 0), 0) }).catch(() => {});
   const w = await modelWeight();
   try { const y = (await meta().get(`day:${addDays(date, -1)}`, { type: "json" }))?.fixtures || []; await recordCards(cards, y); } catch {}
   try { await settlePicks(); } catch {}

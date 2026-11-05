@@ -1,12 +1,12 @@
 import { json } from "../lib/core.mjs";
 import { fdEnabled, fdLeague } from "../lib/fd.mjs";
-import { quota, LEAGUES } from "../lib/football.mjs";
+import { quota, LEAGUES, meta } from "../lib/football.mjs";
 import { loadIndex, syncStatus } from "../lib/sync.mjs";
 import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-05-j";
+export const VERSION = "2026-11-05-k";
 
 export default async () => {
   const keys = {
@@ -37,6 +37,7 @@ export default async () => {
   try { const se = await loadSeason(); out.sources.tennisEspn = { chargement: progress(se), matchs_atp: Object.keys(se.atp || {}).length, matchs_wta: Object.keys(se.wta || {}).length, classement_atp: (se.ranks?.atp || []).length }; } catch (e) { out.sources.tennisEspn = { erreur: e.message }; }
   try { out.sources.coteTennis = await oddsQuota(); } catch {}
   try { out.sources.apiFootball = { quota: await quota(), base: await syncStatus(await loadIndex()) }; } catch (e) { out.sources.apiFootball = { erreur: e.message }; }
+  try { out.sources.coteFoot = await meta().get("oddsDay", { type: "json" }); out.sources.agentAuto = await meta().get("aiRun", { type: "json" }); } catch {}
   return json(out);
 };
 

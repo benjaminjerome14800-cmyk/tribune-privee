@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { api, canSpend } from "./football.mjs";
+import { api, apiPaged, canSpend, meta } from "./football.mjs";
 import { teamProfile } from "./stats.mjs";
 
 /* Cotes avant-match (API-Football, même clé) et modèle de probabilités (loi de Poisson sur les buts). */
@@ -24,6 +24,30 @@ function parse(entry) {
     dc1X: v(dc, "Home/Draw"), dcX2: v(dc, "Draw/Away"), dc12: v(dc, "Home/Away"),
     scorers: scorers.slice(0, 40),
   };
+}
+
+/** Cotes de tous les matchs d'un jour en quelques requêtes (10 matchs par page), toutes les 30 minutes au plus. */
+export async function fetchDayOdds(date, ids, budgetMs = 8000) {
+  const t0 = Date.now();
+  const last = await meta().get("oddsDay", { type: "json" });
+  if (last && last.date === date && last.t + 30 * 60e3 > Date.now()) return last;
+  const want = new Set(ids.map(String));
+  const out = { date, t: Date.now(), pages: 0, total: 0, stored: 0, err: null };
+  try {
+    for (let p = 1; p <= 40 && Date.now() - t0 < budgetMs && (await canSpend("sync")); p++) {
+      const { response, paging } = await apiPaged(`/odds?date=${date}&timezone=Europe/Paris&page=${p}`);
+      out.pages = p; out.total = paging.total || 1;
+      for (const e of response) {
+        const id = String(e.fixture?.id || "");
+        if (!want.has(id)) continue;
+        const v = parse(e);
+        if (v) { await store().setJSON(id, { t: Date.now(), v }); out.stored++; }
+      }
+      if (p >= (paging.total || 1)) break;
+    }
+  } catch (e) { out.err = e.message; }
+  await meta().setJSON("oddsDay", out);
+  return out;
 }
 
 /** Cotes d'un match (cache 3 h). fetch=false : lecture du cache seulement. */

@@ -65,6 +65,19 @@ export async function canSpend(purpose) {
   return q.remaining > (purpose === "live" ? 3 : reserve);
 }
 
+/** Comme api(), mais renvoie aussi la pagination (pour les listes sur plusieurs pages). */
+export async function apiPaged(path) {
+  const key = (process.env.API_FOOTBALL_KEY || "").trim();
+  if (!key) throw new Error("API_FOOTBALL_KEY manquante dans les réglages Netlify");
+  const r = await fetch(BASE + path, { headers: { "x-apisports-key": key } });
+  await noteQuota(r).catch(() => {});
+  if (!r.ok) throw new Error(`API-Football a répondu ${r.status}`);
+  const j = await r.json();
+  const errs = j.errors && (Array.isArray(j.errors) ? j.errors : Object.values(j.errors));
+  if (errs && errs.length) throw new Error("API-Football : " + errs.join(" / "));
+  return { response: j.response || [], paging: j.paging || { current: 1, total: 1 } };
+}
+
 export async function api(path) {
   const key = (process.env.API_FOOTBALL_KEY || "").trim();
   if (!key) throw new Error("API_FOOTBALL_KEY manquante dans les réglages Netlify");
