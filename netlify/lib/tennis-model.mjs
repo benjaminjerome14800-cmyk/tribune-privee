@@ -363,6 +363,22 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   }
   const allAces = players.filter((p) => p.serve?.matches >= 5).map((p) => p.serve.acesPerMatch);
   for (const p of players) p.style = playStyle(p, allAces);
+  // Bilan face à chaque style d'adversaire (matchs terminés des 12 derniers mois)
+  {
+    const byBid = Object.fromEntries(players.map((p) => [Number(p.espnId), p]));
+    const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+    for (const m of Object.values(st.matches)) {
+      if (!(m.st === "F" || m.st === "R") || !m.w || (m.t.start || "") < since) continue;
+      const A = byBid[m.a], B = byBid[m.b];
+      if (!A || !B) continue;
+      for (const [me, op, won] of [[A, B, m.w === "a"], [B, A, m.w === "b"]]) {
+        const lab = op.style?.label; if (!lab) continue;
+        const r = ((me.vsStyle ||= {})[lab] ||= { w: 0, l: 0 });
+        won ? r.w++ : r.l++;
+      }
+    }
+    for (const p of players) for (const r of Object.values(p.vsStyle || {})) r.pct = Math.round((r.w / (r.w + r.l)) * 100);
+  }
   for (const p of players) for (const m of p.recent || []) if (m.opp?.startsWith("e")) m.opp = "b" + m.opp.slice(1);
   const byB = Object.fromEntries(players.map((p) => [p.bid, p]));
   // Matchs « du jour » : tournois en cours (l'API ne donne pas l'heure) — en direct, à venir et derniers résultats
