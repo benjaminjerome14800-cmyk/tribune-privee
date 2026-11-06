@@ -3,7 +3,7 @@ import { meta, newIdSafe } from "./picks-util.mjs";
 import { loadIndex } from "./sync.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
-import { getOdds } from "./odds.mjs";
+import { getOdds, fairProb } from "./odds.mjs";
 
 /* Paris publiés automatiquement par l'agent : un Safe (cote < 1,70), un Fun (cote 2 à 4) et un Ultra fun (cote ≥ 4),
    choisis à partir des probabilités du modèle (saison complète) comparées aux cotes. Réglés automatiquement après les matchs. */
@@ -17,18 +17,6 @@ const MARKETS = [
   ["over15", () => "Plus de 1,5 but"], ["under15", () => "Moins de 1,5 but"], ["over35", () => "Plus de 3,5 buts"], ["under35", () => "Moins de 3,5 buts"],
   ["dc1X", (c) => `${c.fixture.home.name} ou nul`], ["dcX2", (c) => `Nul ou ${c.fixture.away.name}`], ["dc12", () => "Pas de match nul"],
 ];
-
-/** Probabilité « juste » du marché : marge du bookmaker retirée sur l'ensemble du marché (1N2, +/- 2,5, les deux marquent). */
-function fairProb(o, k) {
-  if (k.startsWith("dc") && o.home && o.draw && o.away) {
-    const s = 1 / o.home + 1 / o.draw + 1 / o.away, f = (x) => (100 / x) / s;
-    return { dc1X: f(o.home) + f(o.draw), dcX2: f(o.draw) + f(o.away), dc12: f(o.home) + f(o.away) }[k];
-  }
-  const groups = [["home", "draw", "away"], ["over25", "under25"], ["bttsYes", "bttsNo"], ["over15", "under15"], ["over35", "under35"]];
-  const g = groups.find((x) => x.includes(k));
-  if (g && g.every((x) => o[x])) { const s = g.reduce((a, x) => a + 1 / o[x], 0); return (100 / o[k]) / s; }
-  return (100 / o[k]) * 0.95;
-}
 
 /** Candidats tennis (vainqueur du match), à partir des matchs ATP à venir avec cotes et probabilités du moteur. */
 export function tennisCandidates(rows, w) {
@@ -68,12 +56,13 @@ function candidatesAll(cards, w, tennisRows) {
 function choose(cards, w, tennisRows) {
   const cand = candidates(cards, w, tennisRows);
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
-  const safe = cand.filter((x) => x.odd >= 1.15 && x.odd < 1.7 && x.prob >= 60 && x.ev >= 0.97).sort(byEv)[0] || null;
-  const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 0.98 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
+  // Paris construits uniquement à partir des values (la cote paie plus que nos chances). Rien d'intéressant = pas de pari ce jour-là.
+  const safe = cand.filter((x) => x.odd >= 1.15 && x.odd < 1.7 && x.prob >= 62 && x.ev >= 1.02).sort(byEv)[0] || null;
+  const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 1.05 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
   // Ultra fun : grosse cote simple, ou combiné de 2 sélections de matchs différents (probabilités multipliées)
   const used = new Set([safe?.fixtureId, fun?.fixtureId].filter(Boolean));
-  const singles = cand.filter((x) => x.odd >= 4 && x.prob >= 18 && !used.has(x.fixtureId)).map((x) => ({ sel: [x], odd: x.odd, prob: x.prob / 100 }));
-  const allLegs = cand.filter((x) => x.odd >= 1.6 && x.odd <= 3 && x.prob >= 42).sort(byEv);
+  const singles = cand.filter((x) => x.odd >= 4 && x.odd <= 8 && x.prob >= 18 && x.ev >= 1.08 && !used.has(x.fixtureId)).map((x) => ({ sel: [x], odd: x.odd, prob: x.prob / 100 }));
+  const allLegs = cand.filter((x) => x.odd >= 1.6 && x.odd <= 3 && x.prob >= 42 && x.ev >= 1.03).sort(byEv);
   const fresh = allLegs.filter((x) => !used.has(x.fixtureId));
   const legs = (fresh.length >= 2 ? fresh : allLegs).slice(0, 12); // on varie les matchs par rapport au Safe et au Fun quand c'est possible
   const combos = [];
@@ -83,7 +72,7 @@ function choose(cards, w, tennisRows) {
     if (odd >= 4) combos.push({ sel: [legs[i], legs[j]], odd, prob: (legs[i].prob / 100) * (legs[j].prob / 100) });
   }
   // Pas de pari si la cote paie moins que nos probabilités : mieux vaut aucun Ultra fun qu'un mauvais
-  const ultra = [...singles, ...combos].filter((x) => x.prob * x.odd >= 0.97).sort((a, b) => b.prob * b.odd - a.prob * a.odd || b.prob - a.prob)[0] || null;
+  const ultra = [...singles, ...combos].filter((x) => x.prob * x.odd >= 1.05).sort((a, b) => b.prob * b.odd - a.prob * a.odd || b.prob - a.prob)[0] || null;
   const pack = (cat, sel, odd, prob) => sel && ({ cat, selections: sel, odds: Math.round(odd * 100) / 100, prob: Math.round(prob * 100) });
   return [
     safe && pack("safe", [safe], safe.odd, safe.prob / 100),

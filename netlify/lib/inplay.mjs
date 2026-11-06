@@ -70,7 +70,7 @@ export async function footInPlay(date, cards, publishBet) {
     st.list.unshift(alert); (st.done ||= {})[f.id] = true;
     if (best) await publishBet({ date, sport: "Foot", fid: f.id, match: alert.match, kickoff: f.date, key: best.key, market: best.pari, odd: best.cote, prob: best.proba, note: `Pari en direct (${f.elapsed}e minute, score ${f.gh}-${f.ga}) après le but du non-favori` });
   }
-  if (changed) { st.list = st.list.slice(0, 60); await alerts().setJSON(date, st); }
+  if (changed) { st.list = st.list.slice(0, 80); await alerts().setJSON(date, st); }
 }
 
 /** Tennis : quand le non-favori mène d'un break dans le set (ou gagne le 1er set), alerte avec les chances en direct. */
@@ -93,6 +93,30 @@ export async function tennisInPlay(date, atpRows) {
     st.list.unshift({ t: Date.now(), sport: "Tennis", fid: "t" + m.id, match: `${m.n1} – ${m.n2}`, league: m.t, score: m.sc, event: lead >= 2 ? `Break de ${under} (non favori)` : `${under} (non favori) gagne le 1er set`, markets: [{ pari: `Victoire ${under}`, proba: pu, cote_juste: Math.round((100 / Math.max(1, pu)) * 100) / 100 }, { pari: `Victoire ${fav}`, proba: 100 - pu, cote_juste: Math.round((100 / Math.max(1, 100 - pu)) * 100) / 100 }], avant_match: { [under]: underA ? m.prob : 100 - m.prob } });
   }
   if (changed) { st.list = st.list.slice(0, 60); await alerts().setJSON(date, st); }
+}
+
+/** Une alerte pour chaque nouvelle value repérée (foot et tennis ATP), une seule fois par pari. */
+export async function valueAlerts(date, cards, atpRows) {
+  const st = await todayAlerts(date);
+  const seen = (st.seenV ||= {});
+  let changed = false;
+  for (const c of cards || []) {
+    if (c.fixture.status !== "NS") continue;
+    for (const v of c.values || []) {
+      const k = `${c.fixture.id}:${v.key || v.market}`;
+      if (seen[k]) continue;
+      seen[k] = true; changed = true;
+      st.list.unshift({ t: Date.now(), kind: "value", sport: "Foot", fid: c.fixture.id, match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, event: `Value : ${v.market} à ${v.odd.toFixed(2)}`, markets: [{ pari: v.market, proba: v.prob, cote_juste: Math.round((100 / v.prob) * 100) / 100, cote: v.odd, ev: v.edge }] });
+    }
+  }
+  for (const m of atpRows || []) {
+    const v = m.value; if (!v || m.st !== "scheduled") continue;
+    const k = `t${m.id}:${v.side}`;
+    if (seen[k]) continue;
+    seen[k] = true; changed = true;
+    st.list.unshift({ t: Date.now(), kind: "value", sport: "Tennis", fid: "t" + m.id, match: `${m.n1} – ${m.n2}`, league: `${m.t} · ${m.r}`, event: `Value : victoire ${v.player} à ${v.odd.toFixed(2)}`, markets: [{ pari: `Victoire ${v.player}`, proba: v.prob, cote_juste: Math.round((100 / v.prob) * 100) / 100, cote: v.odd, ev: v.ev }] });
+  }
+  if (changed) { st.list = st.list.slice(0, 80); await alerts().setJSON(date, st); }
 }
 
 export async function getAlerts(date) { const a = await todayAlerts(date); return a.list; }

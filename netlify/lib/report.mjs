@@ -4,6 +4,7 @@ import { loadIndex } from "./sync.mjs";
 import { fdEnabled, fdIndex } from "./fd.mjs";
 import { scorerPicks, findSeasonTeam } from "./scorers.mjs";
 import { getOdds, matchModel, valueSpots } from "./odds.mjs";
+import { modelWeight } from "./calibration.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
 import { getAvailability, availabilityImpact } from "./availability.mjs";
 import { getTeamPlayers } from "./sync.mjs";
@@ -66,6 +67,7 @@ function restDays(idx, team, ts) {
 export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
   const fixtures = await todayFixtures(date, maxOddsFetch > 0);
   const season = await seasonIdx();
+  const w = await modelWeight().catch(() => 0.5);
   const cards = [];
   let fetched = 0, avFetched = 0;
   for (const f of fixtures) {
@@ -94,14 +96,14 @@ export async function buildCards(date, { maxOddsFetch = 0 } = {}) {
     const canFetch = f.status === "NS" && fetched < maxOddsFetch;
     const odds = await getOdds(f.id, canFetch);
     if (canFetch) fetched++;
-    const values = valueSpots(model, odds, { home: f.home.name, away: f.away.name });
+    const values = valueSpots(model, odds, { home: f.home.name, away: f.away.name }, w);
     let picks = [];
     if (!FINISHED.has(f.status)) {
       const [r] = await scorerPicks([f], season, avail ? { [f.id]: avail } : {});
       picks = (r?.picks || []).slice(0, 4).map((p) => {
         const o = odds?.scorers?.find((x) => sameName(x.name, p.name));
         const edge = o ? Math.round(((p.prob / 100) * o.odd - 1) * 100) : null;
-        return { ...p, odd: o?.odd || null, edge, value: edge != null && edge >= 8 && p.level !== "faible" };
+        return { ...p, odd: o?.odd || null, edge, value: edge != null && edge >= 10 && edge <= 40 && p.level === "solide" && o.odd <= 4.5 };
       });
     }
     cards.push({ fixture: f, model, odds: odds ? { ...odds, scorers: undefined } : null, values, picks, avail: avail && { home: { absents: avail.home.absent, remplacants: avail.home.benched, effet_attaque: avail.home.factor }, away: { absents: avail.away.absent, remplacants: avail.away.benched, effet_attaque: avail.away.factor }, compos_connues: avail.home.lineupKnown && avail.away.lineupKnown } });
@@ -143,13 +145,13 @@ export async function aiMatch(date, card) {
   const key = `am2:${date}:${card.fixture.id}`;
   const hit = await rstore().get(key, { type: "json" });
   if (hit) return hit.text;
-  const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les écarts de cote s'il y en a, en rappelant qu'un écart n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "standard");
+  const r = await analyse(null, 0, `Rédige l'analyse d'expert de ce match pour la page du jour : lecture des probabilités du modèle et comparaison au marché, buts attendus et scores les plus probables, absences et compositions si connues, repos, tendance de buts (marchés dérivés), buteurs qui ont des chances ce soir et pourquoi (avec leurs chiffres), et les values seulement si elles sont vraiment intéressantes (sinon dis qu'il n'y a pas de value sur ce match), en rappelant qu'une value n'est pas une certitude.\n\nDonnées (JSON) :\n${JSON.stringify(slim(card))}`, "standard");
   await rstore().setJSON(key, { t: Date.now(), text: r.text });
   return r.text;
 }
 
 export async function aiSummary(date, cards, tennis, ready = 0) {
-  const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les écarts de cote repérés** (cotes plus généreuses que nos probabilités ; rappelle que les grosses cotes restent peu probables et qu'il faut miser petit), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => c.fixture.status === "NS" && (c.model || c.odds)).sort((a, b) => (b.values?.length || 0) - (a.values?.length || 0)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
+  const content = `Rédige le rapport du jour en 4 parties avec ces titres en gras : **Les buteurs de ce soir** (les 3 à 5 joueurs aux meilleures chances et pourquoi), **Les matchs à buts**, **Les values du jour** (seulement celles de la liste ecarts_de_cote, déjà filtrées : écart net sur une issue plausible ; s'il n'y en a pas, dis clairement qu'il n'y a rien d'intéressant aujourd'hui plutôt que d'en chercher), **Tennis** (qui a l'avantage et pourquoi ; si la liste est vide, dis que les matchs de tennis du jour ne sont pas disponibles).\n\nDonnées (JSON) :\n${JSON.stringify({ matchs: cards.filter((c) => c.fixture.status === "NS" && (c.model || c.odds)).sort((a, b) => (b.values?.length || 0) - (a.values?.length || 0)).slice(0, 8).map(slim).map((m) => ({ ...m, buteurs_modele: m.buteurs_modele.slice(0, 3).map((b) => ({ ...b, raisons: b.raisons.slice(0, 3) })) })), tennis: tennis.map((t) => ({ match: `${t.p1.name} – ${t.p2.name}`, tournoi: t.match.t, surface: t.match.s, [t.p1.name]: { chances_pct: t.p1.prob, raisons: t.p1.reasons }, [t.p2.name]: { chances_pct: t.p2.prob, raisons: t.p2.reasons } })) })}`;
   const r = await analyse(null, 0, content.slice(0, 16000), "premium");
   await rstore().setJSON(`sum:${date}`, { t: Date.now(), text: r.text, ready });
   return r.text;

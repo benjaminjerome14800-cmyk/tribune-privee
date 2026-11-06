@@ -444,3 +444,30 @@ body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitenni
 .alert-row{padding:12px 0;border-top:1px solid var(--line2)}
 .alert-row:first-of-type{border-top:0}
 @media (max-width:640px){.mprow{grid-template-columns:1fr auto}.mprow .copybet{grid-column:1/-1}}
+/* Simplification : liens rapides, catégories de paris, alertes, tournois, styles de jeu */
+.kpi-link{text-decoration:none;color:var(--ink);cursor:pointer;transition:border-color .15s}
+.kpi-link:hover{border-color:var(--gold)}
+.kpi-link b{font:800 1.2rem/1.1 var(--display);text-transform:uppercase;letter-spacing:.03em;color:var(--gold)}
+.kpi-link span{color:var(--muted);font-size:.76rem;font-weight:600}
+.pill.gold{background:var(--gold);color:var(--gold-ink)}
+.chip .dim{font-weight:600}
+.chip[aria-pressed="true"] .dim{color:var(--gold-ink);opacity:.7}
+.catgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.catcard{display:grid;gap:6px;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.catcard b{font:800 1.05rem/1.2 var(--display);letter-spacing:.02em}
+.catcard .muted{font-size:.8rem}.catcard .dim{font-size:.74rem}
+.catcard:hover{border-color:var(--line2);background:var(--card2)}
+.catcard[aria-pressed="true"]{border-color:var(--gold);background:var(--gold-soft)}
+.catcard .pill{justify-self:start}
+.alert-row.is-value{border-left:3px solid var(--win);padding-left:12px}
+.tblock{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.tblock>summary{cursor:pointer;list-style:none}
+.tblock>summary::-webkit-details-marker{display:none}
+.tblock>summary::after{content:"▾";margin-left:10px;color:var(--dim)}
+.tblock:not([open])>summary{border-bottom:0}
+.trow-t{text-decoration:none;color:inherit;grid-template-columns:90px minmax(0,1fr) auto}
+.sty{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;background:var(--gold-soft);color:var(--gold);font-size:.68rem;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.dp .sty{margin-top:6px}
+@media (max-width:520px){.catgrid{grid-template-columns:1fr 1fr}.catcard{padding:12px}}
+.tside.noav{grid-template-columns:minmax(0,1fr) auto}
+.alert-row>.pill{display:flex;width:fit-content;max-width:100%;white-space:normal;text-transform:none;letter-spacing:0;font-size:.78rem}

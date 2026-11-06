@@ -151,9 +151,26 @@ export function matchModel(idx, homeTeam, awayTeam, league, adj = {}, xg = null)
   };
 }
 
-/** Écarts entre notre estimation et la cote : là où le bookmaker paie plus que ce que nos chiffres suggèrent. */
-export function valueSpots(model, odds, labels) {
-  if (!model || !odds || model.sample < 6) return []; // pas d'écart signalé tant que l'échantillon est trop petit
+/** Probabilité « juste » du marché : marge du bookmaker retirée sur l'ensemble du marché (1N2, +/- buts, les deux marquent). */
+export function fairProb(o, k) {
+  if (k.startsWith("dc") && o.home && o.draw && o.away) {
+    const s = 1 / o.home + 1 / o.draw + 1 / o.away, f = (x) => (100 / x) / s;
+    return { dc1X: f(o.home) + f(o.draw), dcX2: f(o.draw) + f(o.away), dc12: f(o.home) + f(o.away) }[k];
+  }
+  const groups = [["home", "draw", "away"], ["over25", "under25"], ["bttsYes", "bttsNo"], ["over15", "under15"], ["over35", "under35"]];
+  const g = groups.find((x) => x.includes(k));
+  if (g && g.every((x) => o[x])) { const s = g.reduce((a, x) => a + 1 / o[x], 0); return (100 / o[k]) / s; }
+  return (100 / o[k]) * 0.95;
+}
+
+/** Values : seulement les écarts vraiment intéressants, pas toutes les grosses cotes.
+   - nos chances = modèle et marché (marge retirée) mélangés selon leur précision mesurée (w) ;
+   - la cote doit payer au moins 5 % de plus que ces chances (et pas plus de 30 % : au-delà, c'est plus souvent un trou dans les données) ;
+   - au moins 35 % de chances, cote 4 au plus, échantillon d'au moins 6 matchs par équipe ;
+   - le modèle seul doit lui aussi voir l'écart (au moins 3 points au-dessus du marché) ;
+   - au plus 2 values par match, les meilleures. */
+export function valueSpots(model, odds, labels, w = 0.5) {
+  if (!model || !odds || model.sample < 6) return [];
   const out = [];
   const markets = [
     ["home", `Victoire ${labels.home}`], ["draw", "Match nul"], ["away", `Victoire ${labels.away}`],
@@ -162,10 +179,12 @@ export function valueSpots(model, odds, labels) {
     ["dc1X", `${labels.home} ou nul`], ["dcX2", `Nul ou ${labels.away}`], ["dc12", "Pas de match nul"],
   ];
   for (const [k, label] of markets) {
-    const odd = odds[k], p = model[k];
-    if (!odd || p == null) continue;
+    const odd = odds[k], m = model[k];
+    if (!odd || m == null || odd > 4) continue;
+    const fair = fairProb(odds, k);
+    const p = w * m + (1 - w) * fair;
     const edge = (p / 100) * odd - 1;
-    if (edge >= 0.08 && p >= 20) out.push({ market: label, odd, prob: p, implied: Math.round(100 / odd), edge: Math.round(edge * 100), big: odd >= 3 });
+    if (edge >= 0.05 && edge <= 0.3 && p >= 35 && m - fair >= 3) out.push({ key: k, market: label, odd, prob: Math.round(p), model: m, market_pct: Math.round(fair), implied: Math.round(100 / odd), edge: Math.round(edge * 100), big: odd >= 3 });
   }
-  return out.sort((a, b) => b.edge - a.edge);
+  return out.sort((a, b) => b.edge - a.edge).slice(0, 2);
 }

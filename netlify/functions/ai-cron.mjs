@@ -2,7 +2,7 @@ import { parisDate, FINISHED } from "../lib/football.mjs";
 import { buildCards, aiMatch, aiSummary, getMatchAi, getSummary, tennisPicks, aiEnabled, slim } from "../lib/report.mjs";
 import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, publishLiveBet } from "../lib/picks.mjs";
 import { generateMatchPicks, settleMatchPicks } from "../lib/matchpicks.mjs";
-import { footInPlay, tennisInPlay } from "../lib/inplay.mjs";
+import { footInPlay, tennisInPlay, valueAlerts } from "../lib/inplay.mjs";
 import { recordCards, modelWeight } from "../lib/calibration.mjs";
 import { fetchDayOdds } from "../lib/odds.mjs";
 import { meta, addDays, LIVE } from "../lib/football.mjs";
@@ -47,6 +47,7 @@ export default async () => {
   // Direct : but du non-favori (foot) et break du non-favori (tennis)
   try { await footInPlay(date, cards, publishLiveBet); } catch {}
   try { await tennisInPlay(date, atpRows); } catch {}
+  try { await valueAlerts(date, cards, atpRows); } catch {}
   try { await generatePicks(date, cards, slim, w, atpRows); } catch {}
   try { await generateMatchPicks(date, cards, atpRows, w); } catch {}
   try { await settleMatchPicks([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}

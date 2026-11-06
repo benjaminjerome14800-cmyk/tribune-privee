@@ -2,7 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
 import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
 import { atpEngine, predict, tennisFairMarkets } from "../lib/tennis-model.mjs";
-import { bdlKey, headToHead } from "../lib/bdl-atp.mjs";
+import { bdlKey, headToHead, loadAtp, roundIndex } from "../lib/bdl-atp.mjs";
 
 /* Données tennis gratuites : fichiers publics de Jeff Sackmann (Tennis Abstract), licence CC BY-NC-SA 4.0.
    Utilisation non commerciale uniquement, avec attribution : à remplacer par une source sous licence
@@ -334,6 +334,38 @@ export default async (req) => {
     };
     await store.setJSON(id, p);
     return json({ player: p }, 201);
+  }
+  // Tournois ATP de la saison (liste) et détail d'un tournoi (tableau tour par tour)
+  if (u.searchParams.has("tournois") || u.searchParams.has("tid")) {
+    const { user, error } = await guard(req, "public");
+    if (error) return error;
+    if (!bdlKey()) return json({ tours: [], error: "Tournois disponibles avec la clé BALLDONTLIE." });
+    const st = await loadAtp();
+    const today = new Date().toISOString().slice(0, 10);
+    const all = Object.values(st.matches || {});
+    const tid = u.searchParams.get("tid");
+    if (!tid) {
+      const y = today.slice(0, 4);
+      const tours = (st.tours || []).filter((t) => String(t.start).startsWith(y)).map((t) => {
+        const ms = all.filter((m) => m.t.id === t.id);
+        const fin = ms.filter((m) => m.ri === 7 && (m.st === "F" || m.st === "R") && m.w).sort((a, b) => b.id - a.id)[0];
+        const state = t.start > today ? "avenir" : (t.end || t.start) < today ? "fini" : "encours";
+        return { id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, cat: t.cat, state, matches: ms.length, winner: fin ? (fin.w === "a" ? fin.na : fin.nb) : null };
+      }).sort((a, b) => (a.state === "encours" ? -1 : 0) - (b.state === "encours" ? -1 : 0) || (a.state === "avenir") - (b.state === "avenir") || (a.state === "avenir" ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
+      return json({ tours });
+    }
+    const t = (st.tours || []).find((x) => String(x.id) === tid);
+    const pub = user.role === "public";
+    let rowsById = {};
+    if (!pub && t && t.start <= today && (t.end || t.start) >= today) { try { const d = await combined("atp"); rowsById = Object.fromEntries((d.today || []).map((r) => [String(r.id), r])); } catch {} }
+    const ms = all.filter((m) => String(m.t.id) === tid && m.a && m.b).sort((a, b) => b.ri - a.ri || a.id - b.id);
+    const rounds = [];
+    for (const m of ms) {
+      let g = rounds.find((r) => r.round === m.round); if (!g) rounds.push((g = { round: m.round || "Tour", ri: m.ri, list: [] }));
+      const row = rowsById[String(m.id)];
+      g.list.push({ id: m.id, n1: m.na, n2: m.nb, p1: "b" + m.a, p2: "b" + m.b, st: m.st, w: m.w, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), prob: row?.prob ?? null, value: row?.value || null, odds: row?.odds ? { o1: row.odds.o1, o2: row.odds.o2 } : null, sty1: row?.sty1 || null, sty2: row?.sty2 || null });
+    }
+    return json({ tour: t ? { id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, cat: t.cat } : null, rounds });
   }
   const id0 = u.searchParams.get("id"), h0 = u.searchParams.get("h2h");
   const { user, error } = await guard(req, id0 || h0 ? "vip" : "public");

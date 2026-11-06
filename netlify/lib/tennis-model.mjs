@@ -309,6 +309,32 @@ export function predict(A, B, ctx) {
   return { prob: Math.round(p * 100), elo: pElo != null ? Math.round(pElo * 100) : null, point: pPoint != null ? Math.round(pPoint * 100) : null, fatigueShift: Math.round(fat * 100) / 100, proj };
 }
 
+/** Style de jeu d'un joueur, déduit de ses statistiques réelles (service, retour, aces, balles de break, surfaces, tie-breaks). */
+export function playStyle(p, allAces = []) {
+  const sv = p.serve, s = p.idx?.service, r = p.idx?.retour;
+  if (!sv || sv.matches < 5 || s == null || r == null) return null;
+  const label = s >= 70 && r >= 70 ? "Joueur complet"
+    : s >= 70 && r < 45 ? "Gros serveur"
+    : s >= 60 && r < 60 ? "Serveur-attaquant"
+    : r >= 70 && s < 45 ? "Relanceur, défenseur"
+    : r >= 60 && s < 60 ? "Joueur de fond de court, bon retour"
+    : s < 30 && r < 30 ? "En difficulté au service et au retour"
+    : "Profil équilibré";
+  const tags = [];
+  const acePct = allAces.length ? Math.round((allAces.filter((x) => x < sv.acesPerMatch).length / allAces.length) * 100) : null;
+  if (acePct != null && acePct >= 80) tags.push("Beaucoup d'aces");
+  if (sv.bpSaved != null && sv.bpSaved >= 66) tags.push("Solide sur balles de break");
+  if (sv.bpConv != null && sv.bpConv >= 45) tags.push("Efficace quand il a une balle de break");
+  if (sv.dfPerMatch >= 4) tags.push("Doubles fautes fréquentes");
+  if (p.tb?.w + p.tb?.l >= 6) { if (p.tb.pct >= 62) tags.push("Fort en tie-break"); else if (p.tb.pct <= 38) tags.push("Fragile en tie-break"); }
+  if (p.comeback?.n >= 4 && p.comeback.pct >= 40) tags.push("Revient souvent après un 1er set perdu");
+  const surfs = Object.entries(p.surf || {}).filter(([, x]) => x.w + x.l >= 5).sort((a, b) => b[1].pct - a[1].pct);
+  const best = surfs[0] && surfs.length > 1 && surfs[0][1].pct - surfs[surfs.length - 1][1].pct >= 10 ? surfs[0][0] : null;
+  const fr = { Hard: "dur", Clay: "terre battue", Grass: "gazon" };
+  const desc = `${String(sv.spw ?? "–").replace(".", ",")} % de points gagnés au service (mieux que ${s} % du circuit), ${String(sv.rpw ?? "–").replace(".", ",")} % au retour (mieux que ${r} %). ${sv.acesPerMatch} aces et ${sv.dfPerMatch} doubles fautes par match.${best ? ` Plus à l'aise sur ${fr[best] || best} (${surfs[0][1].pct} % de victoires).` : ""}`;
+  return { label, tags, desc, surface: best };
+}
+
 /** Données ATP complètes au format de la page Tennis (comme la source précédente), enrichies. */
 export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   const st = refresh ? await syncAtp(3500) : await loadAtp();
@@ -335,6 +361,8 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
       p.idx = { ...p.idx, service: p.sr?.Hard ? pctl(allSrv, p.sr.Hard.srv) : null, retour: p.sr?.Hard ? pctl(allRet, p.sr.Hard.ret) : null };
     }
   }
+  const allAces = players.filter((p) => p.serve?.matches >= 5).map((p) => p.serve.acesPerMatch);
+  for (const p of players) p.style = playStyle(p, allAces);
   for (const p of players) for (const m of p.recent || []) if (m.opp?.startsWith("e")) m.opp = "b" + m.opp.slice(1);
   const byB = Object.fromEntries(players.map((p) => [p.bid, p]));
   // Matchs « du jour » : tournois en cours (l'API ne donne pas l'heure) — en direct, à venir et derniers résultats
@@ -356,6 +384,7 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
       st: m.st === "L" ? "in_progress" : m.st === "P" ? "scheduled" : "final", live: m.st === "L",
       p1: "b" + m.a, p2: "b" + m.b, n1: m.na, n2: m.nb, ph1: null, ph2: null, r1: A?.rank || null, r2: B?.rank || null,
       w: m.w === "a" ? "b" + m.a : m.w === "b" ? "b" + m.b : null, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "),
+      sty1: A?.style?.label || null, sty2: B?.style?.label || null,
       prob: pr?.prob ?? null, model: pr, fatigue: { [m.na]: fatA, [m.nb]: fatB }, odds,
     };
     row.value = m.st === "P" ? tennisValueRow(row, A, B) : null;
@@ -374,7 +403,7 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
     return row;
   }).sort((x, y) => (y.live - x.live) || (x.st === "final") - (y.st === "final") || y.r1 - x.r1);
   const finished = Object.values(st.matches).filter((m) => (m.st === "F" || m.st === "R") && m.w);
-  const tours = (st.tours || []).filter((t) => (t.end || t.start) >= addDays(today, -1)).slice(0, 12).map((t) => ({ id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, category: t.cat }));
+  const tours = (st.tours || []).filter((t) => (t.end || t.start) >= addDays(today, -1)).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 12).map((t) => ({ id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, category: t.cat }));
   return {
     tour: "atp", source: "balldontlie", engine: true, official: true, manual: false, matchesTier: true,
     seasonComplete: Object.values(st.seasons || {}).every((x) => x.done), matchesCount: finished.length, statsCount: Object.keys(st.stats || {}).length, goat: !!st.tier?.goat,
@@ -393,7 +422,8 @@ function oddsFor(list, m) {
   const b1 = norm.reduce((x, o) => (o.a > x.a ? o : x)), b2 = norm.reduce((x, o) => (o.b > x.b ? o : x));
   return { book: b1.v, o1: Math.round(b1.a * 100) / 100, o2: Math.round(b2.b * 100) / 100, best1: { odd: Math.round(b1.a * 100) / 100, book: b1.v }, best2: { odd: Math.round(b2.b * 100) / 100, book: b2.v }, market1: Math.round(fair * 100), nBooks: norm.length };
 }
-/** Value : estimation (60 % modèle, 40 % marché) × cote − 1 ≥ 5 % (et ≤ 35 % : au-delà, c'est plus souvent un manque de données). */
+/** Value : estimation (60 % modèle, 40 % marché) × cote − 1 entre 5 % et 30 %, au moins 35 % de chances, cote 4 au plus.
+   On ne garde que les écarts nets sur des issues plausibles : une grosse cote « value » sur un outsider est rarement intéressante. */
 function tennisValueRow(m, A, B) {
   if (!m.odds || m.prob == null || !A || !B || Math.min(A.w + A.l, B.w + B.l) < 8) return null;
   const out = [];
@@ -401,7 +431,7 @@ function tennisValueRow(m, A, B) {
     const model = side === 1 ? m.prob : 100 - m.prob, market = side === 1 ? m.odds.market1 : 100 - m.odds.market1;
     const p = Math.round(0.6 * model + 0.4 * market), odd = side === 1 ? m.odds.o1 : m.odds.o2;
     const ev = (p / 100) * odd - 1;
-    if (ev >= 0.05 && ev <= 0.35 && p >= 25) out.push({ side, player: side === 1 ? m.n1 : m.n2, opp: side === 1 ? m.n2 : m.n1, odd, book: m.odds.book, best: side === 1 ? m.odds.best1 : m.odds.best2, model, market, prob: p, ev: Math.round(ev * 100), sample: Math.min(A.w + A.l, B.w + B.l) });
+    if (ev >= 0.05 && ev <= 0.3 && p >= 35 && odd <= 4) out.push({ side, player: side === 1 ? m.n1 : m.n2, opp: side === 1 ? m.n2 : m.n1, odd, book: m.odds.book, best: side === 1 ? m.odds.best1 : m.odds.best2, model, market, prob: p, ev: Math.round(ev * 100), sample: Math.min(A.w + A.l, B.w + B.l) });
   }
   return out.sort((a, b) => b.ev - a.ev)[0] || null;
 }
