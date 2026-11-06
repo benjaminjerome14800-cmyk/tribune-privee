@@ -347,8 +347,9 @@ export default async (req) => {
     if (!tid) {
       const y = today.slice(0, 4);
       const tours = (st.tours || []).filter((t) => String(t.start).startsWith(y)).map((t) => {
-        const ms = all.filter((m) => m.t.id === t.id);
-        const fin = ms.filter((m) => m.ri === 7 && (m.st === "F" || m.st === "R") && m.w).sort((a, b) => b.id - a.id)[0];
+        const season = Number(String(t.start).slice(0, 4));
+        const ms = all.filter((m) => m.t.id === t.id && (m.season == null || Number(m.season) === season));
+        const fin = ms.filter((m) => roundIndex(m.round) === 7 && (m.st === "F" || m.st === "R") && m.w).sort((a, b) => b.id - a.id)[0];
         const state = t.start > today ? "avenir" : (t.end || t.start) < today ? "fini" : "encours";
         return { id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, cat: t.cat, state, matches: ms.length, winner: fin ? (fin.w === "a" ? fin.na : fin.nb) : null };
       }).sort((a, b) => (a.state === "encours" ? -1 : 0) - (b.state === "encours" ? -1 : 0) || (a.state === "avenir") - (b.state === "avenir") || (a.state === "avenir" ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
@@ -358,7 +359,8 @@ export default async (req) => {
     const pub = user.role === "public";
     let rowsById = {};
     if (!pub && t && t.start <= today && (t.end || t.start) >= today) { try { const d = await combined("atp"); rowsById = Object.fromEntries((d.today || []).map((r) => [String(r.id), r])); } catch {} }
-    const ms = all.filter((m) => String(m.t.id) === tid && m.a && m.b).sort((a, b) => b.ri - a.ri || a.id - b.id);
+    const season = t ? Number(String(t.start).slice(0, 4)) : null;
+    const ms = all.filter((m) => String(m.t.id) === tid && m.a && m.b && (season == null || m.season == null || Number(m.season) === season)).sort((a, b) => roundIndex(b.round) - roundIndex(a.round) || a.id - b.id);
     const rounds = [];
     for (const m of ms) {
       let g = rounds.find((r) => r.round === m.round); if (!g) rounds.push((g = { round: m.round || "Tour", ri: m.ri, list: [] }));

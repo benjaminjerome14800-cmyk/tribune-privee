@@ -258,10 +258,10 @@ function serveReturn(st, espnLike) {
 }
 
 /** Fatigue : minutes (ou sets) joués dans le tournoi en cours avant ce match. */
-function fatigue(st, playerId, tournamentId, beforeRi) {
+function fatigue(st, playerId, tournamentId, beforeRi, season = null) {
   let min = 0, sets = 0, n = 0;
   for (const m of Object.values(st.matches)) {
-    if (m.t.id !== tournamentId || (m.a !== playerId && m.b !== playerId) || m.ri >= beforeRi || !(m.st === "F" || m.st === "R")) continue;
+    if (m.t.id !== tournamentId || (season != null && m.season != null && m.season !== season) || (m.a !== playerId && m.b !== playerId) || m.ri >= beforeRi || !(m.st === "F" || m.st === "R")) continue;
     n++; sets += m.sets.length; min += m.min || m.sets.length * 42;
   }
   return { matches: n, sets, minutes: min };
@@ -368,7 +368,8 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   // Matchs « du jour » : tournois en cours (l'API ne donne pas l'heure) — en direct, à venir et derniers résultats
   const today = new Date().toISOString().slice(0, 10);
   const curT = new Set((st.tours || []).filter((t) => t.start <= today && (t.end || t.start) >= today).map((t) => t.id));
-  const cur = Object.values(st.matches).filter((m) => curT.has(m.t.id) && m.a && m.b && m.st !== "W");
+  // Même identifiant de tournoi d'une année sur l'autre : on ne garde que la saison en cours
+  const cur = Object.values(st.matches).filter((m) => curT.has(m.t.id) && m.a && m.b && m.st !== "W" && (m.season == null || String(m.season) === today.slice(0, 4)));
   const maxDoneRi = {};
   for (const m of cur) if (m.st === "F" || m.st === "R") maxDoneRi[m.t.id] = Math.max(maxDoneRi[m.t.id] ?? -1, m.ri);
   const show = cur.filter((m) => m.st === "L" || m.st === "P" || ((m.st === "F" || m.st === "R") && m.ri >= (maxDoneRi[m.t.id] ?? 0)));
@@ -376,7 +377,7 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   const rows = show.map((m) => {
     const A = byB[m.a], B = byB[m.b];
     const surface = surfOf(m), bestOf = GS.test(m.t.name) ? 5 : 3;
-    const fatA = fatigue(st, m.a, m.t.id, m.ri), fatB = fatigue(st, m.b, m.t.id, m.ri);
+    const fatA = fatigue(st, m.a, m.t.id, m.ri, m.season), fatB = fatigue(st, m.b, m.t.id, m.ri, m.season);
     const pr = A && B ? predict(A, B, { surface, bestOf, avg, fatA, fatB }) : null;
     const odds = oddsFor(st.odds[m.id], m);
     const row = {

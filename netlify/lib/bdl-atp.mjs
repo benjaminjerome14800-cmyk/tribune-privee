@@ -18,7 +18,11 @@ async function get(path) {
 
 /* Ordre des tours pour remettre les matchs dans l'ordre chronologique (l'API ne donne pas l'heure des matchs). */
 export function roundIndex(r) {
-  const s = String(r || "").toLowerCase();
+  const s = String(r || "").toLowerCase().trim();
+  // Abréviations de l'API : R128, R64, R32, R16, QF, SF, F
+  if (s === "qf") return 5;
+  if (s === "sf") return 6;
+  if (s === "f") return 7;
   if (/qual|q1|q2|q3/.test(s)) return 0;
   if (/128/.test(s)) return 1;
   if (/64/.test(s)) return 2;
