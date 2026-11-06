@@ -1,6 +1,7 @@
 import { json, guard } from "../lib/core.mjs";
 import { LEAGUES, media, LIVE_REFRESH, quota } from "../lib/football.mjs";
 import { accessOpen } from "../lib/core.mjs";
+import { currentTheme } from "../lib/theme.mjs";
 
 export default async (req) => {
   const { user, error } = await guard(req, "public");
@@ -13,6 +14,7 @@ export default async (req) => {
     liveRefresh: LIVE_REFRESH((await quota()).limit),
     open: accessOpen(),
     telegram: process.env.TELEGRAM_URL || "",
+    theme: await currentTheme().catch(() => null),
   });
 };
 

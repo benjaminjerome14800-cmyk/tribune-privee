@@ -74,7 +74,7 @@ function spark(values) {
   const pts = v.map((x, i) => [(i / (v.length - 1)) * (w - 12) + 6, h - 8 - ((x - min) / (max - min || 1)) * (h - 16)]);
   const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
   const last = pts[pts.length - 1];
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Évolution des notes"><path d="${d} L${last[0]} ${h} L6 ${h} Z" fill="rgba(244,183,64,.12)"/><path d="${d}" fill="none" stroke="#f4b740" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="#f4b740"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Évolution des notes"><path d="${d} L${last[0]} ${h} L6 ${h} Z" fill="var(--gold-soft)"/><path d="${d}" fill="none" stroke="var(--gold)" stroke-width="2"/><circle cx="${last[0]}" cy="${last[1]}" r="4" fill="var(--gold)"/></svg>`;
 }
 
 /* ---------- Navigation ---------- */
@@ -114,7 +114,7 @@ function renderNav() {
     ? `<div class="nav-group">${n[0]}</div>`
     : `<a class="nav-item" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}${n[0] === "alertes" && unseen() ? `<span class="count">${unseen()}</span>` : ""}</a>`).join("");
   const st = S.status?.sync;
-  $("#side-foot").innerHTML = `${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
+  $("#side-foot").innerHTML = `${S.theme?.team ? `<div class="theme-note"><i style="background:var(--gold)"></i><i style="background:var(--gold2,var(--gold))"></i><span>Aux couleurs du favori de la Ligue des champions : <b>${esc(S.theme.team.name)}</b></span></div>` : ""}${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
   ${S.me?.role === "public" ? `<button class="btn ghost" id="login-btn" type="button">Connexion</button>` : S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
 }
 
@@ -169,6 +169,16 @@ $("#gate-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
 });
 
+/* Couleurs du site : celles du favori de la Ligue des champions, choisies et mises à jour automatiquement par le serveur */
+function applyTheme(t) {
+  if (!t?.primary || !/^#[0-9a-f]{6}$/i.test(t.primary)) return;
+  const r = document.documentElement.style;
+  r.setProperty("--gold", t.primary);
+  r.setProperty("--gold-ink", /^#[0-9a-f]{6}$/i.test(t.ink || "") ? t.ink : "#14110a");
+  if (/^#[0-9a-f]{6}$/i.test(t.secondary || "")) r.setProperty("--gold2", t.secondary);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0a0e13");
+  S.theme = t;
+}
 async function boot() {
   try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", leagues: [], showMedia: true, liveRefresh: 1800 }; }
   $("#gate").hidden = true; document.body.classList.remove("locked");
@@ -179,6 +189,7 @@ async function boot() {
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   if (!S.league) S.league = S.me.leagues[0]?.id;
+  applyTheme(S.me.theme);
   route();
   // Fait avancer la base de stats en arrière-plan, puis rafraîchit l'état
   pulse();
