@@ -2,7 +2,8 @@ import { parisDate, FINISHED } from "../lib/football.mjs";
 import { buildCards, aiMatch, aiSummary, getMatchAi, getSummary, tennisPicks, aiEnabled, slim } from "../lib/report.mjs";
 import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, publishLiveBet } from "../lib/picks.mjs";
 import { generateMatchPicks, settleMatchPicks } from "../lib/matchpicks.mjs";
-import { footInPlay, tennisInPlay, valueAlerts } from "../lib/inplay.mjs";
+import { footInPlay, tennisInPlay, valueAlerts, getAlerts } from "../lib/inplay.mjs";
+import { pushAll } from "../lib/push.mjs";
 import { recordCards, modelWeight } from "../lib/calibration.mjs";
 import { fetchDayOdds } from "../lib/odds.mjs";
 import { meta, addDays, LIVE } from "../lib/football.mjs";
@@ -45,10 +46,20 @@ export default async () => {
   let atpRows = [];
   try { const t = await combined("atp"); if (t?.engine) atpRows = t.today || []; } catch {}
   // Direct : but du non-favori (foot) et break du non-favori (tennis)
+  const tStart = Date.now();
   try { await footInPlay(date, cards, publishLiveBet); } catch {}
   try { await tennisInPlay(date, atpRows); } catch {}
   try { await valueAlerts(date, cards, atpRows); } catch {}
-  try { await generatePicks(date, cards, slim, w, atpRows); } catch {}
+  // Notifications sur les téléphones abonnés : chaque nouvelle alerte (3 au plus par passage, la suite est regroupée)
+  try {
+    const fresh = (await getAlerts(date)).filter((a) => a.t >= tStart);
+    for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nPari publié : " + a.bet : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
+    if (fresh.length > 3) await pushAll({ title: "Tribune Privée", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
+  } catch {}
+  try {
+    const ids = await generatePicks(date, cards, slim, w, atpRows);
+    if (Array.isArray(ids) && ids.length) await pushAll({ title: "Paris du jour publiés", body: `${ids.length} pari${ids.length > 1 ? "s" : ""} Safe / Fun / Ultra fun, construits sur les values du jour.`, url: "/#paris", tag: "picks-" + date });
+  } catch {}
   try { await generateMatchPicks(date, cards, atpRows, w); } catch {}
   try { await settleMatchPicks([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}
   if (!aiEnabled() || left() < 4000) return;

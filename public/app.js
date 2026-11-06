@@ -232,7 +232,7 @@ const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/c
 
 const LOADERS = {
   direct: () => loadLive(),
-  rapport: () => { if (!S.report) loadReport(); loadExtras(); },
+  rapport: () => { if (!S.report) loadReport(); loadExtras(); if (!S.push) pushState().then(render); },
   hier: () => { if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1); if (!S.day || S.day.date !== S.dayDate) loadDay(); },
   classements: () => !S.standings[S.league] && loadStandings(S.league),
   matchs: () => !S.year[S.league] && loadYear(S.league),
@@ -422,6 +422,7 @@ function vRapport() {
   const nVal = values.length + tv.length;
   return head(`Résumé écrit par l'IA, values repérées et matchs du jour. ${r.summaryAt ? `Mis à jour à ${fmtTime(r.summaryAt)}.` : ""}`) + `
   <div class="kpis">${kpi(upAll.length, "matchs de foot à venir", true)}${kpi(nVal, nVal > 1 ? "values repérées" : "value repérée")}<a class="kpi kpi-link" href="#paris"><b>Paris</b><span>Safe, Fun, Ultra fun →</span></a><a class="kpi kpi-link" href="#alertes"><b>${(S.alerts || []).length}</b><span>alertes aujourd'hui →</span></a></div>
+  ${S.push && S.push !== "on" ? `<a class="notice push" href="#alertes" style="text-decoration:none;color:inherit"><div><b>Reçois les values et les alertes sur ton téléphone</b>, même site fermé.</div><span class="btn ghost">Activer →</span></a>` : ""}
   ${r.summary ? `<details class="ai-details" open><summary>${I.spark}Le résumé de l'IA</summary>${aiBox(md(r.summary))}</details>` : `<div class="notice"><div><b>L'IA rédige le résumé du jour.</b> Il apparaît dès que les cotes des matchs sont disponibles.</div></div>`}
   <section class="card"><div class="card-head"><h2>Values du jour</h2><span class="muted" style="font-size:.8rem">Seulement les écarts nets sur des issues plausibles</span></div>
   ${nVal ? `<div class="vals">${values.map((v) => `<button class="val" data-match="${v.c.fixture.id}" type="button"><div><b>${esc(v.market)}</b><div class="muted" style="font-size:.78rem">${esc(v.c.fixture.home.name)} – ${esc(v.c.fixture.away.name)} · ${esc(v.c.fixture.leagueName)} · ${fmtTime(v.c.fixture.date)}</div></div><div class="val-n"><span class="odds-big">${v.odd.toFixed(2)}</span><small>nos chances ${v.prob} % · la cote dit ${v.implied} %</small></div><span class="pill safe">+${v.edge} %</span></button>`).join("")}${tv.map((v) => `<button class="val" type="button" data-tour-of="atp" data-tduel="${esc(v.side === 1 ? v.p1 : v.p2)},${esc(v.side === 1 ? v.p2 : v.p1)},${esc(v.s)}"><div><b>Victoire ${esc(v.player)}</b><div class="muted" style="font-size:.78rem">Tennis · face à ${esc(v.opp)} · ${esc(v.t)}</div></div><div class="val-n"><span class="odds-big">${v.odd.toFixed(2)}</span><small>nos chances ${v.prob} % · la cote dit ${Math.round(100 / v.odd)} %</small></div><span class="pill safe">+${v.ev} %</span></button>`).join("")}</div>`
@@ -816,17 +817,50 @@ function alertRow(a) {
   return `<div class="alert-row ${isVal ? "is-value" : ""}"><div class="dim" style="font-size:.74rem">${new Date(a.t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · ${esc(a.sport)} · ${esc(a.league || "")}${a.minute ? ` · ${a.minute}e min` : ""}${a.kickoff ? ` · coup d'envoi ${fmtTime(a.kickoff)}` : ""}</div><b>${esc(a.match)}</b> <span class="mono">${esc(a.score || "")}</span><div class="pill ${isVal ? "safe" : "live"}" style="margin:6px 0">${esc(a.event)}</div>
   <div class="tablewrap"><table><thead><tr><th>Pari</th><th class="num">Nos chances</th><th class="num">Cote juste</th><th class="num">Cote</th><th class="num">Écart</th></tr></thead><tbody>${a.markets.map((m) => `<tr><td>${esc(m.pari)}</td><td class="num">${m.proba} %</td><td class="num"><b>${m.cote_juste ?? "–"}</b></td><td class="num">${m.cote ?? "–"}</td><td class="num">${m.ev != null ? (m.ev > 0 ? "+" : "") + m.ev + " %" : "–"}</td></tr>`).join("")}</tbody></table></div>${a.bet ? `<p style="margin-top:6px">Pari publié : <b>${esc(a.bet)}</b></p>` : ""}</div>`;
 }
+/* ---------- Notifications sur le téléphone (même site fermé) ---------- */
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const u8 = (b64) => { const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function pushState() {
+  if (!pushSupported()) { S.push = "unsupported"; return; }
+  try { const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && (await reg.pushManager.getSubscription()); S.push = sub && Notification.permission === "granted" ? "on" : "off"; } catch { S.push = "off"; }
+}
+async function enablePush() {
+  if (!pushSupported()) throw new Error(isIOS() && !isStandalone() ? "Sur iPhone, ajoute d'abord le site à l'écran d'accueil (bouton Partager puis « Sur l'écran d'accueil »), ouvre-le depuis l'icône, connecte-toi et reviens sur cette page." : "Ce navigateur ne peut pas recevoir de notifications. Essaie avec Chrome ou Safari à jour.");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notifications refusées. Autorise-les pour ce site dans les réglages du téléphone, puis réessaie.");
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.ready;
+  const { key } = await api("/api/push");
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) });
+  await api("/api/push", { method: "POST", body: JSON.stringify({ sub: sub.toJSON() }) });
+  S.push = "on";
+}
+async function disablePush() {
+  const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && (await reg.pushManager.getSubscription());
+  if (sub) { await api("/api/push", { method: "DELETE", body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); }
+  S.push = "off";
+}
+function pushBox() {
+  if (isPublic()) return "";
+  if (S.push === "on") return `<div class="notice ok"><div><b>Notifications activées sur cet appareil.</b> Tu reçois chaque value, chaque alerte en direct et les paris du jour, même site fermé. <button class="linkish" type="button" data-pushoff="1">Désactiver</button></div></div>`;
+  const ios = isIOS() && !isStandalone();
+  return `<div class="notice push"><div><b>Recevoir les alertes sur ton téléphone</b>, même site fermé.${ios ? " Sur iPhone : touche d'abord le bouton Partager de Safari, puis « Sur l'écran d'accueil ». Ouvre ensuite le site depuis la nouvelle icône, connecte-toi, et active ici." : ""}</div><button class="btn" type="button" data-pushon="1">Activer les notifications</button></div>`;
+}
+
 function vAlertes() {
   markSeen();
   const all = S.alerts || [];
   const list = all.filter((a) => S.alFilter === "all" || (S.alFilter === "value" ? a.kind === "value" : a.kind !== "value"));
   const nV = all.filter((a) => a.kind === "value").length;
-  const canNotif = "Notification" in window;
+  if (!S.push) pushState().then(render);
   return `<div class="head"><div><span class="eyebrow">Aujourd'hui</span><h1>Alertes</h1><p class="lede">Une alerte à chaque value repérée (foot et tennis) et à chaque moment clé en direct : but de l'équipe non favorite, break du joueur non favori. La page se met à jour toute seule.</p></div>
-  ${canNotif ? (Notification.permission === "granted" ? `<span class="pill safe">Notifications activées</span>` : `<button class="btn" type="button" data-notif="1">Recevoir les alertes en notification</button>`) : ""}</div>
+</div>${pushBox()}
   <div class="chips" role="group" aria-label="Type d'alerte"><button class="chip" data-alf="all" aria-pressed="${S.alFilter === "all"}">Toutes <span class="dim">${all.length}</span></button><button class="chip" data-alf="value" aria-pressed="${S.alFilter === "value"}">Values <span class="dim">${nV}</span></button><button class="chip" data-alf="live" aria-pressed="${S.alFilter === "live"}">Direct <span class="dim">${all.length - nV}</span></button></div>
   ${errBox("alerts")}${!S.alerts ? skel(3) : list.length ? `<section class="card">${list.map(alertRow).join("")}</section>` : empty("Aucune alerte pour l'instant aujourd'hui.", "Pas de value nette = pas d'alerte : c'est voulu.")}
-  ${canNotif ? `<p class="dim" style="font-size:.76rem">Les notifications arrivent tant que le site est ouvert sur l'appareil (onglet ou application ajoutée à l'écran d'accueil).</p>` : ""}`;
+  <p class="dim" style="font-size:.76rem">Les notifications s'activent appareil par appareil : téléphone, tablette, ordinateur. Sur iPhone, il faut iOS 16.4 ou plus récent et le site ajouté à l'écran d'accueil.</p>`;
 }
 function liveHtml(list) {
   const al = (S.alerts || []).filter((a) => a.kind !== "value");
@@ -1034,7 +1068,8 @@ document.addEventListener("click", async (e) => {
     }
     if (d.fl) { S.fl = d.fl === "all" ? "all" : Number(d.fl); return render(); }
     if (d.alf) { S.alFilter = d.alf; return render(); }
-    if (d.notif != null) { try { const r = await Notification.requestPermission(); flash(r === "granted" ? "Notifications activées sur cet appareil." : "Notifications refusées par le navigateur."); } catch { flash("Ce navigateur ne gère pas les notifications."); } return render(); }
+    if (d.pushon) { el.disabled = true; el.textContent = "Activation…"; try { await enablePush(); } catch (err) { S.push = "off"; render(); return flash(err.message); } return render(); }
+    if (d.pushoff) { await disablePush(); return render(); }
     if (d.stand) { S.standMode = d.stand; return render(); }
     if (d.ymonth) { S.yMonth = d.ymonth; return render(); }
     if (d.scwhen) { S.scWhen = d.scwhen; render(); if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); return; }

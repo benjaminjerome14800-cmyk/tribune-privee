@@ -471,3 +471,8 @@ body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitenni
 @media (max-width:520px){.catgrid{grid-template-columns:1fr 1fr}.catcard{padding:12px}}
 .tside.noav{grid-template-columns:minmax(0,1fr) auto}
 .alert-row>.pill{display:flex;width:fit-content;max-width:100%;white-space:normal;text-transform:none;letter-spacing:0;font-size:.78rem}
+.notice.push{align-items:center;justify-content:space-between;flex-wrap:wrap}
+.notice.push>div{flex:1 1 260px}
+.notice.ok{background:var(--win-soft);border-color:rgba(46,204,113,.3)}
+.notice.ok b{color:var(--win)}
+.notice .linkish{margin-left:6px}
