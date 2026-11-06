@@ -8,6 +8,7 @@ import { loadIndex } from "./sync.mjs";
    - Couleurs : extraites automatiquement du logo du club (couleurs dominantes). Le logo lui-même n'est pas affiché. */
 
 const UCL = 2;
+const CV = 2; // version du calcul des couleurs : un changement force le recalcul
 const DEFAULT = { primary: "#f4b740", secondary: "#5aa9ff", ink: "#1a1305", team: null };
 
 /** Décodeur PNG minimal (8 bits : RGB, RGBA, palette, gris), suffisant pour les logos. */
@@ -74,13 +75,16 @@ export function logoColors(png) {
     if (s < 0.25 || l < 0.12 || l > 0.92) continue; // blanc, noir et gris ignorés
     const k = Math.round(h / 15) % 24;
     const b = bins.get(k) || { n: 0, h: 0, s: 0, l: 0 };
-    b.n++; b.h += h; b.s += s; b.l += l; bins.set(k, b);
+    b.n++; b.h += k === 0 && h > 180 ? h - 360 : h; b.s += s; b.l += l; bins.set(k, b);
   }
-  const ranked = [...bins.entries()].map(([k, b]) => ({ k, n: b.n, h: b.h / b.n, s: b.s / b.n, l: b.l / b.n })).sort((a, b) => b.n - a.n);
+  // Les rouges sont à cheval sur 0° et 360°, et les bords lissés créent des teintes intermédiaires (ex. violet entre rouge et bleu) :
+  // on classe chaque teinte avec ses voisines, et on écarte les teintes rares.
+  const nb = (k) => (bins.get((k + 23) % 24)?.n || 0) + (bins.get((k + 1) % 24)?.n || 0);
+  const ranked = [...bins.entries()].map(([k, b]) => ({ k, n: b.n + 0.6 * nb(k), h: (b.h / b.n + 360) % 360, s: b.s / b.n, l: b.l / b.n })).sort((a, b) => b.n - a.n);
   if (!ranked.length) return null;
   const main = ranked[0];
   const far = (x) => Math.min(Math.abs(x.k - main.k), 24 - Math.abs(x.k - main.k)) >= 3;
-  const second = ranked.find((x) => far(x) && x.n >= ranked[0].n * 0.08) || null;
+  const second = ranked.find((x) => far(x) && x.n >= ranked[0].n * 0.15) || null;
   // Accent lisible sur fond sombre : saturation et luminosité minimales
   const vivid = (c) => toHex(c.h, Math.max(0.55, Math.min(0.78, c.s)), Math.max(0.5, Math.min(0.66, c.l)));
   const primary = vivid(main), secondary = second ? vivid(second) : toHex((main.h + 200) % 360, 0.6, 0.62);
@@ -107,17 +111,17 @@ export function uclFavorite(idx) {
 export async function ensureTheme(force = false) {
   const m = meta();
   const cur = await m.get("theme", { type: "json" });
-  if (!force && cur && cur.t + 24 * 3600e3 > Date.now()) return cur;
+  if (!force && cur && cur.cv === CV && cur.t + 24 * 3600e3 > Date.now()) return cur;
   const fav = uclFavorite(await loadIndex());
   if (!fav) { const v = { ...DEFAULT, t: Date.now() }; await m.setJSON("theme", v); return v; }
-  if (cur?.team?.id === fav.team.id && cur.primary && !force) { const v = { ...cur, t: Date.now(), record: rec(fav) }; await m.setJSON("theme", v); return v; }
+  if (cur?.team?.id === fav.team.id && cur.primary && cur.cv === CV && !force) { const v = { ...cur, t: Date.now(), record: rec(fav) }; await m.setJSON("theme", v); return v; }
   let colors = null;
   try {
     const url = fav.team.logo || `https://media.api-sports.io/football/teams/${fav.team.id}.png`;
     const r = await fetch(url);
     if (r.ok) colors = logoColors(Buffer.from(await r.arrayBuffer()));
   } catch {}
-  const v = { ...(colors || DEFAULT), team: { id: fav.team.id, name: fav.team.name }, record: rec(fav), t: Date.now(), auto: !!colors };
+  const v = { ...(colors || DEFAULT), team: { id: fav.team.id, name: fav.team.name }, record: rec(fav), t: Date.now(), auto: !!colors, cv: CV };
   await m.setJSON("theme", v);
   return v;
 }
