@@ -363,7 +363,9 @@ export default async (req) => {
     const ms = all.filter((m) => String(m.t.id) === tid && m.a && m.b && (season == null || m.season == null || Number(m.season) === season)).sort((a, b) => roundIndex(b.round) - roundIndex(a.round) || a.id - b.id);
     const rounds = [];
     for (const m of ms) {
-      let g = rounds.find((r) => r.round === m.round); if (!g) rounds.push((g = { round: m.round || "Tour", ri: m.ri, list: [] }));
+      // L'API mélange « R16 » et « Round of 16 » : on regroupe par tour normalisé
+      const ri = roundIndex(m.round), key = /robin|group/i.test(m.round || "") ? "RR" : ["Q", "R128", "R64", "R32", "R16", "QF", "SF", "F"][ri];
+      let g = rounds.find((r) => r.round === key); if (!g) rounds.push((g = { round: key, ri, list: [] }));
       const row = rowsById[String(m.id)];
       g.list.push({ id: m.id, n1: m.na, n2: m.nb, p1: "b" + m.a, p2: "b" + m.b, st: m.st, w: m.w, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), prob: row?.prob ?? null, value: row?.value || null, odds: row?.odds ? { o1: row.odds.o1, o2: row.odds.o2 } : null, sty1: row?.sty1 || null, sty2: row?.sty2 || null });
     }
