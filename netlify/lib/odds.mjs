@@ -168,7 +168,7 @@ export function fairProb(o, k) {
    - la cote doit payer au moins 5 % de plus que ces chances (et pas plus de 30 % : au-delà, c'est plus souvent un trou dans les données) ;
    - au moins 35 % de chances, cote 4 au plus, échantillon d'au moins 6 matchs par équipe ;
    - le modèle seul doit lui aussi voir l'écart (au moins 3 points au-dessus du marché) ;
-   - au plus 2 values par match, les meilleures. */
+   - une seule value par match, la meilleure (deux values sur un même match doublent le risque dans le même sens). */
 export function valueSpots(model, odds, labels, w = 0.5) {
   if (!model || !odds || model.sample < 6) return [];
   const out = [];
@@ -186,5 +186,5 @@ export function valueSpots(model, odds, labels, w = 0.5) {
     const edge = (p / 100) * odd - 1;
     if (edge >= 0.05 && edge <= 0.3 && p >= 35 && m - fair >= 3) out.push({ key: k, market: label, odd, prob: Math.round(p), model: m, market_pct: Math.round(fair), implied: Math.round(100 / odd), edge: Math.round(edge * 100), big: odd >= 3 });
   }
-  return out.sort((a, b) => b.edge - a.edge).slice(0, 2);
+  return out.sort((a, b) => b.edge - a.edge).slice(0, 1); // une seule value par match : la meilleure
 }

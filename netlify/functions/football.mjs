@@ -2,6 +2,7 @@ import { json, guard } from "../lib/core.mjs";
 import { liveDetail, liveOdds } from "../lib/live.mjs";
 import { loadCalib, calibReport } from "../lib/calibration.mjs";
 import { getMatchPicks, matchPicksSummary } from "../lib/matchpicks.mjs";
+import { valueSummary } from "../lib/valtrack.mjs";
 import { getAlerts } from "../lib/inplay.mjs";
 import { api, canSpend, compact, leagueIds, LEAGUES, LIVE_REFRESH, meta, parisDate, addDays, quota, stripMedia, FINISHED, LIVE } from "../lib/football.mjs";
 import { loadIndex, ensureDetails, getDetails, getTeamPlayers, syncStatus } from "../lib/sync.mjs";
@@ -188,7 +189,7 @@ export default async (req) => {
       };
     }
     else if (r === "calib") out = calibReport(await loadCalib());
-    else if (r === "matchpicks") { const d = parisDate(); out = { today: await getMatchPicks(d), yesterday: await getMatchPicks(addDays(d, -1)), summary: await matchPicksSummary() }; }
+    else if (r === "matchpicks") { const d = parisDate(); out = { today: await getMatchPicks(d), yesterday: await getMatchPicks(addDays(d, -1)), summary: await matchPicksSummary(), values: await valueSummary().catch(() => null) }; }
     else if (r === "alerts") out = { alerts: await getAlerts(parisDate()) };
     else if (r === "match" && rawId.startsWith("fd")) {
       const league = [...leagueIds()];

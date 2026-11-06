@@ -79,5 +79,9 @@ export function calibReport(c) {
 }
 
 export async function modelWeight() {
-  try { return calibReport(await loadCalib()).weight; } catch { return 0.5; }
+  let w = 0.5;
+  try { w = calibReport(await loadCalib()).weight; } catch {}
+  // Garde-fou : bilan réel des values publiées (voir valtrack.mjs)
+  try { const { valueGuard } = await import("./valtrack.mjs"); w += await valueGuard(); } catch {}
+  return Math.round(Math.max(0.2, Math.min(0.7, w)) * 100) / 100;
 }

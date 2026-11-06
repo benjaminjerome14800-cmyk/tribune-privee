@@ -2,6 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { api, canSpend, isPaid, leagueIds, compact, meta, LIVE } from "./football.mjs";
 import { liveOdds } from "./live.mjs";
 import { newIdSafe } from "./picks-util.mjs";
+import { trackValues } from "./valtrack.mjs";
 
 /* Direct : quand l'équipe non favorite marque (foot) ou fait le break (tennis ATP),
    le site recalcule les chances à partir du score et du temps restant, puis :
@@ -100,12 +101,14 @@ export async function valueAlerts(date, cards, atpRows) {
   const st = await todayAlerts(date);
   const seen = (st.seenV ||= {});
   let changed = false;
+  const track = [];
   for (const c of cards || []) {
     if (c.fixture.status !== "NS") continue;
     for (const v of c.values || []) {
       const k = `${c.fixture.id}:${v.key || v.market}`;
       if (seen[k]) continue;
       seen[k] = true; changed = true;
+      track.push({ fid: String(c.fixture.id), sport: "Foot", match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, key: v.key, market: v.market, odd: v.odd, prob: v.prob, model: v.model, edge: v.edge });
       st.list.unshift({ t: Date.now(), kind: "value", sport: "Foot", fid: c.fixture.id, match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, event: `Value : ${v.market} à ${v.odd.toFixed(2)}`, markets: [{ pari: v.market, proba: v.prob, cote_juste: Math.round((100 / v.prob) * 100) / 100, cote: v.odd, ev: v.edge }] });
     }
   }
@@ -114,9 +117,11 @@ export async function valueAlerts(date, cards, atpRows) {
     const k = `t${m.id}:${v.side}`;
     if (seen[k]) continue;
     seen[k] = true; changed = true;
+    track.push({ fid: "t" + m.id, sport: "Tennis", match: `${m.n1} – ${m.n2}`, league: `${m.t} · ${m.r}`, key: "t" + v.side, market: `Victoire ${v.player}`, odd: v.odd, prob: v.prob, edge: v.ev });
     st.list.unshift({ t: Date.now(), kind: "value", sport: "Tennis", fid: "t" + m.id, match: `${m.n1} – ${m.n2}`, league: `${m.t} · ${m.r}`, event: `Value : victoire ${v.player} à ${v.odd.toFixed(2)}`, markets: [{ pari: `Victoire ${v.player}`, proba: v.prob, cote_juste: Math.round((100 / v.prob) * 100) / 100, cote: v.odd, ev: v.ev }] });
   }
   if (changed) { st.list = st.list.slice(0, 80); await alerts().setJSON(date, st); }
+  if (track.length) await trackValues(date, track).catch(() => {});
 }
 
 export async function getAlerts(date) { const a = await todayAlerts(date); return a.list; }
