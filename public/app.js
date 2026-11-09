@@ -474,10 +474,10 @@ function vRapport() {
   const lf = leagueFilter(upAll, (c) => c.fixture);
   const upcoming = upAll.filter(lf.keep);
   const values = upcoming.flatMap((c) => c.values.map((v) => ({ ...v, c }))).sort((a, b) => b.edge - a.edge);
-  const tv = r.tvalues || [];
+  const tv = []; // les values tennis restent dans la partie tennis
   const nVal = values.length + tv.length;
   return head(`Résumé écrit par l'IA, values repérées et matchs du jour. ${r.summaryAt ? `Mis à jour à ${fmtTime(r.summaryAt)}.` : ""}`) + `
-  <div class="kpis">${kpi(upAll.length, "matchs de foot à venir", true)}${kpi(nVal, nVal > 1 ? "values repérées" : "value repérée")}<a class="kpi kpi-link" href="#paris"><b>Paris</b><span>Safe, Fun, Ultra fun →</span></a><a class="kpi kpi-link" href="#alertes"><b>${(S.alerts || []).length}</b><span>alertes aujourd'hui →</span></a></div>
+  <div class="kpis">${kpi(upAll.length, "matchs de foot à venir", true)}${kpi(nVal, nVal > 1 ? "values repérées" : "value repérée")}<a class="kpi kpi-link" href="#proposes"><b>Paris</b><span>Nos paris proposés →</span></a><a class="kpi kpi-link" href="#alertes"><b>${(S.alerts || []).length}</b><span>alertes aujourd'hui →</span></a></div>
   ${S.push && S.push !== "on" ? `<a class="notice push" href="#alertes" style="text-decoration:none;color:inherit"><div><b>Reçois les values et les alertes sur ton téléphone</b>, même site fermé.</div><span class="btn ghost">Activer →</span></a>` : ""}
   ${r.summary ? `<details class="ai-details" open><summary>${I.spark}Le résumé de l'IA</summary>${aiBox(md(r.summary))}</details>` : `<div class="notice"><div><b>L'IA rédige le résumé du jour.</b> Il apparaît dès que les cotes des matchs sont disponibles.</div></div>`}
   <section class="card"><div class="card-head"><h2>Values du jour</h2><span class="muted" style="font-size:.8rem">Seulement les écarts nets sur des issues plausibles</span></div>

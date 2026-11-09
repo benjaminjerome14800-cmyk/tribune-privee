@@ -196,7 +196,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     if (v?.verdict === "publier" && v.confiance === "élevée" && v.analyse) {
       day.list.push({ id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), stake: p.ladder ? null : stakeFor(Math.round(p.prob * 100)), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
       for (const l of p.legs) { usedLeg.add(`${l.fid}:${l.key}`); fixCount[l.fid] = (fixCount[l.fid] || 0) + 1; }
-    } else day.rejected.push(sig(p.legs));
+    } else { day.rejected.push(sig(p.legs)); (day.why ||= []).unshift({ pari: p.legs.map((l) => `${l.match} : ${l.market} (${l.prob} %)`).join(" + "), verdict: v?.verdict, confiance: v?.confiance, raison: v?.raison_refus || null }); day.why = day.why.slice(0, 15); }
   }
   day.rejected = day.rejected.slice(-300);
   if (dirty) await store().setJSON(date, day);
