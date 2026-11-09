@@ -1,0 +1,22 @@
+import { parisDate, meta } from "../lib/football.mjs";
+import { buildCards, slim } from "../lib/report.mjs";
+import { modelWeight } from "../lib/calibration.mjs";
+import { generateProposes, getProposes } from "../lib/proposes.mjs";
+import { pushAll } from "../lib/push.mjs";
+import { combined } from "./tennis.mjs";
+
+/* « Nos paris proposés » : toutes les 10 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
+   (simples et combinés), les fait vérifier par l'IA avec toutes les données, et publie ceux qu'elle valide. */
+export default async () => {
+  const date = parisDate();
+  const before = (await getProposes(date)).list.filter((p) => p.legs).length;
+  if (before >= 6) return;
+  const cards = await buildCards(date, { maxOddsFetch: 0 }); // cotes déjà relevées par l'autre tâche
+  let atpRows = [], players = [];
+  try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; players = t.players || []; } } catch {}
+  const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, 17000, players);
+  await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
+  if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} vérifié${n - before > 1 ? "s" : ""} par l'analyse complète`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
+};
+
+export const config = { schedule: "*/10 7-22 * * *" };

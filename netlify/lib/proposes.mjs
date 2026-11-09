@@ -4,22 +4,17 @@ import { loadIndex, getDetails } from "./sync.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
 import { candidates, tennisCandidates, wins } from "./picks.mjs";
 import { analyse, aiEnabled } from "./ai.mjs";
-import { matchAi } from "./tennis-ai.mjs";
+import { matchAi, pickPlayer } from "./tennis-ai.mjs";
 import { statsStart } from "./core.mjs";
 
-/* « Nos paris proposés » : les paris qui passent sur le papier, cherchés dans TOUS les marchés que nos modèles savent calculer,
-   en évitant les petites cotes (au moins 1,50) :
-   - Foot : résultat, double chance, buts, les deux marquent, équipe qui marque 2 buts ou plus, clean sheet, victoire par 2 buts ou plus,
-     et buteurs (modèle joueur : buts et tirs par 90 min, temps de jeu, attaque de l'équipe, défense adverse).
-   - Tennis : vainqueur, 1er set, au moins un set, score en sets, total de jeux, handicap jeux, tie-break,
-     et nombre d'aces de chaque joueur (moyenne d'aces sur 12 mois rapportée à la durée attendue du match).
-   Avec une cote bookmaker connue : seulement si la cote paie au moins nos chances. Sans cote connue : on affiche la cote juste,
-   à jouer seulement si le bookmaker propose au moins cette cote. Au plus 8 par jour, 2 par match au plus. Réglés tout seuls. */
+/* « Nos paris proposés » : des paris qui passent sur le papier, en simple ou en combiné de 2 ou 3 sélections.
+   - Sélections cherchées dans tous les marchés calculés : foot (résultat, double chance, buts, les deux marquent, clean sheet, victoire large,
+     équipe qui marque 2 buts, buteurs) et tennis (vainqueur, 1er set, au moins un set, score en sets, jeux, handicap, tie-break, aces).
+   - Simples : au moins 70 % de chances ; combinés : chaque sélection à 75 % au moins, un match différent par sélection, au moins 50 % au total.
+   - Avant publication, l'IA reçoit TOUTES les données de chaque match et vérifie chaque sélection ; elle ne publie que si elle est très confiante.
+   - Au plus 6 par jour ; réglés tout seuls, sélection par sélection. */
 
 const store = () => getStore("proposes");
-const MIN_ODD = 1.5, MAX_ODD = 4.5, MAX_DAY = 8;
-const CAPS = { foot: 3, buteur: 2, tennis: 3, aces: 2 };
-const MIN_PROB = { foot: 58, buteur: 33, tennis: 58, aces: 58 };
 export async function getProposes(date) { return (await store().get(date, { type: "json" })) || { date, list: [] }; }
 
 const SYS = `Tu es l'analyste de Jeu Décisif. Tu expliques pourquoi un pari est probable d'après les chiffres fournis (JSON), sans rien inventer.
@@ -101,54 +96,90 @@ function tennisCands(rows, players, w) {
   return out;
 }
 
-/** Choisit et publie les paris du jour, puis rédige leurs analyses. */
+const VERIFY = `Tu es l'analyste en chef de Jeu Décisif. On te soumet un pari (simple ou combiné de 2 ou 3 sélections) et toutes les données statistiques de chaque match.
+Vérifie chaque sélection une par une : les chiffres la soutiennent-ils nettement ? Cherche activement ce qui pourrait la faire perdre : forme récente, échantillon trop petit, absences, styles de jeu, fatigue, confrontations, données manquantes ou contradictoires.
+Sois exigeant : au moindre doute sérieux sur UNE sélection, refuse le pari entier. N'invente aucune donnée.
+Réponds UNIQUEMENT avec un objet JSON : {"verdict":"publier" ou "refuser","confiance":"élevée" ou "moyenne" ou "faible","analyse":"en français, 100 à 180 mots : une puce '- ' par sélection avec les chiffres décisifs, puis une ligne '**Risque :** …'","raison_refus":"une phrase si refus"}`;
+
+const MAX_PUB = 6, LEG_MIN = 75, SINGLE_MIN = 70;
+const sig = (legs) => legs.map((l) => `${l.fid}:${l.key}`).sort().join("+");
+const r2 = (x) => Math.round(x * 100) / 100;
+
+/** Construit les propositions (simples et combinés), les fait vérifier par l'IA avec toutes les données, et ne publie que celles validées. */
 export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard = null, budgetMs = 8000, players = []) {
-  const t0 = Date.now();
+  const t0 = Date.now(), left = () => budgetMs - (Date.now() - t0);
   const day = await getProposes(date);
-  let added = 0;
-  // Anciens paris « 72 % » (petites cotes) encore en attente : retirés au profit des nouveaux marchés
+  let dirty = false;
   const before = day.list.length;
-  day.list = day.list.filter((p) => p.fam || p.status !== "pending");
-  if (day.list.length !== before) added++;
-  if (day.list.length < MAX_DAY) {
-    const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 10 * 60e3;
-    const all = [...footCands(cards, w), ...tennisCands(atpRows, players, w)].map((x) => ({ ...x, fair: Math.round((100 / x.prob) * 100) / 100 }))
-      .filter((x) => okTime(x.kickoff) && x.prob >= MIN_PROB[x.fam])
-      .filter((x) => { const o = x.odd || x.fair; return o >= MIN_ODD && o <= MAX_ODD; })
-      .filter((x) => !x.odd || (x.prob / 100) * x.odd >= 1.0) // cote connue : elle doit payer au moins nos chances
-      .sort((a, b) => b.prob - a.prob || (b.odd ? (b.prob / 100) * b.odd : 1) - (a.odd ? (a.prob / 100) * a.odd : 1));
-    const perFam = {}, perFix = {};
-    for (const p of day.list) { perFam[p.fam] = (perFam[p.fam] || 0) + 1; perFix[p.fid] = (perFix[p.fid] || 0) + 1; }
-    const taken = new Set(day.list.map((p) => `${p.fid}:${p.fam}`));
-    for (const x of all) {
-      if (day.list.length >= MAX_DAY) break;
-      if ((perFam[x.fam] || 0) >= CAPS[x.fam] || (perFix[x.fid] || 0) >= 2 || taken.has(`${x.fid}:${x.fam}`)) continue;
-      taken.add(`${x.fid}:${x.fam}`); perFam[x.fam] = (perFam[x.fam] || 0) + 1; perFix[x.fid] = (perFix[x.fid] || 0) + 1;
-      day.list.push({ ...x, value: x.odd ? (x.prob / 100) * x.odd >= 1.03 : false, status: "pending", at: Date.now(), analysis: null });
-      added++;
-    }
+  day.list = day.list.filter((p) => p.legs || p.status !== "pending"); // anciens formats encore en attente : retirés
+  if (day.list.length !== before) dirty = true;
+  day.rejected ||= [];
+  const published = day.list.filter((p) => p.legs);
+  if (published.length >= MAX_PUB || !aiEnabled()) { if (dirty) await store().setJSON(date, day); return day.list.length; }
+  const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 20 * 60e3;
+  const legs = [...footCands(cards, w), ...tennisCands(atpRows, players, w)]
+    .map((x) => ({ ...x, fair: r2(100 / x.prob) }))
+    .filter((x) => okTime(x.kickoff) && x.prob >= SINGLE_MIN && (!x.odd || (x.prob / 100) * x.odd >= 0.97) && (x.odd || x.fair) >= 1.08)
+    .sort((a, b) => b.prob - a.prob);
+  // Une seule sélection par match dans un même pari ; les plus sûres d'abord
+  const bestPerFix = [];
+  const seenFix = new Set();
+  for (const l of legs) if (l.prob >= LEG_MIN && !seenFix.has(l.fid)) { seenFix.add(l.fid); bestPerFix.push(l); }
+  const pool = bestPerFix.slice(0, 14);
+  const make = (ls) => ({ legs: ls, prob: ls.reduce((s, l) => s * (l.prob / 100), 1), odd: ls.every((l) => l.odd) ? ls.reduce((s, l) => s * l.odd, 1) : null, fair: ls.reduce((s, l) => s * (l.odd || l.fair), 1) });
+  const props = [];
+  for (const l of legs) if ((l.odd || l.fair) >= 1.35) props.push(make([l]));
+  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+    props.push(make([pool[i], pool[j]]));
+    for (let k = j + 1; k < pool.length; k++) props.push(make([pool[i], pool[j], pool[k]]));
   }
-  if (aiEnabled()) {
-    for (const p of day.list) {
-      if (p.analysis || p.status !== "pending" || Date.now() - t0 > budgetMs) continue;
-      try {
-        let data;
-        if (p.sport === "Tennis") {
-          const a = p.p1 ? await matchAi(p.p1, p.p2) : null;
-          const m = (atpRows || []).find((r) => "t" + r.id === p.fid);
-          data = { analyse_du_match_deja_redigee: a?.text?.slice(0, 3500) || null, projection: m?.model?.proj ? { jeux_attendus: m.model.proj.expectedGames, tie_break_pct: m.model.proj.tiebreak, points_au_service_pct: { [m.n1]: m.model.proj.pointA, [m.n2]: m.model.proj.pointB } } : null, aces: p.info || undefined };
-        } else {
-          const card = (cards || []).find((c) => String(c.fixture.id) === p.fid);
-          if (!card || !slimCard) continue;
-          data = { ...slimCard(card), buteur: p.reasons ? { joueur: p.player, raisons: p.reasons } : undefined };
-        }
-        const { text } = await analyse(null, 0, `Pari : ${p.match} — ${p.market}. Nos chances : ${p.prob} %${p.odd ? `, cote ${p.odd}` : `, cote juste ${p.fair}`}.\n\nDonnées (JSON) :\n${JSON.stringify(data).slice(0, 9000)}`, "standard", SYS);
-        p.analysis = text; added++;
-      } catch { break; }
-    }
+  const usedLeg = new Set(published.flatMap((p) => p.legs.map((l) => `${l.fid}:${l.key}`)));
+  const fixCount = {};
+  for (const p of published) for (const l of p.legs) fixCount[l.fid] = (fixCount[l.fid] || 0) + 1;
+  const queue = props
+    .filter((p) => p.prob >= 0.5 && p.fair >= 1.35 && p.fair <= 3.5)
+    .filter((p) => !day.rejected.includes(sig(p.legs)) && !p.legs.some((l) => usedLeg.has(`${l.fid}:${l.key}`) || (fixCount[l.fid] || 0) >= 2))
+    .sort((a, b) => b.prob - a.prob || b.fair - a.fair);
+  const byId = Object.fromEntries((players || []).map((p) => [p.id, p]));
+  let tries = 0;
+  for (const p of queue) {
+    if (left() < 6000 || tries >= 3 || day.list.filter((x) => x.legs).length >= MAX_PUB) break;
+    if (p.legs.some((l) => usedLeg.has(`${l.fid}:${l.key}`))) continue;
+    tries++;
+    const data = [];
+    for (const l of p.legs) data.push(await legData(l, cards, atpRows, byId, slimCard));
+    let v = null;
+    try {
+      const { text } = await analyse(null, 0, `Pari proposé (${p.legs.length > 1 ? "combiné" : "simple"}) — chances estimées par nos modèles : ${Math.round(p.prob * 100)} %, cote ${r2(p.odd || p.fair)}${p.odd ? "" : " (cote juste)"}.\nSélections :\n${p.legs.map((l, i) => `${i + 1}. ${l.match} — ${l.market} (nos chances ${l.prob} %)`).join("\n")}\n\nDonnées complètes (JSON) :\n${JSON.stringify(data).slice(0, 15000)}`, "standard", VERIFY);
+      const a = text.indexOf("{"), b = text.lastIndexOf("}");
+      v = JSON.parse(text.slice(a, b + 1));
+    } catch { break; } // budget IA atteint ou réponse illisible : on réessaie au prochain passage
+    dirty = true;
+    if (v?.verdict === "publier" && v.confiance === "élevée" && v.analyse) {
+      day.list.push({ id: sig(p.legs), legs: p.legs.map(({ reasons, ...l }) => ({ ...l, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), confiance: v.confiance, analysis: v.analyse, status: "pending", at: Date.now() });
+      for (const l of p.legs) { usedLeg.add(`${l.fid}:${l.key}`); fixCount[l.fid] = (fixCount[l.fid] || 0) + 1; }
+    } else day.rejected.push(sig(p.legs));
   }
-  if (added) await store().setJSON(date, day);
-  return day.list.length;
+  day.rejected = day.rejected.slice(-300);
+  if (dirty) await store().setJSON(date, day);
+  return day.list.filter((x) => x.legs).length;
+}
+
+async function legData(l, cards, atpRows, byId, slimCard) {
+  if (l.sport === "Tennis") {
+    const m = (atpRows || []).find((r) => "t" + r.id === l.fid);
+    const a = l.p1 ? await matchAi(l.p1, l.p2).catch(() => null) : null;
+    const pa = byId[l.p1], pb = byId[l.p2];
+    return {
+      selection: l.market, nos_chances_pct: l.prob, tournoi: m ? `${m.t} · ${m.r} · ${m.s}` : null,
+      projection: m?.model ? { victoire_pct: { [m.n1]: m.prob, [m.n2]: m.prob != null ? 100 - m.prob : null }, elo_pct: m.model.elo, point_par_point_pct: m.model.point, jeux_attendus: m.model.proj?.expectedGames, tie_break_pct: m.model.proj?.tiebreak, points_au_service_pct: { [m.n1]: m.model.proj?.pointA, [m.n2]: m.model.proj?.pointB } } : null,
+      fatigue: m?.fatigue || null, cotes: m?.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : null, aces: l.info || undefined,
+      joueurs: [pa, pb].filter(Boolean).map((p) => pickPlayer(p, m?.s)),
+      analyse_du_match: a?.text?.slice(0, 2000) || null,
+    };
+  }
+  const card = (cards || []).find((c) => String(c.fixture.id) === l.fid);
+  return { selection: l.market, nos_chances_pct: l.prob, cote: l.odd || null, match: card && slimCard ? slimCard(card) : null, buteur: l.reasons ? { joueur: l.player, raisons: l.reasons } : undefined };
 }
 
 /* ---------- Règlement ---------- */
@@ -188,32 +219,48 @@ async function settleFoot(p, f) {
   return wins(p.key, gh, ga);
 }
 
+async function settleLeg(l, date, idx, getAtp, old) {
+  if (l.fid.startsWith("t")) {
+    const atp = await getAtp();
+    const id = l.fid.slice(1), m = atp.matches?.[id];
+    if (m?.st === "W") return { status: "void" };
+    if (!m || !(m.st === "F" || m.st === "R") || !m.w) return null;
+    return settleTennis(l, m, atp.stats?.[id]) || (old ? { status: "void" } : null);
+  }
+  let f = idx.fixtures[l.fid];
+  if (!f || !FINISHED.has(f.status)) f = ((await meta().get(`day:${date}`, { type: "json" }))?.fixtures || []).find((x) => String(x.id) === l.fid) || f;
+  if (f && ["PST", "CANC", "ABD"].includes(f.status)) return { status: "void" };
+  if (!f || !FINISHED.has(f.status) || f.gh == null) return null;
+  const w = await settleFoot(l, f);
+  if (w == null) return old ? { status: "void" } : null;
+  return { status: w ? "won" : "lost", result: `${f.gh}-${f.ga}` };
+}
+
 export async function settleProposes(dates) {
   const idx = await loadIndex();
   let atp = null, changed = false;
+  const getAtp = async () => (atp ||= await loadAtp());
   for (const date of dates) {
     const day = await getProposes(date);
     let dirty = false;
     const old = date < new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10);
     for (const p of day.list) {
-      if (p.status !== "pending") continue;
-      if (p.fid.startsWith("t")) {
-        atp ||= await loadAtp();
-        const id = p.fid.slice(1), m = atp.matches?.[id];
-        if (m?.st === "W") { p.status = "void"; dirty = true; continue; }
-        if (!m || !(m.st === "F" || m.st === "R") || !m.w) continue;
-        const r = settleTennis(p, m, atp.stats?.[id]);
-        if (!r) { if (old) { p.status = "void"; dirty = true; } continue; }
-        Object.assign(p, r); dirty = true;
-        continue;
+      if (p.status !== "pending" || !p.legs) continue;
+      for (const l of p.legs) {
+        if (l.status !== "pending") continue;
+        const r = await settleLeg(l, date, idx, getAtp, old);
+        if (r) { Object.assign(l, r); dirty = true; }
       }
-      let f = idx.fixtures[p.fid];
-      if (!f || !FINISHED.has(f.status)) f = ((await meta().get(`day:${date}`, { type: "json" }))?.fixtures || []).find((x) => String(x.id) === p.fid) || f;
-      if (f && ["PST", "CANC", "ABD"].includes(f.status)) { p.status = "void"; dirty = true; continue; }
-      if (!f || !FINISHED.has(f.status) || f.gh == null) continue;
-      const w = await settleFoot(p, f);
-      if (w == null) { if (old) { p.status = "void"; dirty = true; } continue; }
-      p.status = w ? "won" : "lost"; p.result = `${f.gh}-${f.ga}`; dirty = true;
+      const st = p.legs.map((l) => l.status);
+      if (st.includes("lost")) p.status = "lost";
+      else if (st.every((x) => x === "void")) p.status = "void";
+      else if (st.every((x) => x === "won" || x === "void")) {
+        p.status = "won";
+        const live = p.legs.filter((l) => l.status === "won");
+        if (p.odd) p.odd = r2(live.reduce((s, l) => s * (l.odd || l.fair), 1));
+        p.fair = r2(live.reduce((s, l) => s * (l.odd || l.fair), 1));
+      }
+      if (p.status !== "pending") dirty = true;
     }
     if (dirty) { await store().setJSON(date, day); changed = true; }
   }
@@ -233,7 +280,7 @@ export async function refreshProposesSummary() {
       const o = p.odd || p.fair; // sans cote connue : rendement calculé à la cote juste (minimum à obtenir chez le bookmaker)
       fairProfit += p.status === "won" ? o - 1 : -1;
       if (p.odd) { no++; profit += p.status === "won" ? p.odd - 1 : -1; }
-      hist.push({ date: key, match: p.match, market: p.market, odd: p.odd, fair: p.fair, prob: p.prob, status: p.status, result: p.result || "" });
+      hist.push({ date: key, match: p.legs ? p.legs.map((l) => l.match).join(" + ") : p.match, market: p.legs ? p.legs.map((l) => l.market).join(" + ") : p.market, odd: p.odd, fair: p.fair, prob: p.prob, status: p.status, result: p.result || "" });
     }
   }
   hist.sort((a, b) => b.date.localeCompare(a.date));

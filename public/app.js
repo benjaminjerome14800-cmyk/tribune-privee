@@ -814,18 +814,22 @@ const CAT_INFO = {
   match: ["Pari du match", "Toutes cotes", "Le meilleur pari de chaque match", "1 unité"],
   live: ["Direct", "Cote en direct", "Après un but ou un break du non favori", "0,5 unité"],
 };
+const FAM = { foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" };
 function propRow(p) {
-  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;
-  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span>${p.fam ? `<span class="pill neutral">${{ foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" }[p.fam]}</span>` : ""}<span>${esc(p.sport)} · ${esc(p.league || "")}${p.kickoff && /T\d/.test(p.kickoff) ? " · " + fmtTime(p.kickoff) : ""}</span></div>
-  <h3 style="font-size:1.2rem">${esc(p.match)}</h3><div style="font-weight:700">${esc(p.market)}</div>
-  <div class="row"><span class="odds">${p.odd ? Number(p.odd).toFixed(2) : "≥ " + Number(p.fair).toFixed(2)}</span><span>${p.odd ? `cote · elle donne ${Math.round(100 / p.odd)} %` : `<b>cote juste ${String(p.fair).replace(".", ",")}</b> · à jouer si ton bookmaker paie au moins ça`}${p.value ? ' · <span class="pill safe">Value</span>' : ""}</span>${st}</div>
-  <button class="btn ghost copybet" type="button" data-copy="${esc(`${p.match} : ${p.market}${p.odd ? " @ " + Number(p.odd).toFixed(2) : ""}`)}">Copier le pari</button>
-  ${p.analysis ? `<div class="tip-an">${md(p.analysis)}</div>` : `<p class="dim" style="font-size:.82rem">Analyse en cours de rédaction…</p>`}</article>`;
+  if (!p.legs) return "";
+  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}</span>`;
+  const legSt = (l) => l.status === "won" ? ' <span class="st-won">✓</span>' : l.status === "lost" ? ' <span class="st-lost">✗</span>' : l.status === "void" ? ' <span class="dim">(annulé)</span>' : "";
+  const odd = p.odd || p.fair;
+  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span><span class="pill neutral">${p.legs.length > 1 ? `Combiné ${p.legs.length}` : "Simple"}</span><span class="pill neutral">Vérifié · confiance ${esc(p.confiance || "")}</span></div>
+  <ul class="legs">${p.legs.map((l) => `<li><b>${esc(l.market)}</b> · ${esc(l.match)} <span class="dim">(${FAM[l.fam] || l.sport} · ${l.prob} %${l.odd ? " · cote " + Number(l.odd).toFixed(2) : " · cote juste " + Number(l.fair).toFixed(2)})</span>${legSt(l)}</li>`).join("")}</ul>
+  <div class="row"><span class="odds">${p.odd ? "" : "≥ "}${Number(odd).toFixed(2)}</span><span>${p.odd ? "cote" : "cote minimum à obtenir chez ton bookmaker"}</span>${st}</div>
+  <button class="btn ghost copybet" type="button" data-copy="${esc(p.legs.map((l) => `${l.match} : ${l.market}`).join(" + "))}">Copier le pari</button>
+  <div class="tip-an">${md(p.analysis || "")}</div></article>`;
 }
 function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Les paris qui passent <b>sur le papier</b>, cherchés dans tous les marchés que nos modèles calculent : buteurs, buts, clean sheet, victoire large au foot ; vainqueur, sets, total de jeux, handicap, tie-break et <b>aces</b> au tennis. Pas de petites cotes : 1,50 minimum. Quand la cote du bookmaker n'est pas connue, on donne la <b>cote juste</b> : joue-le seulement si ton bookmaker paie au moins ça. Un pari probable n'est jamais certain.</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Des paris qui passent <b>sur le papier</b>, en simple ou en combiné de 2 ou 3. Tous les marchés sont étudiés (buts, buteurs, clean sheet, jeux, sets, tie-break, aces…). Chaque pari est <b>vérifié par une analyse complète</b> avant d'être publié : au moindre doute, il est écarté. Quand la cote n'est pas connue, on donne la cote minimum à obtenir. Rien n'est certain, mais rien n'est publié à la légère.</p></div></div>
   ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement à 1 unité (cote juste)")}${s.roi_cotes_reelles != null ? kpi((s.roi_cotes_reelles > 0 ? "+" : "") + String(s.roi_cotes_reelles).replace(".", ",") + " %", `rendement aux cotes réelles (${s.avec_cote})`) : ""}</div>` : ""}${errBox("prop")}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les chiffres des matchs du jour sont prêts.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
