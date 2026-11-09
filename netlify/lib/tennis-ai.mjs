@@ -45,7 +45,7 @@ export async function generateTennisAI(d, budgetMs = 18000) {
   const rows = (d.today || []).filter((m) => m.st === "scheduled" && byId[m.p1] && byId[m.p2]).sort((a, b) => String(a.d).localeCompare(String(b.d)));
   const bk = "brief:" + today();
   const briefs = (await store().get(bk, { type: "json" })) || {};
-  let nm = 0, np = 0;
+  let nm = 0, np = 0, err = null;
   for (const m of rows) {
     if (left() < 9000) break;
     if (briefs[m.id]?.done) continue;
@@ -58,17 +58,17 @@ export async function generateTennisAI(d, budgetMs = 18000) {
       briefs[m.id] = { done: true, brief: briefOf(text) };
       await store().setJSON(bk, briefs);
       nm++;
-    } catch { break; } // budget atteint ou erreur : on réessaie au prochain passage
+    } catch (e) { err = String(e.message || e).slice(0, 200); break; } // budget atteint ou erreur : on réessaie au prochain passage
   }
   const wk = week();
   for (const id of [...new Set(rows.flatMap((m) => [m.p1, m.p2]))]) {
     if (left() < 9000) break;
     const k = `pl:${id}:${wk}`;
     if (await store().get(k)) continue;
-    try { const { text } = await analyse(null, 0, playerContent(byId[id]), "standard"); await store().setJSON(k, { t: Date.now(), text }); np++; } catch { break; }
+    try { const { text } = await analyse(null, 0, playerContent(byId[id]), "standard"); await store().setJSON(k, { t: Date.now(), text }); np++; } catch (e) { err = String(e.message || e).slice(0, 200); break; }
   }
   const pending = rows.filter((m) => !briefs[m.id]?.done).length;
-  return { matches: nm, players: np, pending, date: today() };
+  return { matches: nm, players: np, pending, date: today(), err };
 }
 
 export async function matchAi(a, b) { const r = await store().get(pairKey(a, b), { type: "json" }); return r && r.t + 36 * 3600e3 > Date.now() ? r : null; }
