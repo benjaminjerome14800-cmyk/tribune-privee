@@ -20,4 +20,4 @@ export default async () => {
   for (const t of ["atp", "wta"]) await tennisOdds(t).catch(() => {});
 };
 
-export const config = { schedule: "*/5 * * * *" };
+export const config = { schedule: "*/10 6-23 * * *" };

@@ -21,4 +21,4 @@ export default async () => {
   if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} vérifié${n - before > 1 ? "s" : ""} par l'analyse complète`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
 };
 
-export const config = { schedule: "*/10 7-22 * * *" };
+export const config = { schedule: "*/20 7-22 * * *" };

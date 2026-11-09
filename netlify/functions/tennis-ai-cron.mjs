@@ -13,4 +13,4 @@ export default async () => {
   await meta().setJSON("tennisAi", { t: Date.now(), ...r });
 };
 
-export const config = { schedule: "*/10 6-22 * * *" };
+export const config = { schedule: "*/20 6-22 * * *" };
