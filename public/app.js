@@ -290,7 +290,7 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  paris: () => { if (!S.bets) loadBets(); loadExtras(); },
+  paris: () => { if (!S.bets) loadBets(); if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
   proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
   alertes: () => { loadAlerts(); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
@@ -840,11 +840,9 @@ function tipCard(t) {
   return `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">▪️ ${esc(t.bet)} @${Number(t.odds).toFixed(2)} <span class="dim">(${{ safe: "1,5 %", medium: "1 %", fun: "0,5 %" }[t.cat] || "1 %"})</span></div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`;
 }
 const CAT_INFO = {
-  safe: ["Safe", "Cote de 1,15 à 1,69", "Au moins 62 % de chances", "2 unités"],
-  medium: ["Fun", "Cote de 2,00 à 3,99", "Au moins 30 % de chances", "1 unité"],
-  fun: ["Ultra fun", "Cote de 4,00 à 8,00", "Simple ou combiné de 2 matchs", "0,5 unité"],
-  match: ["Pari du match", "Toutes cotes", "Le meilleur pari de chaque match", "1 unité"],
-  live: ["Direct", "Cote en direct", "Après un but ou un break du non favori", "0,5 unité"],
+  safe: ["Safe", "Cote jusqu'à 1,69", "Paris vérifiés, sûrs sur le papier", "Mise 1 à 1,5 %"],
+  medium: ["Fun", "Cote de 1,70 à 2,79", "Paris vérifiés, souvent en combiné", "Mise 0,75 à 1 %"],
+  fun: ["Ultra fun", "Cote de 2,80 et plus", "Combinés et échelles vérifiés", "Mise 0,2 à 0,75 %"],
 };
 const FAM = { foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" };
 const pct = (x) => String(x).replace(".", ",") + " %";
@@ -884,15 +882,19 @@ function vProposes() {
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les chiffres des matchs du jour sont prêts.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
 }
+const CAT_RANGE = { safe: [0, 1.7], medium: [1.7, 2.8], fun: [2.8, 1e9] };
+const propOdd = (p) => (p.ladder ? Math.max(...p.legs.map((l) => l.odd || l.fair)) : p.odd || p.fair);
+const propCat = (p) => Object.entries(CAT_RANGE).find(([, [a, b]]) => propOdd(p) >= a && propOdd(p) < b)?.[0];
 function vParis() {
-  const list = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat);
-  const pend = (k) => (S.bets || []).filter((b) => b.status === "pending" && b.cat === k).length;
-  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Safe · Fun · Ultra fun</h1><p class="lede">Chaque jour, un pari par catégorie. On prend d'abord une <b>value</b> (la cote paie plus que nos chances) ; sinon le meilleur pari de la fourchette, jamais à une cote inférieure à nos chances. Chaque pari est suivi et réglé tout seul.</p></div></div>
-  <div class="catgrid" role="group" aria-label="Type de pari">${Object.entries(CAT_INFO).map(([k, [l, odds, rule, u]]) => `<button type="button" class="catcard ${k}" data-cat="${k}" aria-pressed="${k === S.cat}"><span class="pill ${["safe", "medium", "fun", "live"].includes(k) ? k : "neutral"}">${l}</span><b>${odds}</b><span class="muted">${rule}</span><span class="dim">${u}${["safe", "medium", "fun", "live"].includes(k) && S.bets ? ` · ${pend(k)} en cours` : ""}</span></button>`).join("")}</div>${errBox("bets")}`;
-  if (S.cat === "match") return head + matchPicksHtml();
-  if (S.cat === "live") return head + liveHtml(list);
-  return head + `${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Le pari du jour est publié dès que les cotes des matchs sont disponibles.") : ""}
-  <div class="tips">${list.map(tipCard).join("")}</div>`;
+  if (!CAT_RANGE[S.cat]) S.cat = "safe";
+  const props = (S.prop?.today?.list || []).filter((p) => p.legs);
+  const mine = props.filter((p) => propCat(p) === S.cat);
+  const manual = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat && b.author !== "Agent IA");
+  const count = (k) => props.filter((p) => propCat(p) === k && p.status === "pending").length;
+  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Safe · Fun · Ultra fun</h1><p class="lede">Uniquement des paris <b>sûrs sur le papier</b>, vérifiés par l'analyse complète avant publication, rangés selon leur cote. Pas de pari vérifié dans une catégorie = rien ce jour-là dans cette catégorie.</p></div></div>
+  <div class="catgrid" role="group" aria-label="Type de pari">${Object.entries(CAT_INFO).map(([k, [l, odds, rule, u]]) => `<button type="button" class="catcard ${k}" data-cat="${k}" aria-pressed="${k === S.cat}"><span class="pill ${k}">${l}</span><b>${odds}</b><span class="muted">${rule}</span><span class="dim">${u}${S.prop ? ` · ${count(k)} en cours` : ""}</span></button>`).join("")}</div>${errBox("prop")}`;
+  return head + `${!S.prop ? skel(3) : !mine.length && !manual.length ? empty(`Pas de pari ${LABEL[S.cat]} vérifié aujourd'hui.`, "Les paris arrivent dès qu'un pari passe la vérification complète. On ne publie rien à la légère.") : ""}
+  <div class="tips">${mine.map(propRow).join("")}${manual.map(tipCard).join("")}</div>`;
 }
 function mpRow(p) {
   const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;

@@ -261,3 +261,15 @@ export async function publishLiveBet(x) {
     auto: { selections: [{ fixtureId: x.fid, key: x.key, market: x.market, odd: x.odd, prob: x.prob, match: x.match, kickoff: x.kickoff, sport: x.sport, live: true }] },
   });
 }
+
+/** Retire (rembourse) les paris automatiques encore en attente d'un jour donné. */
+export async function voidAutoPicks(date, reason) {
+  const { blobs } = await bets().list();
+  let n = 0;
+  for (const { key } of blobs) {
+    const b = await bets().get(key, { type: "json" });
+    if (!b || b.author !== "Agent IA" || b.status !== "pending" || b.date !== date || b.cat === "live") continue;
+    b.status = "void"; b.voidReason = reason; await bets().setJSON(key, b); n++;
+  }
+  return n;
+}

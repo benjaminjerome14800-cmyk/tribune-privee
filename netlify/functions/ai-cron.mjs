@@ -1,6 +1,6 @@
 import { parisDate, FINISHED } from "../lib/football.mjs";
 import { buildCards, aiMatch, aiSummary, getMatchAi, getSummary, tennisPicks, aiEnabled, slim } from "../lib/report.mjs";
-import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, publishLiveBet } from "../lib/picks.mjs";
+import { voidAutoPicks, generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, publishLiveBet } from "../lib/picks.mjs";
 import { generateMatchPicks, settleMatchPicks } from "../lib/matchpicks.mjs";
 import { settleProposes } from "../lib/proposes.mjs";
 import { footInPlay, tennisInPlay, valueAlerts, getAlerts } from "../lib/inplay.mjs";
@@ -64,12 +64,14 @@ export default async () => {
     for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nPari publié : " + a.bet : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
     if (fresh.length > 3) await pushAll({ title: "Jeu Décisif", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
   } catch {}
-  try {
+  // Safe / Fun / Ultra : plus de sélection automatique séparée. Ils viennent uniquement des paris proposés, vérifiés par l'analyse complète.
+  try { if (!(await meta().get("picksCleanup1"))) { await voidAutoPicks(date, "Retiré : ne respectait pas la règle « sûr sur le papier »."); await meta().set("picksCleanup1", "1"); } } catch {}
+  if (process.env.AUTO_PICKS === "1") try {
     const ids = await generatePicks(date, cards, slim, w, atpRows);
     if (Array.isArray(ids) && ids.length) await pushAll({ title: "Paris du jour publiés", body: `${ids.length} pari${ids.length > 1 ? "s" : ""} du jour : Safe, Fun, Ultra fun.`, url: "/#paris", tag: "picks-" + date });
   } catch {}
   try { await settleProposes([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}
-  try { await generateMatchPicks(date, cards, atpRows, w); } catch {}
+  if (process.env.MATCH_PICKS === "1") try { await generateMatchPicks(date, cards, atpRows, w); } catch {}
   try { await settleMatchPicks([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}
   if (!aiEnabled() || left() < 4000) return;
   try { await enrichPicks(cards, slim); } catch {}
