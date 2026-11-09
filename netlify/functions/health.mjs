@@ -1,3 +1,5 @@
+import { getStore as getStoreCom0 } from "@netlify/blobs";
+const getStoreCom = () => getStoreCom0("com");
 import { json } from "../lib/core.mjs";
 import { fdEnabled, fdLeague } from "../lib/fd.mjs";
 import { quota, LEAGUES, meta } from "../lib/football.mjs";
@@ -6,7 +8,7 @@ import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-09-e";
+export const VERSION = "2026-11-09-f";
 
 export default async () => {
   const keys = {
@@ -39,6 +41,7 @@ export default async () => {
   try { out.sources.apiFootball = { quota: await quota(), base: await syncStatus(await loadIndex()) }; } catch (e) { out.sources.apiFootball = { erreur: e.message }; }
   try { const { aiSpend, aiBudget, dailyAllowance } = await import("../lib/ai.mjs"); const s = await aiSpend(); const a = await dailyAllowance(); out.sources.iaMois = { depense_usd: Math.round(s.usd * 1000) / 1000, appels: s.calls, budget_usd: aiBudget(), part_du_jour_usd: Math.round(a.cap * 1000) / 1000, depense_aujourdhui_usd: Math.round(a.today * 1000) / 1000 }; } catch {}
   try { out.sources.tennisIa = await meta().get("tennisAi", { type: "json" }); } catch {}
+  try { const c = getStoreCom(); const last = await c.get("last", { type: "json" }); const { blobs } = await c.list({ prefix: "kit:" }); out.sources.agentCom = { dernier_passage: last, kits: blobs.map((b) => b.key).sort().slice(-6) }; } catch {}
   try { out.sources.coteFoot = await meta().get("oddsDay", { type: "json" }); out.sources.agentAuto = await meta().get("aiRun", { type: "json" }); } catch {}
   return json(out);
 };

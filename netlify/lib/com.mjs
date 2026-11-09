@@ -1,0 +1,160 @@
+import { getStore } from "@netlify/blobs";
+import crypto from "node:crypto";
+import { analyse, aiEnabled } from "./ai.mjs";
+import { todayBriefs } from "./tennis-ai.mjs";
+import { valueDay, valueSummary } from "./valtrack.mjs";
+import { combined } from "../functions/tennis.mjs";
+
+/* Agent communication de Jeu Décisif.
+   - Chaque jour : « programme du jour » (matin) et « bilan du soir » ; le lundi en plus, le bilan de la semaine.
+   - Rédigé par Claude Haiku à partir des seuls chiffres du site, dans un cadre légal strict (pas de promesse de gain, 18+, message de prévention).
+   - Publié tout seul sur Telegram et X dès que leurs clés sont dans Netlify ; pour Instagram et TikTok, le kit (légende, textes des visuels, script vidéo)
+     est prêt dans Admin › Agent com, à copier-coller.
+   - Vérifie les comptes chaque jour (abonnés Telegram et X) et garde l'historique. */
+
+const store = () => getStore("com");
+const SITE = () => process.env.SITE_URL || process.env.URL || "https://exquisite-granita-1a818d.netlify.app";
+export const PREVENTION = "18+ · Jouer comporte des risques : endettement, dépendance… Appelez le 09 74 75 13 13 (appel non surtaxé).";
+const PREV_SHORT = "18+ · Jouer comporte des risques. 09 74 75 13 13";
+const parisNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
+export const parisDate = () => { const d = parisNow(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+const COM_SYSTEM = `Tu es le community manager de « Jeu Décisif », un site français d'analyses statistiques de tennis (ATP), avec un peu de football.
+Ton ton : expert, sobre, direct, un peu d'humour de passionné de tennis. Pas d'emojis en excès (3 maximum par texte). Tutoiement.
+Règles légales et d'honnêteté, absolues :
+- Tu t'appuies UNIQUEMENT sur les données JSON fournies. Aucun chiffre inventé, aucune info extérieure (blessures, rumeurs).
+- Jamais de promesse de gain, jamais « sûr », « garanti », « argent facile », « rentable », « gagne de l'argent », jamais d'appel à miser ni de montant d'argent.
+- Les statistiques sont présentées comme des probabilités, pas des certitudes. Si le bilan est mauvais, tu le dis honnêtement.
+- Le contenu ne vise jamais les mineurs et ne présente pas le pari comme un moyen de réussir socialement.
+- Tu ne parles pas d'abonnement payant ; l'appel à l'action renvoie vers les analyses gratuites du site.
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, de la forme :
+{"x":"post X de 230 caractères maximum, lien non compris","telegram":"message Telegram de 500 à 900 caractères, paragraphes courts, listes avec •","instagram":{"legende":"légende Instagram 600 caractères maximum avec 5 à 8 hashtags à la fin","visuels":["texte court de la diapo 1 (accroche)","diapo 2","diapo 3","diapo 4 (appel à l'action)"]},"tiktok":{"accroche":"phrase des 2 premières secondes","script":"script de 30 secondes à lire face caméra, phrases courtes","legende":"légende courte avec 3 à 5 hashtags"}}`;
+
+const ASK = {
+  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et les values s'il y en a (sinon dis honnêtement qu'il n'y a pas de value nette aujourd'hui, c'est un argument de sérieux). Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
+  soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos values (gagnées, perdues, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucune value, explique qu'on n'en publie que quand l'écart est net.",
+  semaine: "Rédige le « bilan de la semaine » : réussite réelle contre réussite attendue de nos values, rendement à 1 unité, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos probabilités aux cotes, on ne joue que les écarts nets).",
+};
+
+async function dataFor(kind) {
+  const date = parisDate();
+  if (kind === "semaine") {
+    const s = await valueSummary().catch(() => null);
+    return { periode: "depuis le " + (s?.since || "début du suivi"), bilan_values: s ? { toutes: s.all, tennis: s.tennis, foot: s.foot } : "aucune value réglée pour l'instant (nouveau départ des statistiques)", site: SITE() };
+  }
+  const vd = await valueDay(date).catch(() => ({ list: [] }));
+  const values = (vd.list || []).map((v) => ({ sport: v.sport, match: v.match, pari: v.market, cote: v.odd, proba_pct: v.prob, statut: { pending: "en attente", won: "gagnée", lost: "perdue", void: "annulée" }[v.status] || v.status, score: v.result || undefined }));
+  let matchs = [];
+  try {
+    const d = await combined("atp");
+    const briefs = await todayBriefs().catch(() => ({}));
+    matchs = (d.today || []).filter((m) => (kind === "matin" ? m.st === "scheduled" : true)).slice(0, 14).map((m) => ({
+      tournoi: `${m.t} · ${m.r}`, surface: m.s, match: `${m.n1} – ${m.n2}`, statut: m.st === "scheduled" ? "à venir" : m.st === "final" || m.st === "F" ? "terminé" : "en cours",
+      score: m.sc || undefined, proba_pct: m.prob != null ? { [m.n1]: m.prob, [m.n2]: 100 - m.prob } : undefined,
+      cotes: m.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : undefined, value: m.value ? `${m.value.player} à ${m.value.odd}` : undefined, en_bref: briefs[m.id]?.brief || undefined,
+    }));
+  } catch {}
+  return { date, matchs_atp: matchs, values_du_jour: values, site: SITE() };
+}
+
+function parseKit(text) {
+  const s = String(text || ""), a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b < a) throw new Error("Réponse illisible de l'IA.");
+  const k = JSON.parse(s.slice(a, b + 1));
+  if (!k.x || !k.telegram) throw new Error("Kit incomplet.");
+  return k;
+}
+const clean = (t) => String(t || "").replace(/\b(sûr à 100 ?%|garanti[e]?s?|argent facile)\b/gi, "").trim();
+
+/** Rédige un kit et le publie sur les réseaux branchés. */
+export async function runCom(kind, { publish = true } = {}) {
+  if (!aiEnabled()) throw new Error("IA non configurée.");
+  const date = parisDate();
+  const data = await dataFor(kind);
+  const { text } = await analyse(null, 0, `${ASK[kind]}\n\nDonnées (JSON) :\n${JSON.stringify(data).slice(0, 12000)}`, "standard", COM_SYSTEM);
+  const kit = parseKit(text);
+  const link = SITE();
+  const out = {
+    t: Date.now(), date, kind,
+    x: `${clean(kit.x).slice(0, 230)}\n${link}`.slice(0, 280 - 0),
+    telegram: `${clean(kit.telegram)}\n\n👉 ${link}\n\n${PREVENTION}`,
+    instagram: { legende: `${clean(kit.instagram?.legende)}\n\n${PREVENTION}`, visuels: (kit.instagram?.visuels || []).map(clean).slice(0, 6) },
+    tiktok: { accroche: clean(kit.tiktok?.accroche), script: clean(kit.tiktok?.script), legende: `${clean(kit.tiktok?.legende)} · ${PREV_SHORT}` },
+    published: {},
+  };
+  // X : 280 caractères, mention de prévention courte si la place le permet
+  if (out.x.length + PREV_SHORT.length + 1 <= 280) out.x = `${out.x}\n${PREV_SHORT}`;
+  if (publish) {
+    if (telegramOn()) out.published.telegram = await sendTelegram(out.telegram).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 200) }));
+    if (xOn()) out.published.x = await postX(out.x).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 200) }));
+  }
+  await store().setJSON(`kit:${date}:${kind}`, out);
+  return out;
+}
+
+/* ---------- Telegram (bot gratuit) ---------- */
+export const telegramOn = () => !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
+async function tg(method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN.trim()}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error("Telegram : " + (j.description || r.status));
+  return j.result;
+}
+async function sendTelegram(text) { const m = await tg("sendMessage", { chat_id: process.env.TELEGRAM_CHAT_ID.trim(), text: text.slice(0, 4000), disable_web_page_preview: false }); return m.message_id; }
+
+/* ---------- X (API officielle, formule gratuite : publication seulement) ---------- */
+export const xOn = () => !!(process.env.X_API_KEY && process.env.X_API_SECRET && process.env.X_ACCESS_TOKEN && process.env.X_ACCESS_SECRET);
+const pct = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+function oauth(method, url, query = {}) {
+  const o = { oauth_consumer_key: process.env.X_API_KEY.trim(), oauth_nonce: crypto.randomBytes(16).toString("hex"), oauth_signature_method: "HMAC-SHA1", oauth_timestamp: String(Math.floor(Date.now() / 1000)), oauth_token: process.env.X_ACCESS_TOKEN.trim(), oauth_version: "1.0" };
+  const params = { ...o, ...query };
+  const base = [method, pct(url), pct(Object.keys(params).sort().map((k) => `${pct(k)}=${pct(params[k])}`).join("&"))].join("&");
+  o.oauth_signature = crypto.createHmac("sha1", `${pct(process.env.X_API_SECRET.trim())}&${pct(process.env.X_ACCESS_SECRET.trim())}`).update(base).digest("base64");
+  return "OAuth " + Object.keys(o).sort().map((k) => `${pct(k)}="${pct(o[k])}"`).join(", ");
+}
+async function postX(text) {
+  const url = "https://api.x.com/2/tweets";
+  const r = await fetch(url, { method: "POST", headers: { Authorization: oauth("POST", url), "content-type": "application/json" }, body: JSON.stringify({ text }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("X : " + (j.detail || j.title || r.status));
+  return j.data?.id;
+}
+
+/* ---------- Vérification des comptes ---------- */
+export async function checkAccounts() {
+  const date = parisDate(), res = { t: Date.now(), date };
+  if (telegramOn()) { try { res.telegram = { abonnes: await tg("getChatMemberCount", { chat_id: process.env.TELEGRAM_CHAT_ID.trim() }) }; } catch (e) { res.telegram = { err: String(e.message).slice(0, 160) }; } }
+  if (xOn()) {
+    try {
+      const url = "https://api.x.com/2/users/me", q = { "user.fields": "public_metrics" };
+      const r = await fetch(`${url}?user.fields=public_metrics`, { headers: { Authorization: oauth("GET", url, q) } });
+      const j = await r.json().catch(() => ({}));
+      res.x = r.ok ? { compte: j.data?.username, abonnes: j.data?.public_metrics?.followers_count } : { err: "X : " + (j.detail || j.title || r.status) + " (la formule gratuite de X peut refuser cette lecture)" };
+    } catch (e) { res.x = { err: String(e.message).slice(0, 160) }; }
+  }
+  await store().setJSON(`acc:${date}`, res);
+  return res;
+}
+
+/** Tableau de bord de l'agent : kits des 7 derniers jours, publications, évolution des abonnés. */
+export async function comStatus() {
+  const { blobs } = await store().list();
+  const keys = blobs.map((b) => b.key).sort().reverse();
+  const kits = [];
+  for (const k of keys.filter((k) => k.startsWith("kit:")).slice(0, 12)) kits.push(await store().get(k, { type: "json" }));
+  const acc = [];
+  for (const k of keys.filter((k) => k.startsWith("acc:")).slice(0, 14)) acc.push(await store().get(k, { type: "json" }));
+  return { channels: { telegram: telegramOn(), x: xOn() }, kits: kits.filter(Boolean), comptes: acc.filter(Boolean), last: await store().get("last", { type: "json" }) };
+}
+
+/** Ce qu'il reste à faire maintenant (heure de Paris) : programme dès 8 h, bilan dès 21 h 30, bilan de la semaine le lundi. */
+export async function comTick() {
+  const now = parisNow(), h = now.getHours() + now.getMinutes() / 60, date = parisDate(), done = [];
+  const has = async (kind) => !!(await store().get(`kit:${date}:${kind}`));
+  if (h >= 8 && h < 21.5 && !(await has("matin"))) { await runCom("matin"); done.push("matin"); }
+  if (h >= 21.5 && !(await has("soir"))) { await runCom("soir"); done.push("soir"); }
+  if (now.getDay() === 1 && h >= 10 && !(await has("semaine"))) { await runCom("semaine"); done.push("semaine"); }
+  if (!(await store().get(`acc:${date}`)) && (telegramOn() || xOn())) { await checkAccounts(); done.push("comptes"); }
+  await store().setJSON("last", { t: Date.now(), done });
+  return done;
+}

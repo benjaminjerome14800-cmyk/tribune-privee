@@ -239,6 +239,7 @@ let lastAlerts = 0;
 setInterval(() => { if (document.hidden || !S.me || isPublic()) return; if (Date.now() - lastAlerts > 120e3) { lastAlerts = Date.now(); loadAlerts(true); } }, 15e3);
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
+const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
   direct: () => loadLive(),
@@ -260,7 +261,7 @@ const LOADERS = {
   alertes: () => { loadAlerts(); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
   resultats: () => { if (!S.bets) loadBets(); loadExtras(); if (!isPublic() && !S.calib) load("calib", async () => { S.calib = await api("/api/football?r=calib"); }, true); },
-  admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); },
+  admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
 function leagueChips(extra = "") {
@@ -1010,7 +1011,7 @@ function vRisques() {
 function vLegal() {
   return `<section class="prose"><span class="eyebrow">Obligatoire</span><h1>Mentions légales</h1>
   <p><b>À compléter avant toute activité payante.</b></p>
-  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI) · [adresse professionnelle] · SIRET [numéro] · contact : [adresse e-mail]</p>
+  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI) · [adresse professionnelle] · SIRET [numéro] · contact : jeudecisif.contact@gmail.com</p>
   <h2>Directeur de la publication</h2><p>[Prénom et nom de l'entrepreneur individuel]</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · [adresse à recopier depuis le site de Netlify]</p>
   <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari et n'est pas un opérateur de jeux. Les analyses sont des opinions : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
@@ -1018,10 +1019,28 @@ function vLegal() {
   <h2>Données personnelles</h2><p>Données collectées : code d'accès et date de connexion, et, pour les abonnés, les informations nécessaires au paiement (traitées par le prestataire de paiement). [Durée de conservation, droits d'accès et de suppression, contact à compléter.]</p>
   <h2>Conditions de vente de l'accès VIP</h2><p>[À rédiger avec un avocat avant l'ouverture des ventes. Doivent figurer : le prix TTC et ce qu'il comprend, la durée de l'accès, le fait que le paiement est unique, les modalités de remboursement, le renoncement exprès au droit de rétractation pour un accès immédiat à un contenu numérique, l'absence de toute garantie de résultat, et le contact du service client.]</p></section>`;
 }
+const KIND = { matin: "Programme du jour", soir: "Bilan du soir", semaine: "Bilan de la semaine" };
+const pubState = (p, on) => !on ? '<span class="dim">non branché</span>' : !p ? '<span class="dim">pas encore</span>' : p.ok ? '<span class="st-won">publié ✓</span>' : `<span class="st-lost">échec : ${esc(p.err || "")}</span>`;
+function comBox() {
+  const c = S.com;
+  if (!c) return `<section class="card"><h2>Agent communication</h2>${skel(2)}</section>`;
+  const acc = c.comptes?.[0];
+  const kits = c.kits || [];
+  return `<section class="card"><h2>Agent communication</h2>
+  <p class="muted" style="font-size:.85rem">Actif tous les jours : programme du jour dès 8 h, bilan du soir dès 21 h 30, bilan de la semaine le lundi. Il publie seul sur Telegram et X (une fois branchés) et prépare ici les textes Instagram et TikTok. Mention 18+ et prévention ajoutées à chaque texte.</p>
+  <div class="kpis">${kpi(c.channels.telegram ? (acc?.telegram?.abonnes ?? "✓") : "–", c.channels.telegram ? "abonnés Telegram" : "Telegram non branché")}${kpi(c.channels.x ? (acc?.x?.abonnes ?? "✓") : "–", c.channels.x ? "abonnés X" : "X non branché")}${kpi(kits.length, "kits rédigés (7 j)")}</div>
+  ${c.last?.err ? `<p class="st-lost" style="font-size:.85rem">Dernier passage : ${esc(c.last.err)}</p>` : c.last ? `<p class="dim" style="font-size:.8rem">Dernier passage : ${fmtTime(c.last.t)}</p>` : ""}
+  <div class="row-actions" style="margin:.5rem 0 1rem"><button class="btn" data-com="matin">Rédiger et publier le programme</button><button class="btn ghost" data-com="soir">Bilan du soir</button><button class="btn ghost" data-com="semaine">Bilan de la semaine</button>${c.channels.telegram || c.channels.x ? '<button class="btn ghost" data-comcheck="1">Vérifier les comptes</button>' : ""}</div>
+  ${kits.length ? kits.map((k, i) => `<details class="ai-details" ${i === 0 ? "open" : ""}><summary>${KIND[k.kind] || k.kind} · ${fmtDay(k.date)} · Telegram : ${pubState(k.published?.telegram, c.channels.telegram)} · X : ${pubState(k.published?.x, c.channels.x)}</summary>
+    ${[["X", k.x], ["Telegram", k.telegram], ["Instagram : légende", k.instagram?.legende], ["Instagram : textes des visuels", (k.instagram?.visuels || []).map((v, j) => `${j + 1}. ${v}`).join("\n")], ["TikTok : accroche + script", `${k.tiktok?.accroche || ""}\n\n${k.tiktok?.script || ""}`], ["TikTok : légende", k.tiktok?.legende]].map(([t, v]) => v ? `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${t}</b><button class="btn ghost" type="button" data-copy="${esc(v)}">Copier</button></div><pre class="com-text">${esc(v)}</pre></div>` : "").join("")}
+  </details>`).join("") : empty("Aucun kit pour l'instant.", "Le premier arrive au prochain passage de l'agent (toutes les heures).")}
+  </section>`;
+}
 function vAdmin() {
   const codes = S.codes || [];
   const today = parisToday();
   return `<div class="head"><div><span class="eyebrow">${esc(S.me.code)}</span><h1>Administration</h1></div></div>
+  ${comBox()}
   <section class="card"><h2>Publier un pari</h2>
   <form class="grid" id="f-bet">
     <label for="b-date">Date du match<input id="b-date" type="date" value="${today}" required></label>
@@ -1120,6 +1139,8 @@ document.addEventListener("click", async (e) => {
     if (d.cat) { S.cat = d.cat; return render(); }
     if (d.settle) { await api(`/api/bets?id=${d.settle}`, { method: "PATCH", body: JSON.stringify({ status: d.st }) }); S.bets = null; return loadBets(); }
     if (d.delbet) { if (!confirmClick(el)) return; await api(`/api/bets?id=${d.delbet}`, { method: "DELETE" }); S.bets = null; return loadBets(); }
+    if (d.com) { el.disabled = true; el.textContent = "Rédaction…"; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "run", kind: d.com }) }); } catch (err) { el.textContent = err.message; return; } S.com = null; return loadCom(); }
+    if (d.comcheck) { el.disabled = true; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "check" }) }); } catch {} S.com = null; return loadCom(); }
     if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
   } catch (err) { flash(err.message); }

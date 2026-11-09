@@ -78,7 +78,7 @@ async function model() {
 }
 
 /** Analyse avec cache : une même analyse n'est demandée qu'une fois par période. */
-async function claude(tier, userContent) {
+async function claude(tier, userContent, system = SYSTEM) {
   await checkBudget();
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -87,7 +87,7 @@ async function claude(tier, userContent) {
       // Les modèles 5.5 « réfléchissent » par défaut et cette réflexion consomme la limite de longueur (d'où des réponses vides) :
       // on la coupe sur Haiku 5.5, c'est aussi moins cher. Sonnet 5.5 refuse « disabled » et prend « between_tools ».
       model: CLAUDE[tier] || CLAUDE.standard, max_tokens: 2500, thinking: thinkingFor(CLAUDE[tier] || CLAUDE.standard),
-      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], // consignes mises en cache : moins cher à chaque appel
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], // consignes mises en cache : moins cher à chaque appel
       messages: [{ role: "user", content: userContent }],
     }),
   });
@@ -99,7 +99,7 @@ async function claude(tier, userContent) {
   return text;
 }
 
-export async function analyse(cacheKey, ttlMs, userContent, tier = "standard") {
+export async function analyse(cacheKey, ttlMs, userContent, tier = "standard", system = SYSTEM) {
   const key = cacheKey ? "c:" + cacheKey.replace(/[^a-zA-Z0-9:_-]/g, "_").slice(0, 200) : null;
   if (key) {
     const hit = await store().get(key, { type: "json" });
@@ -107,7 +107,7 @@ export async function analyse(cacheKey, ttlMs, userContent, tier = "standard") {
   }
   if (anthropicKey()) {
     try {
-      const text = await claude(tier, userContent);
+      const text = await claude(tier, userContent, system);
       if (key) await store().setJSON(key, { t: Date.now(), text });
       return { text, cached: false, at: Date.now() };
     } catch (e) {
@@ -121,7 +121,7 @@ export async function analyse(cacheKey, ttlMs, userContent, tier = "standard") {
       model: await model(),
       temperature: 0.3,
       max_tokens: 900,
-      messages: [{ role: "system", content: SYSTEM }, { role: "user", content: userContent }],
+      messages: [{ role: "system", content: system }, { role: "user", content: userContent }],
     }),
   });
   const j = await r.json().catch(() => ({}));
