@@ -56,29 +56,31 @@ function candidatesAll(cards, w, tennisRows) {
 function choose(cards, w, tennisRows) {
   const all = candidates(cards, w, tennisRows);
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
-  // Priorité au tennis. Le foot n'entre que dans le Safe, et seulement sur des issues très probables (au moins 72 %) à value nette.
-  const SAFE_FOOT = /^(home|away|dc1X|dcX2|dc12|over15)$/;
-  // Sans cotes tennis (source de cotes non branchée ou pas de tournoi), les values foot prennent le relais pour Fun et Ultra fun.
-  const tennisCand = all.filter((x) => x.sport === "Tennis");
-  const cand = tennisCand.length ? tennisCand : all.filter((x) => x.sport !== "Tennis" && x.prob >= 35);
-  const footSafe = all.filter((x) => x.sport !== "Tennis" && SAFE_FOOT.test(x.key) && x.prob >= 72 && x.ev >= 1.03);
-  // Paris construits uniquement à partir des values (la cote paie plus que nos chances). Rien d'intéressant = pas de pari ce jour-là.
-  const safe = [...cand.filter((x) => x.prob >= 62 && x.ev >= 1.02), ...footSafe].filter((x) => x.odd >= 1.15 && x.odd < 1.7).sort(byEv)[0] || null;
-  const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 1.05 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
-  // Ultra fun : grosse cote simple, ou combiné de 2 sélections de matchs différents (probabilités multipliées)
+  // Tennis et foot ensemble. Chaque catégorie prend d'abord une value (la cote paie plus que nos chances) ;
+  // s'il n'y en a pas, le meilleur pari disponible dans la fourchette, à condition que la cote soit au moins juste (pas de pari perdant d'avance).
+  const pickBest = (pool, minEv) => pool.filter((x) => x.ev >= 1.03).sort(byEv)[0] || pool.filter((x) => x.ev >= minEv).sort(byEv)[0] || null;
+  const safe = pickBest(all.filter((x) => x.odd >= 1.2 && x.odd < 1.75 && x.prob >= 62), 0.98);
+  const fun = pickBest(all.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 33 && x.fixtureId !== safe?.fixtureId), 0.98);
+  // Ultra fun : grosse cote simple, ou combiné de 2 à 3 sélections de matchs différents (probabilités multipliées)
   const used = new Set([safe?.fixtureId, fun?.fixtureId].filter(Boolean));
-  const singles = cand.filter((x) => x.odd >= 4 && x.odd <= 8 && x.prob >= 18 && x.ev >= 1.08 && !used.has(x.fixtureId)).map((x) => ({ sel: [x], odd: x.odd, prob: x.prob / 100 }));
-  const allLegs = cand.filter((x) => x.odd >= 1.6 && x.odd <= 3 && x.prob >= 42 && x.ev >= 1.03).sort(byEv);
+  const singles = all.filter((x) => x.odd >= 4 && x.odd <= 10 && x.prob >= 15 && !used.has(x.fixtureId)).map((x) => ({ sel: [x], odd: x.odd, prob: x.prob / 100 }));
+  const allLegs = all.filter((x) => x.odd >= 1.4 && x.odd <= 3 && x.prob >= 45 && x.ev >= 0.98).sort(byEv);
   const fresh = allLegs.filter((x) => !used.has(x.fixtureId));
-  const legs = (fresh.length >= 2 ? fresh : allLegs).slice(0, 12); // on varie les matchs par rapport au Safe et au Fun quand c'est possible
+  const legs = (fresh.length >= 2 ? fresh : allLegs).slice(0, 10);
   const combos = [];
   for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) {
     if (legs[i].fixtureId === legs[j].fixtureId) continue;
-    const odd = Math.round(legs[i].odd * legs[j].odd * 100) / 100;
-    if (odd >= 4) combos.push({ sel: [legs[i], legs[j]], odd, prob: (legs[i].prob / 100) * (legs[j].prob / 100) });
+    const two = { sel: [legs[i], legs[j]], odd: legs[i].odd * legs[j].odd, prob: (legs[i].prob / 100) * (legs[j].prob / 100) };
+    if (two.odd >= 4) combos.push(two);
+    for (let k = j + 1; k < legs.length; k++) {
+      if ([legs[i].fixtureId, legs[j].fixtureId].includes(legs[k].fixtureId)) continue;
+      const odd = two.odd * legs[k].odd;
+      if (odd >= 4 && odd <= 15) combos.push({ sel: [legs[i], legs[j], legs[k]], odd, prob: two.prob * (legs[k].prob / 100) });
+    }
   }
-  // Pas de pari si la cote paie moins que nos probabilités : mieux vaut aucun Ultra fun qu'un mauvais
-  const ultra = [...singles, ...combos].filter((x) => x.prob * x.odd >= 1.05).sort((a, b) => b.prob * b.odd - a.prob * a.odd || b.prob - a.prob)[0] || null;
+  const score = (x) => x.prob * x.odd;
+  const ultraPool = [...singles, ...combos].sort((a, b) => score(b) - score(a) || b.prob - a.prob);
+  const ultra = ultraPool.find((x) => score(x) >= 1.03) || ultraPool.find((x) => score(x) >= 0.97) || null;
   const pack = (cat, sel, odd, prob) => sel && ({ cat, selections: sel, odds: Math.round(odd * 100) / 100, prob: Math.round(prob * 100) });
   return [
     safe && pack("safe", [safe], safe.odd, safe.prob / 100),
@@ -96,7 +98,10 @@ function fallbackText(p) {
 export async function generatePicks(date, cards, slimCard, w = 0.5, tennisRows = []) {
   const m = meta();
   const prev = await m.get(`picks:${date}`, { type: "json" });
-  if (prev && !(prev.none && prev.t + 2 * 3600e3 < Date.now())) return null; // « rien aujourd'hui » : on revérifie toutes les 2 heures
+  if (prev && !prev.cats && prev.ids?.length) return null; // paris déjà publiés aujourd'hui avant ce changement
+  const have = new Set(prev?.cats || []);
+  // Une catégorie manquante (Safe, Fun ou Ultra fun) est recherchée de nouveau toutes les 2 heures
+  if (prev && (have.size >= 3 || prev.t + 2 * 3600e3 > Date.now())) return null;
   const nsWithOdds = cards.filter((c) => c.fixture.status === "NS" && c.odds).length;
   const ns = cards.filter((c) => c.fixture.status === "NS").length;
   const firstKick = Math.min(...cards.filter((c) => c.fixture.status === "NS").map((c) => c.fixture.ts * 1000));
@@ -104,8 +109,8 @@ export async function generatePicks(date, cards, slimCard, w = 0.5, tennisRows =
   const tennisReady = (tennisRows || []).some((m) => m.st === "scheduled" && m.odds);
   if (!ns && !tennisReady) return null;
   if (ns && nsWithOdds / ns < 0.7 && !soon) return null; // on attend d'avoir les cotes de la plupart des matchs de foot
-  const picks = choose(cards, w, tennisRows);
-  if (!picks.length) { await m.setJSON(`picks:${date}`, { t: Date.now(), ids: [], none: true }); return []; }
+  const picks = choose(cards, w, tennisRows).filter((p) => !have.has(p.cat));
+  if (!picks.length) { await m.setJSON(`picks:${date}`, { t: Date.now(), ids: prev?.ids || [], cats: [...have], none: !have.size }); return []; }
   const ids = [];
   const units = { safe: 2, medium: 1, fun: 0.5 };
   for (const p of picks) {
@@ -122,7 +127,7 @@ export async function generatePicks(date, cards, slimCard, w = 0.5, tennisRows =
     await bets().setJSON(id, bet);
     ids.push(id);
   }
-  await m.setJSON(`picks:${date}`, { t: Date.now(), ids });
+  await m.setJSON(`picks:${date}`, { t: Date.now(), ids: [...(prev?.ids || []), ...ids], cats: [...have, ...picks.map((p) => p.cat)] });
   return ids;
 }
 

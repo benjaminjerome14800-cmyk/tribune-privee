@@ -93,7 +93,8 @@ const I = {
   cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
 };
 const NAV = [
-  ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["paris", "Paris du moment", I.ticket], ["alertes", "Alertes", I.live], ["agent", "Agent IA", I.spark],
+  ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket], ["paris", "Safe · Fun · Ultra", I.ticket],
+  ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["alertes", "Alertes", I.live], ["agent", "Agent IA", I.spark],
   ["Football"], ["rapport", "Values foot", I.spark], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table],
   ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
 ];
@@ -128,7 +129,7 @@ const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
   const { view, param } = parseHash();
-  S.view = VIEWS[view] ? view : "tennis";
+  S.view = VIEWS[view] ? view : isPublic() ? "tennis" : "proposes";
   S.param = param;
   if (isPublic() && !PUBLIC_VIEWS.has(S.view)) { S.locked = S.view; S.view = "vip"; } else S.locked = null;
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
@@ -258,6 +259,7 @@ const LOADERS = {
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
   paris: () => { if (!S.bets) loadBets(); loadExtras(); },
+  proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
   alertes: () => { loadAlerts(); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
   resultats: () => { if (!S.bets) loadBets(); loadExtras(); if (!isPublic() && !S.calib) load("calib", async () => { S.calib = await api("/api/football?r=calib"); }, true); },
@@ -812,14 +814,30 @@ const CAT_INFO = {
   match: ["Pari du match", "Toutes cotes", "Le meilleur pari de chaque match", "1 unité"],
   live: ["Direct", "Cote en direct", "Après un but ou un break du non favori", "0,5 unité"],
 };
+function propRow(p) {
+  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;
+  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span><span>${esc(p.sport)} · ${esc(p.league || "")}${p.kickoff && /T\d/.test(p.kickoff) ? " · " + fmtTime(p.kickoff) : ""}</span></div>
+  <h3 style="font-size:1.2rem">${esc(p.match)}</h3><div style="font-weight:700">${esc(p.market)}</div>
+  <div class="row"><span class="odds">${p.odd ? Number(p.odd).toFixed(2) : "–"}</span><span>${p.odd ? `cote · elle donne ${Math.round(100 / p.odd)} %` : `cote à relever chez ton bookmaker · cote juste ${String(p.fair).replace(".", ",")}`}${p.value ? ' · <span class="pill safe">Value</span>' : ""}</span>${st}</div>
+  <button class="btn ghost copybet" type="button" data-copy="${esc(`${p.match} : ${p.market}${p.odd ? " @ " + Number(p.odd).toFixed(2) : ""}`)}">Copier le pari</button>
+  ${p.analysis ? `<div class="tip-an">${md(p.analysis)}</div>` : `<p class="dim" style="font-size:.82rem">Analyse en cours de rédaction…</p>`}</article>`;
+}
+function vProposes() {
+  const d = S.prop, s = d?.summary;
+  const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Les paris qui passent <b>sur le papier</b> : nos chances (modèle et marché réunis) sont d'au moins 72 %, toutes cotes confondues, foot et tennis. Au plus 5 par jour, chacun avec son analyse et son principal risque. Un pari très probable n'est jamais certain.</p></div></div>
+  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${s.avec_cote ? kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement (1 unité)") : ""}</div>` : ""}${errBox("prop")}
+  ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les cotes et les chiffres des matchs du jour sont prêts (au moins 72 % de chances).")}</section>
+  ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
+}
 function vParis() {
   const list = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat);
   const pend = (k) => (S.bets || []).filter((b) => b.status === "pending" && b.cat === k).length;
-  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Paris du moment</h1><p class="lede">Générés automatiquement à partir des <b>values repérées</b> : un pari n'est publié que si la cote paie nettement plus que nos chances. Rien d'intéressant ce jour-là = pas de pari. Chaque pari est suivi et réglé tout seul.</p></div></div>
+  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Safe · Fun · Ultra fun</h1><p class="lede">Chaque jour, un pari par catégorie. On prend d'abord une <b>value</b> (la cote paie plus que nos chances) ; sinon le meilleur pari de la fourchette, jamais à une cote inférieure à nos chances. Chaque pari est suivi et réglé tout seul.</p></div></div>
   <div class="catgrid" role="group" aria-label="Type de pari">${Object.entries(CAT_INFO).map(([k, [l, odds, rule, u]]) => `<button type="button" class="catcard ${k}" data-cat="${k}" aria-pressed="${k === S.cat}"><span class="pill ${["safe", "medium", "fun", "live"].includes(k) ? k : "neutral"}">${l}</span><b>${odds}</b><span class="muted">${rule}</span><span class="dim">${u}${["safe", "medium", "fun", "live"].includes(k) && S.bets ? ` · ${pend(k)} en cours` : ""}</span></button>`).join("")}</div>${errBox("bets")}`;
   if (S.cat === "match") return head + matchPicksHtml();
   if (S.cat === "live") return head + liveHtml(list);
-  return head + `${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Il est publié dès qu'une value assez nette est repérée dans cette fourchette de cote. Pas de value = pas de pari.") : ""}
+  return head + `${!S.bets ? skel(3) : !list.length ? empty(`Pas de pari ${LABEL[S.cat]} en cours.`, "Le pari du jour est publié dès que les cotes des matchs sont disponibles.") : ""}
   <div class="tips">${list.map(tipCard).join("")}</div>`;
 }
 function mpRow(p) {
@@ -1085,7 +1103,7 @@ function vVip() {
   <p><button class="btn" type="button" id="vip-login">Se connecter</button></p>
   <p class="dim" style="font-size:.85rem">Les scores, classements, fiches équipes et l'historique complet de nos résultats restent en accès libre. Aucun pronostic ne garantit un gain. Réservé aux plus de 18 ans.</p></section>`;
 }
-const VIEWS = { alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+const VIEWS = { proposes: vProposes, alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
