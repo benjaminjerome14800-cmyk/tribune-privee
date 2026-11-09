@@ -521,3 +521,31 @@ td.pos{color:var(--win);font-weight:700}td.neg{color:var(--lose,#ff6b6b);font-we
 
 .com-item{margin:.6rem 0;padding:.6rem .7rem;border:1px solid var(--line, #e5e0d4);border-radius:10px}
 .com-text{white-space:pre-wrap;font-family:inherit;font-size:.86rem;margin:.4rem 0 0;max-height:260px;overflow:auto}
+
+/* ---------- En-têtes illustrés et mouvement ---------- */
+.head.hero{position:relative;overflow:hidden;border-radius:22px;padding:26px 26px 24px;min-height:170px;align-items:center;border:1px solid var(--line);isolation:isolate}
+.head.hero > div:first-child{position:relative;z-index:1;max-width:min(560px,62%)}
+.hero-art{position:absolute;right:-10px;bottom:-6px;width:min(400px,52%);z-index:0;pointer-events:none}
+.hero-art svg{display:block;width:100%;height:auto}
+.hero-tennis{background:radial-gradient(120% 140% at 100% 100%,#f6dcc9 0,#fbf3ea 55%,#fffaf3 100%)}
+.hero-foot{background:radial-gradient(120% 140% at 100% 100%,#d6ecd9 0,#f1f8ef 55%,#fbfdf8 100%)}
+.hero-values{background:radial-gradient(120% 140% at 100% 100%,#f6e7c4 0,#fbf5e6 55%,#fffdf6 100%)}
+.hero-tennis .ball{animation:bounce 2.6s cubic-bezier(.3,0,.4,1) infinite;transform-origin:268px 78px}
+.hero-foot .ball{animation:roll 5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+#view.enter .hero-values .line{stroke-dasharray:240;stroke-dashoffset:240;animation:draw 2.2s ease-out .2s forwards}
+.hero-values .spark path{animation:twinkle 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.hero-values .spark path:nth-child(2){animation-delay:.8s}.hero-values .spark path:nth-child(3){animation-delay:1.6s}
+@keyframes bounce{0%,100%{transform:translateY(0)}45%{transform:translateY(-22px)}55%{transform:translateY(-22px)}}
+@keyframes roll{0%,100%{transform:translateX(0) rotate(0)}50%{transform:translateX(70px) rotate(300deg)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes twinkle{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1.1)}}
+body[data-sport="tennis"] #main{background:linear-gradient(180deg,rgba(196,87,42,.05),transparent 420px)}
+body[data-sport="foot"] #main{background:linear-gradient(180deg,rgba(47,138,76,.06),transparent 420px)}
+body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,65,.08),transparent 420px)}
+#view .card,#view .tip,#view .tmatch,#view .catcard{transition:transform .18s ease,box-shadow .18s ease}
+@media (hover:hover){#view .tip:hover,#view .tmatch:hover,#view .catcard:hover{transform:translateY(-3px);box-shadow:0 10px 24px -14px rgba(40,30,10,.35)}}
+#view.enter > *{animation:rise .35s ease both}
+#view.enter > *:nth-child(2){animation-delay:.05s}#view.enter > *:nth-child(3){animation-delay:.1s}#view.enter > *:nth-child(4){animation-delay:.15s}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (max-width:640px){.head.hero{padding:20px 16px 110px;min-height:0}.head.hero > div:first-child{max-width:100%}.hero-art{width:78%;right:-6px;bottom:-8px;opacity:.95}}
+@media (prefers-reduced-motion:reduce){.hero-art *,#view > *{animation:none !important}.hero-values .line{stroke-dashoffset:0}}

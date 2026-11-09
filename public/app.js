@@ -137,10 +137,41 @@ function route() {
   LOADERS[S.view]?.();
 }
 window.addEventListener("hashchange", route);
+
+/* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
+const SPORT_OF = { tennis: "tennis", tournois: "tennis", alertes: "tennis", agent: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
+const ART = {
+  tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9733f"/><stop offset="1" stop-color="#b9532a"/></linearGradient></defs>
+    <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
+    <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" opacity=".95"><path d="M70 196 L130 40 L300 40 L360 196 Z"/><path d="M92 196 L146 40 M338 196 L284 40"/><path d="M113 118 L317 118"/><path d="M134 66 L296 66"/><path d="M215 66 L215 118"/><path d="M215 118 L215 196"/></g>
+    <g><path d="M96 104 L334 104" stroke="#2b2b2b" stroke-width="3"/><path d="M96 104 L96 86 L334 86 L334 104" fill="none" stroke="#f4f1ea" stroke-width="2"/><path d="M100 88 L330 88" stroke="#000" stroke-opacity=".25" stroke-width="14" stroke-dasharray="2 4"/></g>
+    <path class="traj" d="M60 150 Q170 -10 268 78" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 7" opacity=".8"/>
+    <g class="ball"><circle cx="268" cy="78" r="11" fill="#d7f04b"/><path d="M259 72 Q268 80 277 72 M259 85 Q268 77 277 85" stroke="#fff" stroke-width="1.8" fill="none"/></g></svg>`,
+  foot: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><pattern id="st" width="40" height="200" patternUnits="userSpaceOnUse"><rect width="20" height="200" fill="#2f8a4c"/><rect x="20" width="20" height="200" fill="#287a42"/></pattern></defs>
+    <rect x="40" y="10" width="330" height="190" rx="10" fill="url(#st)"/>
+    <g fill="none" stroke="#fff" stroke-width="2.4" opacity=".9"><rect x="56" y="24" width="300" height="164" rx="2"/><path d="M206 24 V188"/><circle cx="206" cy="106" r="30"/><rect x="56" y="66" width="46" height="80"/><rect x="56" y="88" width="18" height="36"/><rect x="310" y="66" width="46" height="80"/><rect x="338" y="88" width="18" height="36"/></g>
+    <circle cx="206" cy="106" r="3" fill="#fff"/>
+    <g class="ball"><circle cx="150" cy="70" r="17" fill="#fff" stroke="#1d1d1d" stroke-width="1.6"/><path d="M150 62 l7 5 -3 8 h-8 l-3 -8 Z" fill="#1d1d1d"/><path d="M150 53 V62 M157 67 l8 -3 M154 75 l5 7 M146 75 l-5 7 M143 67 l-8 -3" stroke="#1d1d1d" stroke-width="1.4"/></g></svg>`,
+  values: `<svg viewBox="0 0 360 200" aria-hidden="true">
+    <g transform="rotate(-8 230 110)"><rect x="120" y="40" width="210" height="120" rx="14" fill="#fff" stroke="#e1d6bf" stroke-width="2"/><path d="M120 92 h210" stroke="#e1d6bf" stroke-dasharray="6 6" stroke-width="2"/><circle cx="120" cy="92" r="9" fill="var(--bg,#f5f2ea)"/><circle cx="330" cy="92" r="9" fill="var(--bg,#f5f2ea)"/>
+    <rect x="140" y="56" width="90" height="10" rx="5" fill="#1f6b3a"/><rect x="140" y="72" width="60" height="8" rx="4" fill="#d2cab8"/><text x="312" y="76" text-anchor="end" font-family="Fraunces,serif" font-weight="700" font-size="22" fill="#c4572a">2,35</text>
+    <path class="line" d="M140 146 L176 128 L204 136 L240 112 L272 118 L312 102" fill="none" stroke="#1f6b3a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="312" cy="102" r="6" fill="#1f6b3a"/></g>
+    <g class="spark" fill="#e3b341"><path d="M80 50 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4Z"/><path d="M96 140 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3Z"/><path d="M345 30 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3Z"/></g></svg>`,
+};
+let lastView = "";
+function decorate() {
+  const sp = SPORT_OF[S.view] || "";
+  const v = $("#view");
+  if (S.view !== lastView) { lastView = S.view; v.classList.add("enter"); setTimeout(() => v.classList.remove("enter"), 700); }
+  document.body.dataset.sport = sp;
+  const h = document.querySelector("#view .head");
+  if (h && ART[sp] && !h.querySelector(".hero-art")) { h.classList.add("hero", "hero-" + sp); h.insertAdjacentHTML("beforeend", `<div class="hero-art">${ART[sp]}</div>`); }
+}
 function render() {
   if (!S.me) return;
   renderNav();
   $("#view").innerHTML = VIEWS[S.view]();
+  decorate();
 }
 
 async function load(key, fn, quiet) {
