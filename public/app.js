@@ -147,11 +147,12 @@ const ART = {
     <g><path d="M96 104 L334 104" stroke="#2b2b2b" stroke-width="3"/><path d="M96 104 L96 86 L334 86 L334 104" fill="none" stroke="#f4f1ea" stroke-width="2"/><path d="M100 88 L330 88" stroke="#000" stroke-opacity=".25" stroke-width="14" stroke-dasharray="2 4"/></g>
     <path class="traj" d="M60 150 Q170 -10 268 78" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 7" opacity=".8"/>
     <g class="ball"><circle cx="268" cy="78" r="11" fill="#d7f04b"/><path d="M259 72 Q268 80 277 72 M259 85 Q268 77 277 85" stroke="#fff" stroke-width="1.8" fill="none"/></g></svg>`,
-  foot: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><pattern id="st" width="40" height="200" patternUnits="userSpaceOnUse"><rect width="20" height="200" fill="#2f8a4c"/><rect x="20" width="20" height="200" fill="#287a42"/></pattern></defs>
-    <rect x="40" y="10" width="330" height="190" rx="10" fill="url(#st)"/>
-    <g fill="none" stroke="#fff" stroke-width="2.4" opacity=".9"><rect x="56" y="24" width="300" height="164" rx="2"/><path d="M206 24 V188"/><circle cx="206" cy="106" r="30"/><rect x="56" y="66" width="46" height="80"/><rect x="56" y="88" width="18" height="36"/><rect x="310" y="66" width="46" height="80"/><rect x="338" y="88" width="18" height="36"/></g>
-    <circle cx="206" cy="106" r="3" fill="#fff"/>
-    <g class="ball"><circle cx="150" cy="70" r="17" fill="#fff" stroke="#1d1d1d" stroke-width="1.6"/><path d="M150 62 l7 5 -3 8 h-8 l-3 -8 Z" fill="#1d1d1d"/><path d="M150 53 V62 M157 67 l8 -3 M154 75 l5 7 M146 75 l-5 7 M143 67 l-8 -3" stroke="#1d1d1d" stroke-width="1.4"/></g></svg>`,
+  foot: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a9a58"/><stop offset="1" stop-color="#257a41"/></linearGradient><clipPath id="pc"><path d="M60 196 L125 40 L305 40 L370 196 Z"/></clipPath></defs>
+    <path d="M60 196 L125 40 L305 40 L370 196 Z" fill="url(#gp)"/>
+    <g clip-path="url(#pc)" fill="#000" opacity=".07"><rect x="0" y="40" width="400" height="26"/><rect x="0" y="92" width="400" height="30"/><rect x="0" y="152" width="400" height="44"/></g>
+    <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" opacity=".95"><path d="M60 196 L125 40 L305 40 L370 196 Z"/><path d="M95 112 L335 112"/><ellipse cx="215" cy="112" rx="44" ry="16"/><path d="M176 40 L172 58 L258 58 L254 40"/><path d="M160 196 L166 166 L264 166 L270 196"/></g>
+    <circle cx="215" cy="112" r="3" fill="#fff"/>
+    <g class="ball"><circle cx="150" cy="140" r="15" fill="#fff" stroke="#1d1d1d" stroke-width="1.5"/><path d="M150 133 l6 4.5 -2.5 7 h-7 l-2.5 -7 Z" fill="#1d1d1d"/><path d="M150 125 V133 M156 137.5 l7 -2.5 M153.5 144.5 l4.5 6 M146.5 144.5 l-4.5 6 M144 137.5 l-7 -2.5" stroke="#1d1d1d" stroke-width="1.3"/></g></svg>`,
   values: `<svg viewBox="0 0 360 200" aria-hidden="true">
     <g transform="rotate(-8 230 110)"><rect x="120" y="40" width="210" height="120" rx="14" fill="#fff" stroke="#e1d6bf" stroke-width="2"/><path d="M120 92 h210" stroke="#e1d6bf" stroke-dasharray="6 6" stroke-width="2"/><circle cx="120" cy="92" r="9" fill="var(--bg,#f5f2ea)"/><circle cx="330" cy="92" r="9" fill="var(--bg,#f5f2ea)"/>
     <rect x="140" y="56" width="90" height="10" rx="5" fill="#1f6b3a"/><rect x="140" y="72" width="60" height="8" rx="4" fill="#d2cab8"/><text x="312" y="76" text-anchor="end" font-family="Fraunces,serif" font-weight="700" font-size="22" fill="#c4572a">2,35</text>
