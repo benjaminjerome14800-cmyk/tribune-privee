@@ -61,7 +61,7 @@ export default async () => {
   try {
     const fresh = (await getAlerts(date)).filter((a) => a.t >= tStart);
     for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nPari publié : " + a.bet : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
-    if (fresh.length > 3) await pushAll({ title: "Tribune Privée", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
+    if (fresh.length > 3) await pushAll({ title: "Jeu Décisif", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
   } catch {}
   try {
     const ids = await generatePicks(date, cards, slim, w, atpRows);

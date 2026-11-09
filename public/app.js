@@ -1,5 +1,5 @@
 "use strict";
-/* Tribune Privée — interface. Toutes les données viennent des fonctions /api/*. */
+/* Jeu Décisif — interface. Toutes les données viennent des fonctions /api/*. */
 
 const S = {
   me: null, view: "direct", param: null,
@@ -230,7 +230,7 @@ async function loadAlerts() {
     const fresh = S.alerts ? list.filter((a) => !before.has(a.t + a.match)) : [];
     S.alerts = list; S.errors.alerts = null;
     if (S.view === "alertes") markSeen();
-    try { if (fresh.length && "Notification" in window && Notification.permission === "granted") for (const a of fresh.slice(0, 3)) new Notification("Tribune Privée · " + a.sport, { body: `${a.match}\n${a.event}` }); } catch {}
+    try { if (fresh.length && "Notification" in window && Notification.permission === "granted") for (const a of fresh.slice(0, 3)) new Notification("Jeu Décisif · " + a.sport, { body: `${a.match}\n${a.event}` }); } catch {}
   } catch (e) { S.errors.alerts = e.message; }
   // On ne redessine que le menu (badge), sauf sur les pages qui affichent les alertes
   if (S.view === "alertes" || (S.view === "paris" && S.cat === "live")) render(); else renderNav();

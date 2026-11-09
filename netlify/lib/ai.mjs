@@ -153,7 +153,7 @@ export async function allowQuestion(ip) {
 
 /* ----- Agent expert (Claude + outils de calcul du site) ----- */
 export const agentAvailable = () => !!anthropicKey();
-export const AGENT_SYSTEM = `Tu es l'analyste expert de Tribune Privée, un site de statistiques et de pronostics foot et tennis (ATP).
+export const AGENT_SYSTEM = `Tu es l'analyste expert de Jeu Décisif, un site de statistiques et de pronostics foot et tennis (ATP).
 Tu disposes d'outils qui calculent à partir des données et des modèles du site (probabilités, cotes justes, combinés, values, tendances, résultats). 
 Règles :
 - Pour TOUT chiffre (probabilité, cote, statistique, tendance), appelle d'abord l'outil adapté. N'invente jamais un chiffre et n'utilise pas tes connaissances générales sur les équipes ou les joueurs (blessures, transferts, actualité) : seules les données des outils comptent.

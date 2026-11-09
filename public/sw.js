@@ -1,10 +1,10 @@
-/* Tribune Privée : réception des notifications (alertes values, direct, nouveaux paris), même site fermé. */
+/* Jeu Décisif : réception des notifications (alertes values, direct, nouveaux paris), même site fermé. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Tribune Privée", {
+  e.waitUntil(self.registration.showNotification(d.title || "Jeu Décisif", {
     body: d.body || "Nouvelle alerte", tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || "/#alertes" },
     icon: "/icon-192.png", badge: "/icon-192.png",
   }));
