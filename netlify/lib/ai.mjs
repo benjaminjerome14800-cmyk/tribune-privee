@@ -17,6 +17,7 @@ const CLAUDE = { premium: process.env.CLAUDE_MODEL_PREMIUM || "claude-haiku-5-5"
 /* Budget IA mensuel : chaque appel est compté au prix officiel (dollars par million de tokens) ; au-delà du budget, l'IA se met en pause
    jusqu'au mois suivant (le reste du site continue). Budget réglable avec la variable AI_BUDGET_USD (10 $ par défaut). */
 const PRICE = { "claude-haiku-5-5": { in: 0.1, out: 0.5, cr: 0.01, cw: 0.125 }, "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw: 2.5 } };
+const thinkingFor = (model) => (/haiku/.test(model) ? { type: "disabled" } : /sonnet/.test(model) ? { type: "between_tools" } : undefined);
 const month = () => new Date().toISOString().slice(0, 7);
 // Budget du mois (5,50 $ par défaut, pour tenir avec 5,92 $ de crédit) ; réglable avec la variable AI_BUDGET_USD.
 export const aiBudget = () => Number(process.env.AI_BUDGET_USD || 5.5);
@@ -83,7 +84,9 @@ async function claude(tier, userContent) {
     method: "POST",
     headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: CLAUDE[tier] || CLAUDE.standard, max_tokens: 1400,
+      // Les modèles 5.5 « réfléchissent » par défaut et cette réflexion consomme la limite de longueur (d'où des réponses vides) :
+      // on la coupe sur Haiku 5.5, c'est aussi moins cher. Sonnet 5.5 refuse « disabled » et prend « between_tools ».
+      model: CLAUDE[tier] || CLAUDE.standard, max_tokens: 2500, thinking: thinkingFor(CLAUDE[tier] || CLAUDE.standard),
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }], // consignes mises en cache : moins cher à chaque appel
       messages: [{ role: "user", content: userContent }],
     }),
@@ -176,7 +179,7 @@ export async function agentRun(history, tools, runTool, onStep) {
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 1200, system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
+      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 2500, thinking: thinkingFor(CLAUDE.premium), system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude : " + (j.error?.message || r.status));
