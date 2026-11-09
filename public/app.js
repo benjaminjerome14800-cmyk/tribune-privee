@@ -830,6 +830,14 @@ function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
   return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Des paris qui passent <b>sur le papier</b>, en simple ou en combiné de 2 ou 3. Tous les marchés sont étudiés (buts, buteurs, clean sheet, jeux, sets, tie-break, aces…). Chaque pari est <b>vérifié par une analyse complète</b> avant d'être publié : au moindre doute, il est écarté. Quand la cote n'est pas connue, on donne la cote minimum à obtenir. Rien n'est certain, mais rien n'est publié à la légère.</p></div></div>
+  <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
+  <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
+    <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
+    <li><b>Tennis :</b> niveau de chaque joueur par surface, service et retour face à cet adversaire précis, fatigue dans le tournoi, style de jeu et bilan face à ce style, moyenne d'aces.</li>
+    <li><b>Les cotes :</b> quand on les a, on les compare à nos chiffres. Pour les jeux, sets, tie-breaks et aces, tout vient de nos statistiques.</li>
+    <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
+    <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
+  </ul></details>
   ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement à 1 unité (cote juste)")}${s.roi_cotes_reelles != null ? kpi((s.roi_cotes_reelles > 0 ? "+" : "") + String(s.roi_cotes_reelles).replace(".", ",") + " %", `rendement aux cotes réelles (${s.avec_cote})`) : ""}</div>` : ""}${errBox("prop")}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les chiffres des matchs du jour sont prêts.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
