@@ -693,7 +693,7 @@ function tennisToday(list) {
   const tag = (t) => "#" + String(t || "").replace(/^(bybit|nitto|rolex|mutua|bnp paribas|western & southern|national bank|hsbc|cinch|terra wortmann|libema|rothesay|lexus|boss|gonet|mubadala|abierto|open de)\s+/i, "").replace(/[^\p{L}\p{N}]+/gu, "");
   const short = (n) => String(n || "").split(" ").slice(-1)[0];
   const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
-    const when = live ? '<span class="mtime live">● Live</span>' : fin ? '<span class="mtime">Terminé</span>' : `<span class="mtime">${m.day && m.day !== parisToday() ? "Demain " : ""}${/T\d{2}:\d{2}/.test(String(m.d || "")) ? fmtTime(m.d) : "Horaire à venir"}</span>`;
+    const when = live ? '<span class="mtime live">Live</span>' : fin ? '<span class="mtime">Terminé</span>' : `<span class="mtime">${m.day && m.day !== parisToday() ? "Demain " : ""}${/T\d{2}:\d{2}/.test(String(m.d || "")) ? fmtTime(m.d) : "Horaire à venir"}</span>`;
     const fav = m.prob == null ? null : m.prob >= 50 ? 1 : 2, fp = fav === 1 ? m.prob : 100 - m.prob;
     const oddOf = (k) => (m.odds ? (k === 1 ? m.odds.o1 : m.odds.o2) : null);
     const lines = [];
@@ -705,7 +705,7 @@ function tennisToday(list) {
     return `<button class="tpost ${live ? "is-live" : ""}" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}">
     <div class="ptip-top"><span class="ptag">${esc(tag(m.t))} 🎾</span><span class="dim">${esc(roundFr(m.r))} · ${SURF_FR[m.s] || ""}</span>${when}</div>
     <div class="tp-match">${pl(1)} <span class="dim">–</span> ${pl(2)}</div>
-    ${(m.sty1 || m.sty2) ? `<div class="dim" style="font-size:.76rem">${esc(m.sty1 || "?")} contre ${esc(m.sty2 || "?")}</div>` : ""}
+    ${m.sty1 && m.sty2 ? `<div class="dim" style="font-size:.76rem">${esc(m.sty1)} contre ${esc(m.sty2)}</div>` : ""}
     ${m.sc ? `<div class="mscore ${live ? "live" : ""}">${esc(m.sc)}</div>` : ""}
     ${m.liveProb != null ? `<div class="live-prob"><span class="pill live">En direct</span> ${esc(short(m.n1))} <b>${m.liveProb} %</b> · ${esc(short(m.n2))} <b>${100 - m.liveProb} %</b></div>` : ""}
     ${lines.length && !fin ? `<ul class="plines">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` : ""}
