@@ -110,3 +110,7 @@ export async function readBody(req) {
 }
 
 export const clip = (v, n = 200) => String(v ?? "").slice(0, n);
+
+/* Nouveau départ des statistiques : la période de test (avant cette date) est archivée, visible seulement en admin,
+   et le site l'indique clairement au public. Réglable avec la variable STATS_START (AAAA-MM-JJ). */
+export const statsStart = () => (/^\d{4}-\d{2}-\d{2}$/.test(process.env.STATS_START || "") ? process.env.STATS_START : "2026-11-10");

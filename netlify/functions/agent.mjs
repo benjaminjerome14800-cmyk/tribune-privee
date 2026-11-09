@@ -4,7 +4,7 @@ import { loadIndex, getDetails, getTeamPlayers } from "../lib/sync.mjs";
 import { teamProfile, squad } from "../lib/stats.mjs";
 import { fdEnabled, fdIndex, fdYearIndex, headToHead } from "../lib/fd.mjs";
 import { scorerPicks, findSeasonTeam } from "../lib/scorers.mjs";
-import { aiEnabled, analyse, allowQuestion, agentAvailable, agentRun } from "../lib/ai.mjs";
+import { aiEnabled, analyse, allowQuestion, allowDaily, agentAvailable, agentRun } from "../lib/ai.mjs";
 import { TOOLS, runTool } from "../lib/expert.mjs";
 
 /* Agent IA : construit un dossier de statistiques compact, puis demande l'analyse au modèle. */
@@ -97,15 +97,16 @@ async function askDossier(question) {
 }
 
 export default async (req) => {
-  const { error } = await guard(req);
+  const { user, error } = await guard(req);
   if (error) return error;
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
-  if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : ajoute la clé GROQ_API_KEY dans Netlify." }, 503);
+  if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : ajoute la clé ANTHROPIC_API_KEY dans Netlify." }, 503);
   const b = await readBody(req);
   // Agent expert : réponse envoyée en direct (étapes de calcul, puis analyse). Limite d'exécution : 60 s.
   if (b.mode === "chat" && agentAvailable()) {
     const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "anon";
     if (!(await allowQuestion(ip))) return json({ error: "Limite atteinte : 12 questions par heure. Réessaie un peu plus tard." }, 429);
+    if (user.role !== "admin" && !(await allowDaily(user.code || ip))) return json({ error: `Limite du jour atteinte : ${process.env.AGENT_DAILY || 10} questions par jour. À demain !` }, 429);
     const history = (Array.isArray(b.history) ? b.history : []).slice(-8).map((m) => ({ role: m.role === "ai" ? "ai" : "user", text: String(m.text || "").slice(0, 2000) }));
     if (!history.length || history[history.length - 1].role !== "user") return json({ error: "Question manquante." }, 400);
     const enc = new TextEncoder();
@@ -130,6 +131,10 @@ export default async (req) => {
       const raw = JSON.stringify(b.data || {});
       d = { key: null, data: { face_a_face: raw.length < 14000 ? JSON.parse(raw) : {} }, ask: "Analyse ce duel de tennis comme un analyste expert : probabilité finale et ses deux composantes (Elo et modèle point par point), service et retour de chaque joueur (points gagnés, 1res et 2es balles, balles de break), projection (score en sets, nombre de jeux, tie-break), surface, forme, fatigue si indiquée, bilan selon le niveau des adversaires et confrontations. Dis ce qui va pour et contre chaque joueur. N'invente aucune statistique absente des données." };
       d.key = "tn:" + (b.data?.a?.id || "") + ":" + (b.data?.b?.id || "") + ":" + parisDate();
+    } else if (b.mode === "tplayer") {
+      const raw = JSON.stringify(b.data || {});
+      d = { key: "tp:" + String(b.data?.nom || "").slice(0, 60) + ":" + parisDate(), data: { joueur: raw.length < 12000 ? JSON.parse(raw) : {} }, ask: "Fais le portrait d'analyste de ce joueur de tennis : son style de jeu et ce qu'il implique, ses forces et faiblesses chiffrées (service, retour, balles de break, tie-breaks, sets décisifs), ses meilleures et pires surfaces, sa forme récente, les profils d'adversaires qui le gênent ou lui conviennent (bilan face aux styles), et ce qu'il faut regarder avant de parier sur lui. Court et concret. N'invente aucune statistique absente des données." };
+      ttl = 12 * 3600e3;
     } else if (b.mode === "ask") {
       const question = String(b.question || "").trim().slice(0, 400);
       if (question.length < 4) return json({ error: "Pose une question un peu plus précise." }, 400);

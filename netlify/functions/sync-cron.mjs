@@ -1,11 +1,8 @@
 import { runSync } from "../lib/sync.mjs";
-import { ensureTheme } from "../lib/theme.mjs";
 
-/** Synchronisation automatique toutes les 15 minutes, même sans visiteur. */
+/** Synchronisation automatique toutes les 30 minutes, même sans visiteur. */
 export default async () => {
-  // Couleurs du site : favori de la Ligue des champions, recalculé une fois par jour
-  try { await ensureTheme(); } catch {}
-  await runSync({ maxCalls: 40, budgetMs: 20000 });
+  await runSync({ maxCalls: 30, budgetMs: 15000 });
 };
 
-export const config = { schedule: "*/15 * * * *" };
+export const config = { schedule: "*/30 * * * *" };

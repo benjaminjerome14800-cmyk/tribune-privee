@@ -3,6 +3,7 @@ import { meta, FINISHED } from "./football.mjs";
 import { loadIndex } from "./sync.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
 import { candidates, tennisCandidates, wins } from "./picks.mjs";
+import { statsStart } from "./core.mjs";
 
 /* « Le pari du match » : pour chaque match (foot et ATP), le pari que l'agent juge le meilleur,
    publié avant le coup d'envoi, suivi et réglé automatiquement. Une seule entrée par jour (un fichier),
@@ -20,7 +21,8 @@ export async function generateMatchPicks(date, cards, atpRows, w = 0.5) {
   const done = new Set(day.picks.map((p) => String(p.fid)));
   let added = 0;
   // Foot : meilleure espérance parmi les marchés avec au moins 40 % de chances (30 % à défaut)
-  for (const c of cards) {
+  // Pari du match : tennis uniquement (le foot est réduit au Safe très sûr)
+  for (const c of process.env.FOOT_MATCH_PICKS === "1" ? cards : []) {
     if (c.fixture.status !== "NS" || done.has(String(c.fixture.id))) continue;
     if (c.fixture.ts * 1000 - Date.now() < 10 * 60e3) continue; // trop tard : on ne publie pas pendant ou juste avant le match
     const cand = candidates([c], w);
@@ -76,7 +78,7 @@ export async function refreshSummary() {
   const { blobs } = await store().list();
   const tot = { all: blank(), value: blank(), Foot: blank(), Tennis: blank() };
   for (const { key } of blobs) {
-    if (key === "summary") continue;
+    if (key === "summary" || key < statsStart()) continue; // période de test archivée
     const day = await store().get(key, { type: "json" });
     for (const p of day?.picks || []) {
       if (p.status !== "won" && p.status !== "lost") continue;
@@ -84,7 +86,7 @@ export async function refreshSummary() {
     }
   }
   const fmt = (t) => ({ paris: t.n, gagnes: t.w, reussite: t.n ? Math.round((t.w / t.n) * 100) : 0, roi: t.n ? Math.round((t.profit / t.n) * 1000) / 10 : 0 });
-  await store().setJSON("summary", { t: Date.now(), all: fmt(tot.all), value: fmt(tot.value), foot: fmt(tot.Foot), tennis: fmt(tot.Tennis) });
+  await store().setJSON("summary", { t: Date.now(), since: statsStart(), all: fmt(tot.all), value: fmt(tot.value), foot: fmt(tot.Foot), tennis: fmt(tot.Tennis) });
 }
 const blank = () => ({ n: 0, w: 0, profit: 0 });
 const add = (t, p) => { t.n++; if (p.status === "won") { t.w++; t.profit += p.odd - 1; } else t.profit -= 1; };

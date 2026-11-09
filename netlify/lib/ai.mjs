@@ -12,7 +12,24 @@ const store = () => getStore("ai");
 
 const anthropicKey = () => (process.env.ANTHROPIC_API_KEY || "").trim();
 export const aiEnabled = () => !!process.env.GROQ_API_KEY || !!anthropicKey();
-const CLAUDE = { premium: process.env.CLAUDE_MODEL_PREMIUM || "claude-sonnet-5-5", standard: process.env.CLAUDE_MODEL_STANDARD || "claude-haiku-5-5" };
+// Tout sur Haiku 5.5 (20 fois moins cher que Sonnet). Modifiable sans code avec les variables CLAUDE_MODEL_PREMIUM / CLAUDE_MODEL_STANDARD.
+const CLAUDE = { premium: process.env.CLAUDE_MODEL_PREMIUM || "claude-haiku-5-5", standard: process.env.CLAUDE_MODEL_STANDARD || "claude-haiku-5-5" };
+/* Budget IA mensuel : chaque appel est compté au prix officiel (dollars par million de tokens) ; au-delà du budget, l'IA se met en pause
+   jusqu'au mois suivant (le reste du site continue). Budget réglable avec la variable AI_BUDGET_USD (10 $ par défaut). */
+const PRICE = { "claude-haiku-5-5": { in: 0.1, out: 0.5, cr: 0.01, cw: 0.125 }, "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw: 2.5 } };
+const month = () => new Date().toISOString().slice(0, 7);
+export const aiBudget = () => Number(process.env.AI_BUDGET_USD || 10);
+export async function aiSpend() { return (await store().get("spend:" + month(), { type: "json" })) || { usd: 0, calls: 0 }; }
+async function checkBudget() { const s = await aiSpend(); if (s.usd >= aiBudget()) throw new Error(`Budget IA du mois atteint (${aiBudget()} $). L'IA reprend le 1er du mois prochain ; les statistiques et les calculs restent disponibles.`); }
+async function noteUsage(model, u) {
+  if (!u) return;
+  const p = PRICE[model] || PRICE["claude-sonnet-5-5"];
+  const usd = ((u.input_tokens || 0) * p.in + (u.output_tokens || 0) * p.out + (u.cache_read_input_tokens || 0) * p.cr + (u.cache_creation_input_tokens || 0) * p.cw) / 1e6;
+  const k = "spend:" + month();
+  const s = (await store().get(k, { type: "json" })) || { usd: 0, calls: 0 };
+  s.usd = Math.round((s.usd + usd) * 1e6) / 1e6; s.calls++;
+  await store().setJSON(k, s).catch(() => {});
+}
 
 export const SYSTEM = `Tu es l'analyste statistique d'un site de pronostics sportifs français.
 Règles absolues :
@@ -43,6 +60,7 @@ async function model() {
 
 /** Analyse avec cache : une même analyse n'est demandée qu'une fois par période. */
 async function claude(tier, userContent) {
+  await checkBudget();
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -54,6 +72,7 @@ async function claude(tier, userContent) {
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error("Claude : " + (j.error?.message || r.status));
+  await noteUsage(CLAUDE[tier] || CLAUDE.standard, j.usage);
   const text = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
   if (!text) throw new Error("Claude n'a pas répondu.");
   return text;
@@ -94,6 +113,14 @@ export async function analyse(cacheKey, ttlMs, userContent, tier = "standard") {
 }
 
 /** Limite par visiteur pour les questions libres (protège le quota gratuit). */
+/** Plafond par membre : 10 questions par jour (réglable avec AGENT_DAILY). */
+export async function allowDaily(who) {
+  const k = `rd:${new Date().toISOString().slice(0, 10)}:${String(who || "anon").slice(0, 60)}`;
+  const n = (await store().get(k, { type: "json" })) || 0;
+  if (n >= Number(process.env.AGENT_DAILY || 10)) return false;
+  await store().setJSON(k, n + 1);
+  return true;
+}
 export async function allowQuestion(ip) {
   const hour = new Date().toISOString().slice(0, 13);
   const k = `rl:${hour}:${ip}`;
@@ -123,17 +150,19 @@ const STEP_LABEL = {
   tendance_saison: "Je mesure la tendance sur la saison", values_du_moment: "Je liste les values du moment", nos_resultats: "Je consulte nos résultats",
 };
 
-/** Boucle agent : l'IA appelle les outils (jusqu'à 6 tours), puis rédige. onStep(texte) informe l'utilisateur en direct. */
+/** Boucle agent : l'IA appelle les outils (jusqu'à 4 tours), puis rédige. onStep(texte) informe l'utilisateur en direct. */
 export async function agentRun(history, tools, runTool, onStep) {
   const messages = history.map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: String(m.text).slice(0, 4000) })).filter((m) => m.content);
-  for (let turn = 0; turn < 6; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
+    await checkBudget();
     const r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": anthropicKey(), "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 2000, system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
+      body: JSON.stringify({ model: CLAUDE.premium, max_tokens: 1200, system: [{ type: "text", text: AGENT_SYSTEM, cache_control: { type: "ephemeral" } }], tools, messages }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error("Claude : " + (j.error?.message || r.status));
+    await noteUsage(CLAUDE.premium, j.usage);
     messages.push({ role: "assistant", content: j.content });
     const uses = (j.content || []).filter((c) => c.type === "tool_use");
     if (!uses.length || j.stop_reason !== "tool_use") return (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
@@ -142,7 +171,7 @@ export async function agentRun(history, tools, runTool, onStep) {
       onStep?.(STEP_LABEL[u.name] || "Je calcule");
       let out;
       try { out = await runTool(u.name, u.input); } catch (e) { out = { erreur: e.message }; }
-      results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 30000) });
+      results.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(out).slice(0, 12000) });
     }
     messages.push({ role: "user", content: results });
   }

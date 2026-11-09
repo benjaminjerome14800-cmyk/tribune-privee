@@ -54,10 +54,14 @@ function candidatesAll(cards, w, tennisRows) {
 }
 
 function choose(cards, w, tennisRows) {
-  const cand = candidates(cards, w, tennisRows);
+  const all = candidates(cards, w, tennisRows);
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
+  // Priorité au tennis. Le foot n'entre que dans le Safe, et seulement sur des issues très probables (au moins 72 %) à value nette.
+  const SAFE_FOOT = /^(home|away|dc1X|dcX2|dc12|over15)$/;
+  const cand = all.filter((x) => x.sport === "Tennis");
+  const footSafe = all.filter((x) => x.sport !== "Tennis" && SAFE_FOOT.test(x.key) && x.prob >= 72 && x.ev >= 1.03);
   // Paris construits uniquement à partir des values (la cote paie plus que nos chances). Rien d'intéressant = pas de pari ce jour-là.
-  const safe = cand.filter((x) => x.odd >= 1.15 && x.odd < 1.7 && x.prob >= 62 && x.ev >= 1.02).sort(byEv)[0] || null;
+  const safe = [...cand.filter((x) => x.prob >= 62 && x.ev >= 1.02), ...footSafe].filter((x) => x.odd >= 1.15 && x.odd < 1.7).sort(byEv)[0] || null;
   const fun = cand.filter((x) => x.odd >= 2 && x.odd < 4 && x.prob >= 30 && x.ev >= 1.05 && x.fixtureId !== safe?.fixtureId).sort(byEv)[0] || null;
   // Ultra fun : grosse cote simple, ou combiné de 2 sélections de matchs différents (probabilités multipliées)
   const used = new Set([safe?.fixtureId, fun?.fixtureId].filter(Boolean));

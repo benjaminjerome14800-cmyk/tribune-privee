@@ -67,9 +67,10 @@ export async function footInPlay(date, cards, publishBet) {
     const label = (k) => names[k] || (k.startsWith("over") ? `Plus de ${String(k.slice(5)).replace(".", ",")} buts` : `Moins de ${String(k.slice(6)).replace(".", ",")} buts`);
     const fair = opts.map(([k, p, odd]) => ({ pari: label(k), key: k, proba: Math.round(p * 100), cote_juste: p > 0 ? Math.round((1 / p) * 100) / 100 : null, cote: odd || null, ev: odd ? Math.round((p * odd - 1) * 1000) / 10 : null }));
     const best = fair.filter((z) => z.cote && z.ev >= 5 && z.ev <= 35 && z.proba >= 25).sort((a, b) => b.ev - a.ev)[0];
-    const alert = { t: Date.now(), sport: "Foot", fid: f.id, match: `${f.home.name} – ${f.away.name}`, league: f.leagueName, minute: f.elapsed, score: `${f.gh}-${f.ga}`, event: `But de ${underdog === "home" ? f.home.name : f.away.name} (non favori)`, markets: fair, bet: best ? `${best.pari} à ${best.cote}` : null };
+    const alert = { t: Date.now(), sport: "Foot", fid: f.id, match: `${f.home.name} – ${f.away.name}`, league: f.leagueName, minute: f.elapsed, score: `${f.gh}-${f.ga}`, event: `But de ${underdog === "home" ? f.home.name : f.away.name} (non favori)`, markets: fair, bet: best && process.env.FOOT_LIVE_BETS === "1" ? `${best.pari} à ${best.cote}` : null };
     st.list.unshift(alert); (st.done ||= {})[f.id] = true;
-    if (best) await publishBet({ date, sport: "Foot", fid: f.id, match: alert.match, kickoff: f.date, key: best.key, market: best.pari, odd: best.cote, prob: best.proba, note: `Pari en direct (${f.elapsed}e minute, score ${f.gh}-${f.ga}) après le but du non-favori` });
+    // Foot : alerte seulement, plus de pari publié en direct (le tennis est prioritaire et le foot en direct n'a pas fait ses preuves)
+    if (best && process.env.FOOT_LIVE_BETS === "1") await publishBet({ date, sport: "Foot", fid: f.id, match: alert.match, kickoff: f.date, key: best.key, market: best.pari, odd: best.cote, prob: best.proba, note: `Pari en direct (${f.elapsed}e minute, score ${f.gh}-${f.ga}) après le but du non-favori` });
   }
   if (changed) { st.list = st.list.slice(0, 80); await alerts().setJSON(date, st); }
 }

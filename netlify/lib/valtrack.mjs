@@ -3,6 +3,7 @@ import { meta, FINISHED } from "./football.mjs";
 import { loadIndex } from "./sync.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
 import { wins } from "./picks.mjs";
+import { statsStart } from "./core.mjs";
 
 /* Suivi de chaque value repérée (foot et tennis) : enregistrée au moment où elle apparaît, réglée toute seule à la fin du match.
    Bilan publié : réussite, rendement à 1 unité, et surtout réussite attendue (nos probabilités) contre réussite réelle.
@@ -75,7 +76,7 @@ export async function refreshValueSummary() {
   const blank = () => ({ n: 0, w: 0, profit: 0, exp: 0, var: 0 });
   const t = { all: blank(), Foot: blank(), Tennis: blank() }, byMarket = {}, recent = [];
   for (const { key } of blobs) {
-    if (key === "summary") continue;
+    if (key === "summary" || key.startsWith("bf:") || key < statsStart()) continue; // période de test archivée
     const d = await store().get(key, { type: "json" });
     for (const v of d?.list || []) {
       if (v.status !== "won" && v.status !== "lost") continue;
@@ -89,7 +90,7 @@ export async function refreshValueSummary() {
   }
   const fmt = (g) => ({ paris: g.n, gagnes: g.w, reussite: g.n ? Math.round((g.w / g.n) * 100) : 0, attendue: g.n ? Math.round((g.exp / g.n) * 100) : 0, attendus: Math.round(g.exp * 10) / 10, roi: g.n ? Math.round((g.profit / g.n) * 1000) / 10 : 0, unites: Math.round(g.profit * 100) / 100, ecart_sigma: g.var ? Math.round(((g.w - g.exp) / Math.sqrt(g.var)) * 10) / 10 : 0 });
   recent.sort((a, b) => b.date.localeCompare(a.date));
-  await store().setJSON("summary", { t: Date.now(), all: fmt(t.all), foot: fmt(t.Foot), tennis: fmt(t.Tennis), marches: Object.fromEntries(Object.entries(byMarket).map(([k, g]) => [k, fmt(g)])), derniers: recent.slice(0, 40) });
+  await store().setJSON("summary", { t: Date.now(), since: statsStart(), all: fmt(t.all), foot: fmt(t.Foot), tennis: fmt(t.Tennis), marches: Object.fromEntries(Object.entries(byMarket).map(([k, g]) => [k, fmt(g)])), derniers: recent.slice(0, 40) });
 }
 const family = (k) => (/^(home|away|draw)$/.test(k) ? "Résultat (1N2)" : /^dc/.test(k) ? "Double chance" : /^(over|under)/.test(k) ? "Plus / moins de buts" : /^btts/.test(k) ? "Les deux marquent" : "Autres");
 

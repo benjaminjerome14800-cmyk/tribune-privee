@@ -4,7 +4,9 @@ import { generatePicks, settlePicks, enrichPicks, reviewPicks, captureClosing, p
 import { generateMatchPicks, settleMatchPicks } from "../lib/matchpicks.mjs";
 import { footInPlay, tennisInPlay, valueAlerts, getAlerts } from "../lib/inplay.mjs";
 import { pushAll } from "../lib/push.mjs";
-import { settleValues, backfillFromAlerts } from "../lib/valtrack.mjs";
+import { settleValues, backfillFromAlerts, refreshValueSummary } from "../lib/valtrack.mjs";
+import { refreshSummary as refreshMatchSummary } from "../lib/matchpicks.mjs";
+import { statsStart } from "../lib/core.mjs";
 import { recordCards, modelWeight } from "../lib/calibration.mjs";
 import { fetchDayOdds } from "../lib/odds.mjs";
 import { meta, addDays, LIVE } from "../lib/football.mjs";
@@ -22,6 +24,8 @@ export default async () => {
   const hot = dayFx.some((f) => LIVE.has(f.status) || (f.status === "NS" && f.ts * 1000 - now < 45 * 60e3 && f.ts * 1000 - now > -150 * 60e3))
     || !!(await meta().get("atpLive", { type: "json" }))?.live;
   if (!hot && new Date().getUTCMinutes() % 15 >= 5) return;
+  // Nouveau départ des statistiques : bilans recalculés une fois quand la date de départ change
+  try { if ((await meta().get("statsStartApplied")) !== statsStart()) { await refreshValueSummary(); await refreshMatchSummary(); await meta().set("statsStartApplied", statsStart()); } } catch {}
   // Suivi des values : reprise des values déjà affichées (une fois), puis règlement des matchs terminés
   try { for (const d of [addDays(date, -1), date]) await backfillFromAlerts(d); await settleValues([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}
   // Cotes de tous les matchs du jour en quelques requêtes, avant de construire les fiches
@@ -29,7 +33,7 @@ export default async () => {
   // Rapport du jour (Claude Sonnet, ~20 s) : passage dédié, sur les données déjà en cache, dès qu'il y a de quoi l'écrire puis toutes les 2 h
   if (aiEnabled()) {
     const sum = await getSummary(date);
-    if (!sum || !sum.ready || sum.t + 2 * 3600e3 < Date.now()) {
+    if (!sum || !sum.ready || sum.t + 8 * 3600e3 < Date.now()) { // 2 rapports par jour environ
       const cached = await buildCards(date, { maxOddsFetch: 0 });
       const ready = cached.filter((c) => c.fixture.status === "NS" && (c.model || c.odds)).length;
       if (ready) {
@@ -68,13 +72,7 @@ export default async () => {
   if (!aiEnabled() || left() < 4000) return;
   try { await enrichPicks(cards, slim); } catch {}
   if (left() < 4000) return;
-  // Analyses de match : seulement quand on a de quoi analyser (modèle ou cotes), plusieurs par passage si le temps le permet
-  for (const c of cards) {
-    if (left() < 12000) return;
-    if (c.fixture.status !== "NS" || (!c.model && !c.odds)) continue;
-    if (await getMatchAi(date, c.fixture.id)) continue;
-    try { await aiMatch(date, c); } catch {}
-  }
+  // Analyses de match : plus rédigées automatiquement (économie) ; elles sont faites à la demande, quand un membre clique, puis gardées en cache.
 };
 
 export const config = { schedule: "*/5 6-22 * * *" }; // de 7 h à minuit (heure de Paris en hiver), pour couvrir les matchs du soir

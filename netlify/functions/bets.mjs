@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
+import { json, guard, readBody, newId, listAll, clip, statsStart } from "../lib/core.mjs";
 
 const CATS = ["safe", "medium", "fun", "live"];
 const STATUS = ["pending", "won", "lost", "void"];
@@ -27,16 +27,19 @@ export default async (req) => {
   if (req.method === "GET") {
     const { user, error } = await guard(req, "public");
     if (error) return error;
-    let bets = await listAll("bets");
+    const start = statsStart();
+    const raw = await listAll("bets");
+    // Période de test archivée : seuls les admins la voient (marquée « archive »)
+    let bets = user.role === "admin" ? raw.map((b) => (String(b.date) < start ? { ...b, archived: true } : b)) : raw.filter((b) => String(b.date) >= start);
     // Public : uniquement les paris terminés (historique complet, gagnés et perdus). Les paris en cours restent réservés aux membres.
     if (user.role === "public") bets = bets.filter((b) => b.status === "won" || b.status === "lost" || b.status === "void").map(({ analysis, proofAt, ...b }) => b);
     bets.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.createdAt - a.createdAt);
     // Les mises restent privées : seuls les admins les reçoivent. Le public reçoit le résultat en % (ROI).
     if (user.role !== "admin") bets = bets.map(({ units, settledBy, ...b }) => ({ ...b, ret: b.status === "won" ? b.odds - 1 : b.status === "lost" ? -1 : 0 }));
-    const all = await listAll("bets");
+    const all = raw.filter((b) => String(b.date) >= start);
     const clvs = all.flatMap((b) => (b.auto?.selections || []).filter((x) => x.close && x.odd).map((x) => x.odd / x.close - 1));
     const clv = clvs.length ? { avg: Math.round((clvs.reduce((a, c) => a + c, 0) / clvs.length) * 1000) / 10, n: clvs.length, beat: Math.round((clvs.filter((x) => x > 0).length / clvs.length) * 100) } : null;
-    return json({ bets, history: [], roi: roi(all), clv });
+    return json({ bets, history: [], roi: roi(all), clv, since: start, archiveRoi: user.role === "admin" ? roi(raw.filter((b) => String(b.date) < start)) : undefined });
   }
 
   const { user, error } = await guard(req, "admin");

@@ -93,9 +93,8 @@ const I = {
   cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
 };
 const NAV = [
-  ["Aujourd'hui"], ["rapport", "Le jour en bref", I.spark], ["paris", "Paris du moment", I.ticket], ["alertes", "Alertes", I.live], ["agent", "Agent IA", I.spark],
-  ["Football"], ["direct", "Direct", I.live], ["buteurs", "Buteurs", I.target], ["hier", "Bilan d'hier", I.day], ["classements", "Classements", I.table], ["equipes", "Équipes", I.shield], ["joueurs", "Joueurs", I.user], ["matchs", "Matchs de l'année", I.day],
-  ["Tennis"], ["tennis", "Tennis ATP", I.ball], ["tournois", "Tournois", I.table],
+  ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["paris", "Paris du moment", I.ticket], ["alertes", "Alertes", I.live], ["agent", "Agent IA", I.spark],
+  ["Football"], ["rapport", "Values foot", I.spark], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table],
   ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
 ];
 /* Alertes pas encore vues (mémorisées dans ce navigateur) */
@@ -108,7 +107,7 @@ function renderNav() {
   const map = { equipe: "equipes", joueur: "joueurs" };
   const cur = map[top] || top;
   const navList = isPublic()
-    ? [["Football"], ["direct", "Direct", I.live], ["hier", "Bilan d'hier", I.day], ["classements", "Classements", I.table], ["equipes", "Équipes", I.shield], ["matchs", "Matchs de l'année", I.day], ["Tennis"], ["tennis", "Tennis ATP", I.ball], ["tournois", "Tournois", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["vip", "Espace membres", I.spark]]
+    ? [["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["Football"], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["vip", "Espace membres", I.spark]]
     : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
   $("#nav").innerHTML = navList.map((n) => n.length === 1
     ? `<div class="nav-group">${n[0]}</div>`
@@ -119,7 +118,7 @@ function renderNav() {
 }
 
 function parseHash() {
-  const h = decodeURIComponent(location.hash.slice(1)) || (S.me?.role === "public" ? "direct" : "rapport");
+  const h = decodeURIComponent(location.hash.slice(1)) || (S.me?.role === "public" ? "tennis" : "tennis");
   const [view, ...rest] = h.split("-");
   return { view, param: rest.join("-") };
 }
@@ -129,7 +128,7 @@ const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
   const { view, param } = parseHash();
-  S.view = VIEWS[view] ? view : isPublic() ? "direct" : "rapport";
+  S.view = VIEWS[view] ? view : "tennis";
   S.param = param;
   if (isPublic() && !PUBLIC_VIEWS.has(S.view)) { S.locked = S.view; S.view = "vip"; } else S.locked = null;
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
@@ -164,7 +163,7 @@ $("#gate-form").addEventListener("submit", async (e) => {
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("#code").value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "rapport";
+    $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
@@ -189,7 +188,7 @@ async function boot() {
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   if (!S.league) S.league = S.me.leagues[0]?.id;
-  applyTheme(S.me.theme);
+  // Nouvelle DA tennis premium : les couleurs ne changent plus selon le club favori de la LDC
   route();
   // Fait avancer la base de stats en arrière-plan, puis rafraîchit l'état
   pulse();
@@ -238,7 +237,7 @@ async function loadAlerts() {
 }
 let lastAlerts = 0;
 setInterval(() => { if (document.hidden || !S.me || isPublic()) return; if (Date.now() - lastAlerts > 120e3) { lastAlerts = Date.now(); loadAlerts(true); } }, 15e3);
-const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; });
+const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 
 const LOADERS = {
@@ -423,7 +422,7 @@ function oddCell(label, odd, prob) {
 }
 function vRapport() {
   const r = S.report;
-  const head = (lede) => `<div class="head"><div><span class="eyebrow">${r ? fmtLong(r.date) : "Aujourd'hui"}</span><h1>Le jour en bref</h1><p class="lede">${lede}</p></div></div>`;
+  const head = (lede) => `<div class="head"><div><span class="eyebrow">${r ? fmtLong(r.date) : "Aujourd'hui"}</span><h1>Values foot</h1><p class="lede">${lede}</p></div></div>`;
   if (!r) return head("Résumé de l'IA, values et matchs du jour.") + errBox("report") + skel(4);
   const upAll = r.cards.filter((c) => !OVER.has(c.fixture.status));
   const lf = leagueFilter(upAll, (c) => c.fixture);
@@ -614,7 +613,7 @@ function vTennis() {
   const vals = d?.values || [];
   if (isPublic() && !["jour", "classement"].includes(S.tTab)) S.tTab = "jour";
   const tabs = isPublic() ? [["jour", "Aujourd'hui", d?.today?.length], ["classement", "Classement"]] : [["jour", "Aujourd'hui", d?.today?.length], ["values", "Values", vals.length], ["duel", "Duel"], ["classement", "Classement"]];
-  return `<div class="head"><div><span class="eyebrow">Tennis ${S.tour.toUpperCase()}</span><h1>Tennis</h1><p class="lede">Matchs du jour en direct, chances de victoire de chaque joueur (modèle Elo calculé sur toute la saison 2026), values face aux cotes, duels détaillés et classement.</p></div>
+  return `<div class="head"><div><span class="eyebrow">Tennis ${S.tour.toUpperCase()}</span><h1>Tennis</h1><p class="lede">Clique sur un match pour son analyse complète (chances, styles de jeu, projection du score, analyse IA), ou sur un joueur pour sa fiche.</p></div>
   <div class="seg" role="group" aria-label="Circuit">${["atp", "wta"].map((t) => `<button data-tour="${t}" aria-pressed="${S.tour === t}">${t.toUpperCase()}</button>`).join("")}</div></div>
   <div class="subtabs" role="group" aria-label="Sections tennis">${tabs.map(([k, l, n]) => `<button type="button" data-ttab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
   ${errBox("tn" + S.tour)}
@@ -624,8 +623,8 @@ function vTennis() {
   ${d?.matchesTier && !d.seasonComplete ? `<div class="notice"><div><b>Chargement de la saison 2026 : ${d.matchesCount} matchs récupérés${d.progress ? ` (${Math.round((d.progress.done / d.progress.total) * 100)} %)` : ""}.</b> Le site récupère tout seul la saison complète, les stats s'affinent au fil du chargement.</div></div>` : ""}
   ${!d ? skel(4) : tab === "jour" ? `${vals.length ? valuesHtml(vals.slice(0, 3), true) : ""}${d.today?.length ? tennisToday(d.today) : empty("Pas de match aujourd'hui dans les tournois suivis.")}${d.tournaments?.length ? tournamentsHtml(d.tournaments) : ""}<a class="btn ghost" href="#tournois">Tous les tournois et leurs tableaux →</a>`
   : tab === "values" ? valuesPage(d)
-  : tab === "duel" ? `<section class="card" id="duel-card"><div class="card-head"><h2>Duel</h2><span class="muted" style="font-size:.8rem">Compare deux joueurs sur une surface</span></div>
-  <form class="grid" id="f-h2h"><label for="h2h-a">Joueur 1<select id="h2h-a" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-b">Joueur 2<select id="h2h-b" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-s">Surface<select id="h2h-s">${["Hard", "Clay", "Grass"].map((k) => `<option value="${k}" ${(S.h2h.s || "Hard") === k ? "selected" : ""}>${SURF_FR[k]}</option>`).join("")}</select></label><div><button class="btn" type="submit">Comparer</button></div></form>
+  : tab === "duel" ? `<section class="card" id="duel-card"><div class="card-head"><h2>${h ? `${esc(h.a.name)} – ${esc(h.b.name)}` : "Duel"}</h2><span class="muted" style="font-size:.8rem">${h ? "Clique sur un nom pour la fiche du joueur" : "Compare deux joueurs sur une surface"}</span></div>
+  <${h ? 'details class="ai-details"><summary>Changer de joueurs ou de surface</summary' : "div"}><form class="grid" id="f-h2h"><label for="h2h-a">Joueur 1<select id="h2h-a" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-b">Joueur 2<select id="h2h-b" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-s">Surface<select id="h2h-s">${["Hard", "Clay", "Grass"].map((k) => `<option value="${k}" ${(S.h2h.s || "Hard") === k ? "selected" : ""}>${SURF_FR[k]}</option>`).join("")}</select></label><div><button class="btn" type="submit">Comparer</button></div></form></${h ? "details" : "div"}>
   ${h ? h2hHtml(h) : `<p class="muted">Choisis deux joueurs, ou clique sur un match du jour pour ouvrir son duel.</p>`}</section>`
   : `<section class="card flush"><div class="card-head" style="padding:14px 16px 0"><h2>Classement ${S.tour.toUpperCase()}</h2><div class="search"><input id="t-search" placeholder="Rechercher un joueur" value="${esc(S.tSearch)}" autocomplete="off"></div></div>
   <div style="margin-top:12px">${list.map((p) => `<div class="trow" data-tplayer="${esc(p.id)}"><span class="rk">${p.rank ?? "–"}</span><div class="who" style="min-width:0">${avatar(p)}<div style="min-width:0"><div class="nm"><span class="ioc">${esc(p.ioc)}</span>${esc(p.name)}${p.elo ? ` <span class="dim mono" style="font-size:.72rem">Elo ${p.elo}</span>` : ""}</div><div class="dim" style="font-size:.74rem">${p.points ? p.points + " pts" : ""}${p.movement ? ` <span style="color:${p.movement > 0 ? "var(--win)" : "var(--loss)"}">${p.movement > 0 ? "▲" : "▼"}${Math.abs(p.movement)}</span>` : ""}${p.w + p.l ? ` · ${p.w}V – ${p.l}D` : ""}</div></div></div><div>${form(p.form.slice(-5))}</div>${surfMini(p.surf)}</div>`).join("") || `<div class="empty">Aucun joueur trouvé</div>`}</div></section>`}`;
@@ -695,6 +694,13 @@ function styleBox(p) {
 function surfMini(surf) {
   return `<div class="surfs">${["Hard", "Clay", "Grass"].map((k) => { const s = surf[k]; return `<div class="surf"><span>${SURF_FR[k]} ${s ? s.pct + "%" : "–"}</span><div class="track"><i class="s-${k}" style="width:${s ? s.pct : 0}%"></i></div></div>`; }).join("")}</div>`;
 }
+function nextMatchBox(p) {
+  const rows = S.tennis[S.tour]?.today || [];
+  const m = rows.find((r) => (r.p1 === p.id || r.p2 === p.id) && r.st !== "final");
+  if (!m) return "";
+  const me = m.p1 === p.id ? 1 : 2, opp = me === 1 ? m.n2 : m.n1, prob = m.prob != null ? (me === 1 ? m.prob : 100 - m.prob) : null;
+  return `<button class="nextmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)}"><span class="eyebrow">${m.live ? "En direct" : "Prochain match"} · ${esc(m.t)} · ${esc(roundFr(m.r))}</span><b>face à ${esc(opp)}</b>${prob != null ? `<span class="mono big">${prob} %</span><span class="muted">de chances selon notre modèle</span>` : ""}${m.value && m.value.side === me ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}<span class="btn ghost">Ouvrir le match →</span></button>`;
+}
 function vTPlayer(id) {
   const p = S.tPlayer[id];
   if (!p) return `<button class="back" data-back>‹ Retour</button>${errBox("tp" + id)}${skel(4)}`;
@@ -703,14 +709,16 @@ function vTPlayer(id) {
   return `<button class="back" data-back>‹ Retour</button>
   <section class="hero">${p.photo ? avatar(p, "xl") : `<span class="brand-mark big" style="width:96px;height:96px;font-size:2.2rem">${p.rank ?? "–"}</span>`}<div style="flex:1;min-width:220px"><span class="eyebrow">${S.tour.toUpperCase()}${p.rank ? " · n° " + p.rank : ""}${p.country ? " · " + esc(p.country) : p.ioc ? " · " + esc(p.ioc) : ""}${p.age ? " · " + p.age + " ans" : ""}</span><h1>${esc(p.name)}</h1><div class="hero-meta">${form(p.form)}${p.points ? `<span>${p.points} points</span>` : ""}${has ? `<span>Elo ${p.elo}${p.eloTrend ? ` (${p.eloTrend > 0 ? "+" : ""}${p.eloTrend} sur 10 matchs)` : ""}</span>` : ""}</div></div></section>
   <div class="kpis">${kpi((p.winPct ?? "–") + " %", "victoires 2026", true)}${kpi(`${p.w}-${p.l}`, "bilan")}${p.games != null ? kpi(p.games + " %", "jeux gagnés") : ""}${p.sets != null ? kpi(p.sets + " %", "sets gagnés") : ""}${p.tb?.w + p.tb?.l ? kpi(rec(p.tb), "tie-breaks") : ""}${p.dec?.w + p.dec?.l ? kpi(rec(p.dec), "sets décisifs") : ""}${kpi(`${p.vsTop10.w}-${p.vsTop10.l}`, "contre le top 10")}${p.comeback?.n ? kpi(rec(p.comeback), "après 1er set perdu") : ""}${sv ? kpi(sv.firstWon + " %", "points gagnés 1re balle") + kpi(sv.bpSaved + " %", "balles de break sauvées") : ""}</div>
+  ${nextMatchBox(p)}
+  <div id="ai-player" class="ai-cta"><div><b>L'analyse de ce joueur par l'IA</b><span class="muted">Son style, ses forces et faiblesses, ses surfaces, sa forme et les adversaires qui le gênent.</span></div><button class="btn" data-aiplayer="${esc(p.id)}" type="button">${I.spark}Analyser ${esc(p.name.split(" ").slice(-1)[0])}</button></div>
+  ${styleBox(p)}
   ${has ? `<div class="grid2"><section class="card"><h2>Index de performance</h2>${bars([["Domination (jeux)", ix.domination], ["Clutch", ix.clutch], ["Forme", ix.forme], ["Global", ix.global]], "")}<p class="dim" style="font-size:.76rem">${esc(IDX_INFO.domination)} ${esc(IDX_INFO.clutch)} ${esc(IDX_INFO.global)}</p></section>
   <section class="card"><h2>Par surface</h2>${bars(Object.entries(SURF_FR).filter(([k]) => p.surf[k]).map(([k, l]) => [`${l} (${p.surf[k].w}-${p.surf[k].l})${p.eloS?.[k] ? " · Elo " + p.eloS[k] : ""}`, p.surf[k].pct, "s-" + k]))}</section></div>
   ${tierBox(p, Object.entries(p.surf || {}).sort((a, b) => (b[1].w + b[1].l) - (a[1].w + a[1].l))[0]?.[0] || "Hard")}`
   : `<div class="grid2"><section class="card"><h2>Par surface</h2>${bars(Object.entries(SURF_FR).filter(([k]) => p.surf[k]).map(([k, l]) => [`${l} (${p.surf[k].w}-${p.surf[k].l})`, p.surf[k].pct, "s-" + k]))}</section>
   ${sv ? `<section class="card"><h2>Au service</h2>${bars([["1res balles", sv.first], ["Gagnés 1re", sv.firstWon], ["Gagnés 2e", sv.secondWon], ["Breaks sauvés", sv.bpSaved]])}</section>` : ""}</div>`}
-  ${styleBox(p)}
   ${p.notes ? `<section class="card"><h2>Analyse</h2><p class="muted" style="white-space:pre-line">${esc(p.notes)}</p></section>` : ""}
-  <section class="card flush" ${p.recent?.length ? "" : "hidden"}><div class="card-head" style="padding:16px 16px 0"><h2>Derniers matchs</h2></div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Tour</th><th>Adversaire</th><th>Score</th><th></th></tr></thead><tbody>${(p.recent || []).map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.r)}</td><td>${m.opp ? `<a href="#tennis-${S.tour}~${esc(m.opp)}">${esc(m.oppName)}</a>` : esc(m.oppName)}</td><td class="mono">${esc(m.sc)}</td><td>${form(m.won ? "V" : "D")}</td></tr>`).join("")}</tbody></table></div></section>`;
+  <section class="card flush" ${p.recent?.length ? "" : "hidden"}><div class="card-head" style="padding:16px 16px 0"><h2>Derniers matchs</h2></div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Tour</th><th>Adversaire</th><th>Score</th><th></th><th></th></tr></thead><tbody>${(p.recent || []).map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.r)}</td><td>${m.opp ? `<a href="#tennis-${S.tour}~${esc(m.opp)}">${esc(m.oppName)}</a>` : esc(m.oppName)}</td><td class="mono">${esc(m.sc)}</td><td>${form(m.won ? "V" : "D")}</td><td>${m.opp ? `<button class="btn ghost sm" type="button" data-tduel="${esc(p.id)},${esc(m.opp)},${esc(m.s || "Hard")}">Duel</button>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 const IDX_INFO = {
   service: "Points gagnés au service, corrigés du niveau des adversaires (rang parmi les joueurs du circuit, 100 = le meilleur).",
@@ -739,9 +747,11 @@ function h2hHtml(h) {
   const sp = (p, k) => p.surf?.[k]?.pct ?? null;
   const hasNew = a.idx && Object.keys(a.idx).length && b.idx && Object.keys(b.idx).length;
   const surfIdx = (p) => p.idx?.[sf] ?? null;
-  return `<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<b>${esc(a.name)}</b><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span>${styTag(a.style?.label)}</div>
+  return `<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<a class="plink" href="#tennis-${S.tour}~${esc(a.id)}"><b>${esc(a.name)}</b></a><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span>${styTag(a.style?.label)}</div>
   <div class="dmid">${h.prob != null ? `<div class="big mono">${h.prob}<small>%</small> <span class="dim">–</span> ${100 - h.prob}<small>%</small></div><div class="muted" style="font-size:.78rem">chances de victoire sur ${(SURF_FR[sf] || sf).toLowerCase()} ${h.model ? "(Elo + modèle point par point)" : "(modèle Elo)"}</div><div class="pbar" style="margin-top:8px"><i style="width:${h.prob}%"></i></div>` : ""}<div class="muted" style="font-size:.8rem;margin-top:8px">Face-à-face ${h.career ? `en carrière : <b style="color:var(--ink)">${h.career.a} - ${h.career.b}</b> · saison` : "2026"} : <b style="color:var(--ink)">${wa} - ${wb}</b></div></div>
-  <div class="dp">${avatar(b, "lg")}<b>${esc(b.name)}</b><span class="muted mono">${b.rank ? "n° " + b.rank : "non classé top 150"}${b.elo ? " · Elo " + b.elo : ""}</span>${styTag(b.style?.label)}</div></div>
+  <div class="dp">${avatar(b, "lg")}<a class="plink" href="#tennis-${S.tour}~${esc(b.id)}"><b>${esc(b.name)}</b></a><span class="muted mono">${b.rank ? "n° " + b.rank : "non classé top 150"}${b.elo ? " · Elo " + b.elo : ""}</span>${styTag(b.style?.label)}</div></div>
+  <div id="ai-tennis" class="ai-cta"><div><b>L'analyse de ce match par l'IA</b><span class="muted">Service, retour, styles de jeu, forme, surface, projection du score : ce qui va pour et contre chaque joueur.</span></div><button class="btn" data-aitennis="1" type="button">${I.spark}Analyser ce match</button></div>
+  ${a.style && b.style ? `<section class="card matchup"><h3>Le duel des styles</h3><div class="mu"><div><span class="pill gold">${esc(a.style.label)}</span><b class="mono">${a.vsStyle?.[b.style.label] ? a.vsStyle[b.style.label].pct + " %" : "–"}</b><span class="muted">de victoires de ${esc(a.name)} face aux « ${esc(b.style.label.toLowerCase())} »${a.vsStyle?.[b.style.label] ? ` (${a.vsStyle[b.style.label].w}-${a.vsStyle[b.style.label].l})` : ""}</span></div><span class="vs">vs</span><div><span class="pill gold">${esc(b.style.label)}</span><b class="mono">${b.vsStyle?.[a.style.label] ? b.vsStyle[a.style.label].pct + " %" : "–"}</b><span class="muted">de victoires de ${esc(b.name)} face aux « ${esc(a.style.label.toLowerCase())} »${b.vsStyle?.[a.style.label] ? ` (${b.vsStyle[a.style.label].w}-${b.vsStyle[a.style.label].l})` : ""}</span></div></div><p class="dim" style="font-size:.74rem">12 derniers mois. Sous 5 matchs, le pourcentage est peu fiable.</p></section>` : ""}
   ${hasNew ? `<section class="card"><h3 style="margin-bottom:6px">Index de performance</h3><div class="muted" style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:6px"><span>${esc(a.name)}</span><span>${esc(b.name)}</span></div>
     ${duelBars([...(a.idx.service != null && b.idx.service != null ? [["Service", a.idx.service, b.idx.service, IDX_INFO.service], ["Retour", a.idx.retour, b.idx.retour, IDX_INFO.retour]] : []), ["Domination (jeux)", a.idx.domination, b.idx.domination, IDX_INFO.domination], ["Clutch", a.idx.clutch, b.idx.clutch, IDX_INFO.clutch], ["Forme", a.idx.forme, b.idx.forme, IDX_INFO.forme], ["Sur " + (SURF_FR[sf] || sf).toLowerCase(), surfIdx(a), surfIdx(b), IDX_INFO.surface], ["Global", a.idx.global, b.idx.global, IDX_INFO.global]], a, b)}</section>
   ${a.style || b.style ? `<section class="card"><h3 style="margin-bottom:8px">Styles de jeu</h3><div class="grid2">${[a, b].map((p) => `<div><b>${esc(p.name)}</b> ${p.style ? `<span class="pill gold">${esc(p.style.label)}</span><p class="muted" style="font-size:.85rem;margin-top:6px">${esc(p.style.desc)}</p>${p.style.tags?.length ? `<div class="chips" style="flex-wrap:wrap">${p.style.tags.map((x) => `<span class="pill neutral">${esc(x)}</span>`).join("")}</div>` : ""}` : `<p class="dim">Pas assez de matchs avec statistiques.</p>`}</div>`).join("")}</div></section>` : ""}
@@ -750,7 +760,6 @@ function h2hHtml(h) {
     <p class="dim" style="font-size:.76rem;margin-top:8px">Tie-breaks : ${rec(a.tb)} / ${rec(b.tb)} · Sets décisifs : ${rec(a.dec)} / ${rec(b.dec)} · Après 1er set perdu : ${rec(a.comeback)} / ${rec(b.comeback)}</p></section>
   <div class="grid2">${tierBox(a, sf, b)}${tierBox(b, sf, a)}</div>` : ""}
   <section class="card"><h3 style="margin-bottom:10px">Par surface</h3>${vsRows([["Victoires (saison)", a.winPct, b.winPct, "%"], ["Sur dur", sp(a, "Hard"), sp(b, "Hard"), "%"], ["Sur terre battue", sp(a, "Clay"), sp(b, "Clay"), "%"], ["Sur gazon", sp(a, "Grass"), sp(b, "Grass"), "%"], ...(a.serve || b.serve ? [["1res balles", a.serve?.first, b.serve?.first, "%"], ["Points gagnés 1re balle", a.serve?.firstWon, b.serve?.firstWon, "%"], ["Points gagnés 2e balle", a.serve?.secondWon, b.serve?.secondWon, "%"], ["Balles de break sauvées", a.serve?.bpSaved, b.serve?.bpSaved, "%"], ["Retours gagnés sur 1re balle", a.serve?.ret1, b.serve?.ret1, "%"], ["Retours gagnés sur 2e balle", a.serve?.ret2, b.serve?.ret2, "%"], ["Balles de break converties", a.serve?.bpConv, b.serve?.bpConv, "%"], ["Aces par match", a.serve?.acesPerMatch, b.serve?.acesPerMatch], ["Doubles fautes par match", a.serve?.dfPerMatch, b.serve?.dfPerMatch]] : [])], a.name, b.name)}</section>
-  <div id="ai-tennis"><button class="btn" data-aitennis="1" type="button">${I.spark}Analyse IA du duel</button></div>
   ${h.meetings.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Tournoi</th><th>Surface</th><th>Vainqueur</th><th>Score</th></tr></thead><tbody>${h.meetings.map((m) => `<tr><td class="mono">${ymdToFr(m.d)}</td><td>${esc(m.t)}</td><td>${SURF_FR[m.s] || esc(m.s)}</td><td>${esc(m.winner === a.id ? a.name : b.name)}</td><td class="mono">${esc(m.sc)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucun affrontement entre eux en 2026.</p>`}
   ${hasNew ? `<p class="dim" style="font-size:.76rem">${h.model ? "Calculé sur les deux dernières saisons ATP : scores, statistiques de chaque match au service et au retour (source BALLDONTLIE)." : "Calculé à partir des scores de la saison. Les stats au service ne sont pas disponibles avec la formule actuelle."}</p>` : ""}`;
 }
@@ -887,8 +896,9 @@ function liveHtml(list) {
 }
 const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
 function vResultats() {
-  const bets = S.bets || [];
   const admin = S.me.role === "admin";
+  const archive = (S.bets || []).filter((b) => b.archived);
+  const bets = (S.bets || []).filter((b) => !b.archived);
   const done = bets.filter((b) => b.status === "won" || b.status === "lost");
   const won = done.filter((b) => b.status === "won");
   const rate = (list) => { const d = list.filter((b) => b.status === "won" || b.status === "lost"); return d.length ? Math.round((d.filter((b) => b.status === "won").length / d.length) * 100) : 0; };
@@ -896,6 +906,7 @@ function vResultats() {
   const roi = (k) => (S.roi?.[k] ?? 0);
   const hist = S.history || [];
   return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">Tous les paris publiés avant les matchs, gagnés comme perdus. Rien n'est retiré. Le rendement est donné en pourcentage des unités jouées.</p></div></div>
+  ${S.since ? `<div class="notice"><div><b>Bilan depuis le lancement officiel, le ${fmtLong(S.since)}.</b> Avant cette date, le site était en période de test : la méthode de sélection a été modifiée depuis (une seule value par match, seuils plus stricts, priorité au tennis). Les paris de la période de test sont archivés et ne sont pas comptés ici.</div></div>` : ""}
   ${errBox("bets")}
   <div class="kpis">${kpi(done.length, "paris réglés", true)}${kpi(rate(bets) + " %", "réussite")}${kpi((roi("all") > 0 ? "+" : "") + roi("all") + " %", "rendement (ROI)")}${kpi(avgWin, "cote moyenne gagnante")}${S.clv ? kpi((S.clv.avg > 0 ? "+" : "") + String(S.clv.avg).replace(".", ",") + " %", `CLV moyenne (${S.clv.n} paris)`) : ""}</div>
   ${S.clv ? `<p class="dim" style="font-size:.8rem">CLV : écart entre la cote à laquelle nous publions et la cote juste avant le match. Positive, elle montre que nous prenons de meilleures cotes que le marché final : c'est l'indicateur de fond suivi par les parieurs professionnels, plus fiable que la réussite sur un petit nombre de paris. Nous battons la cote de clôture sur ${S.clv.beat} % de nos paris.</p>` : ""}
@@ -903,6 +914,7 @@ function vResultats() {
   ${!S.bets ? skel(3) : !bets.length ? empty("Aucun pari publié sur le site pour l'instant.", "Les prochains pronostics apparaîtront ici avant les matchs.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>Date</th><th>Match · pari</th><th>Niveau</th><th class="num">Cote</th><th class="num">Proba</th>${admin ? '<th class="num">Mise (privé)</th>' : ""}<th>Statut</th><th>Capture</th>${admin ? "<th>Admin</th>" : ""}</tr></thead><tbody>
   ${bets.map((b) => `<tr><td class="mono">${fmtDay(b.date)}</td><td style="white-space:normal;min-width:200px"><b>${esc(b.match)}</b><br><span class="muted">${esc(b.sport)} · ${esc(b.bet)}${b.author === "Agent IA" ? " · agent IA" : ""}</span>${b.voidReason ? `<br><span class="dim" style="font-size:.78rem">${esc(b.voidReason)}</span>` : ""}</td><td><span class="pill ${b.cat}">${LABEL[b.cat]}</span></td><td class="num">${Number(b.odds).toFixed(2)}</td><td class="num">${b.prob != null ? b.prob + " %" : "–"}</td>${admin ? `<td class="num">${b.units ?? "–"} u</td>` : ""}<td class="${STATUS[b.status][1]}">${b.status === "void" && b.voidReason ? "Retiré" : STATUS[b.status][0]}</td><td>${b.proofAt ? `<button class="thumb" data-proof="${proofUrl(b)}" type="button" aria-label="Voir la capture"><img src="${proofUrl(b)}" alt="" loading="lazy"></button>` : '<span class="dim">–</span>'}</td>${admin ? `<td><div class="row-actions">${b.status === "pending" ? `<button class="btn ghost" data-settle="${b.id}" data-st="won">Gagné</button><button class="btn ghost" data-settle="${b.id}" data-st="lost">Perdu</button><button class="btn ghost" data-settle="${b.id}" data-st="void">Remb.</button>` : `<button class="btn ghost" data-settle="${b.id}" data-st="pending">Rouvrir</button>`}<button class="btn ghost" data-addproof="${b.id}">${b.proofAt ? "Changer la capture" : "Ajouter la capture"}</button><button class="btn ghost" data-delbet="${b.id}">Supprimer</button></div></td>` : ""}</tr>`).join("")}
   </tbody></table></div></section>`}
+  ${admin && archive.length ? `<details class="ai-details"><summary>Archive de la période de test (admin uniquement) : ${archive.length} paris${S.archiveRoi ? `, ROI ${S.archiveRoi.all > 0 ? "+" : ""}${S.archiveRoi.all} %` : ""}</summary><div class="tablewrap"><table><thead><tr><th>Date</th><th>Match · pari</th><th>Niveau</th><th class="num">Cote</th><th>Statut</th></tr></thead><tbody>${archive.map((b) => `<tr><td class="mono">${fmtDay(b.date)}</td><td>${esc(b.match)} · ${esc(b.bet)}</td><td><span class="pill ${b.cat}">${LABEL[b.cat]}</span></td><td class="num">${Number(b.odds).toFixed(2)}</td><td class="${STATUS[b.status][1]}">${STATUS[b.status][0]}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
   ${!isPublic() && S.mp?.summary?.all?.paris ? `<section class="card"><div class="card-head"><h2>Pari du match</h2><span class="muted" style="font-size:.8rem">1 unité par pari, tous les paris publiés</span></div><div class="kpis">${kpi(S.mp.summary.all.paris, "paris réglés", true)}${kpi(S.mp.summary.all.reussite + " %", "réussite")}${kpi((S.mp.summary.all.roi > 0 ? "+" : "") + String(S.mp.summary.all.roi).replace(".", ",") + " %", "rendement")}${S.mp.summary.value?.paris ? kpi((S.mp.summary.value.roi > 0 ? "+" : "") + String(S.mp.summary.value.roi).replace(".", ",") + " %", "rendement des values") : ""}</div></section>` : ""}
   ${!isPublic() && S.mp?.values?.all?.paris ? valuesTrackHtml(S.mp.values) : ""}
   ${!isPublic() && S.calib ? calibHtml(S.calib) : ""}
@@ -1076,6 +1088,7 @@ document.addEventListener("click", async (e) => {
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
     if (d.aimatch) return aiRun({ mode: "match", id: d.aimatch }, d.aitarget ? "#" + d.aitarget : "#ai-match");
     if (d.aiteam) return aiRun({ mode: "team", id: d.aiteam }, "#ai-team");
+    if (d.aiplayer) { const p = S.tPlayer[d.aiplayer]; if (!p) return; return aiRun({ mode: "tplayer", data: { nom: p.name, classement: p.rank, elo: p.elo, elo_par_surface: p.eloS, bilan_2026: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service_retour: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined, derniers_matchs: (p.recent || []).slice(0, 10).map((m) => `${m.won ? "V" : "D"} ${m.sc} contre ${m.oppName} (${m.t}, ${m.s})`) } }, "#ai-player"); }
     if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, meilleur_des_sets: h.bestOf || 3, modele: h.model || null, face_a_face_carriere: h.career || null, probabilite_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
     if (d.suggest) return ask(d.suggest);
     if (d.proof) return openProof(d.proof);
@@ -1085,7 +1098,7 @@ document.addEventListener("click", async (e) => {
     if (d.team) { closeModal(); location.hash = "equipe-" + d.team; return; }
     if (d.copy != null) { e.stopPropagation(); try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié ✓"; } catch { el.textContent = "Copie impossible"; } setTimeout(() => (el.textContent = "Copier le pari"), 2000); return; }
     if (d.ttab) { S.tTab = d.ttab; render(); window.scrollTo({ top: 0 }); return; }
-    if (d.tduel) { const [a, b, sf, bo] = d.tduel.split(","); S.h2h.bo = bo || 3; S.tTab = "duel"; if (S.view !== "tennis") { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
+    if (d.tduel) { const [a, b, sf, bo] = d.tduel.split(","); S.h2h.bo = bo || 3; S.tTab = "duel"; if (S.view !== "tennis" || String(S.param || "").includes("~")) { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
     if (d.tplayer) { location.hash = `tennis-${S.tour}~${d.tplayer}`; return; }
     if (d.league) {
       S.league = Number(d.league); render();
