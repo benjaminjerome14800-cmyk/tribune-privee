@@ -106,6 +106,10 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   const t0 = Date.now();
   const day = await getProposes(date);
   let added = 0;
+  // Anciens paris « 72 % » (petites cotes) encore en attente : retirés au profit des nouveaux marchés
+  const before = day.list.length;
+  day.list = day.list.filter((p) => p.fam || p.status !== "pending");
+  if (day.list.length !== before) added++;
   if (day.list.length < MAX_DAY) {
     const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 10 * 60e3;
     const all = [...footCands(cards, w), ...tennisCands(atpRows, players, w)].map((x) => ({ ...x, fair: Math.round((100 / x.prob) * 100) / 100 }))
