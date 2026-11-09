@@ -3,6 +3,7 @@ import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
 import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
 import { atpEngine, predict, tennisFairMarkets } from "../lib/tennis-model.mjs";
 import { bdlKey, headToHead, loadAtp, roundIndex } from "../lib/bdl-atp.mjs";
+import { matchAi, playerAi, todayBriefs } from "../lib/tennis-ai.mjs";
 
 /* Données tennis gratuites : fichiers publics de Jeff Sackmann (Tennis Abstract), licence CC BY-NC-SA 4.0.
    Utilisation non commerciale uniquement, avec attribution : à remplacer par une source sous licence
@@ -383,7 +384,7 @@ export default async (req) => {
     const h2h = u.searchParams.get("h2h");
     if (id) {
       const p = d.players.find((x) => x.id === id);
-      return p ? json({ player: p, lastMatch: d.lastMatch }) : json({ error: "Joueur introuvable" }, 404);
+      return p ? json({ player: { ...p, ai: await playerAi(id).catch(() => null) }, lastMatch: d.lastMatch }) : json({ error: "Joueur introuvable" }, 404);
     }
     if (h2h) {
       const [a, b] = h2h.split(",");
@@ -397,13 +398,14 @@ export default async (req) => {
         const pr = predict(pa, pb, { surface, bestOf, avg: d.avg });
         if (pr?.proj) pr.fair = tennisFairMarkets(pr.proj, pa.name, pb.name, bestOf);
         const career = await headToHead(pa.bid, pb.bid).catch(() => null);
-        return json({ a: pa, b: pb, meetings: meet, lastMatch: null, surface, bestOf, prob: pr?.prob ?? null, model: pr, career: career ? { a: career[pa.bid] ?? 0, b: career[pb.bid] ?? 0 } : null });
+        return json({ a: pa, b: pb, ai: await matchAi(a, b).catch(() => null), meetings: meet, lastMatch: null, surface, bestOf, prob: pr?.prob ?? null, model: pr, career: career ? { a: career[pa.bid] ?? 0, b: career[pb.bid] ?? 0 } : null });
       }
       return json({ a: pa, b: pb, meetings: meet, lastMatch: d.lastMatch, surface, prob: matchProb(pa, pb, surface) });
     }
+    const briefs = pub ? {} : await todayBriefs().catch(() => ({}));
     return json({
       ...(pub ? { publicView: true } : {}),
-      tour, source: d.source || "", progress: d.progress || null, values: pub ? [] : d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: (d.today || []).map((m) => (pub ? { ...m, prob: null, odds: null, value: null, fair: null, model: null, liveProb: null } : m)), tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
+      tour, source: d.source || "", progress: d.progress || null, values: pub ? [] : d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: (d.today || []).map((m) => (pub ? { ...m, prob: null, odds: null, value: null, fair: null, model: null, liveProb: null } : { ...m, brief: briefs[m.id]?.brief || null })), tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
       engine: !!d.engine, goat: !!d.goat, statsCount: d.statsCount || 0,
       players: d.players.map(({ recent, sr, ...p }) => p),
     });

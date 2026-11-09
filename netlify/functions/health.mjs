@@ -6,7 +6,7 @@ import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-09-a";
+export const VERSION = "2026-11-09-b";
 
 export default async () => {
   const keys = {
@@ -38,6 +38,7 @@ export default async () => {
   try { out.sources.coteTennis = await oddsQuota(); } catch {}
   try { out.sources.apiFootball = { quota: await quota(), base: await syncStatus(await loadIndex()) }; } catch (e) { out.sources.apiFootball = { erreur: e.message }; }
   try { const { aiSpend, aiBudget } = await import("../lib/ai.mjs"); const s = await aiSpend(); out.sources.iaMois = { depense_usd: Math.round(s.usd * 100) / 100, appels: s.calls, budget_usd: aiBudget() }; } catch {}
+  try { out.sources.tennisIa = await meta().get("tennisAi", { type: "json" }); } catch {}
   try { out.sources.coteFoot = await meta().get("oddsDay", { type: "json" }); out.sources.agentAuto = await meta().get("aiRun", { type: "json" }); } catch {}
   return json(out);
 };
