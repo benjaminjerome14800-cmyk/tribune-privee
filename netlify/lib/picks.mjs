@@ -58,7 +58,9 @@ function choose(cards, w, tennisRows) {
   const byEv = (a, b) => b.ev - a.ev || b.prob - a.prob;
   // Priorité au tennis. Le foot n'entre que dans le Safe, et seulement sur des issues très probables (au moins 72 %) à value nette.
   const SAFE_FOOT = /^(home|away|dc1X|dcX2|dc12|over15)$/;
-  const cand = all.filter((x) => x.sport === "Tennis");
+  // Sans cotes tennis (source de cotes non branchée ou pas de tournoi), les values foot prennent le relais pour Fun et Ultra fun.
+  const tennisCand = all.filter((x) => x.sport === "Tennis");
+  const cand = tennisCand.length ? tennisCand : all.filter((x) => x.sport !== "Tennis" && x.prob >= 35);
   const footSafe = all.filter((x) => x.sport !== "Tennis" && SAFE_FOOT.test(x.key) && x.prob >= 72 && x.ev >= 1.03);
   // Paris construits uniquement à partir des values (la cote paie plus que nos chances). Rien d'intéressant = pas de pari ce jour-là.
   const safe = [...cand.filter((x) => x.prob >= 62 && x.ev >= 1.02), ...footSafe].filter((x) => x.odd >= 1.15 && x.odd < 1.7).sort(byEv)[0] || null;
@@ -93,7 +95,8 @@ function fallbackText(p) {
 /** Génère et publie les paris du jour (une seule fois par jour). */
 export async function generatePicks(date, cards, slimCard, w = 0.5, tennisRows = []) {
   const m = meta();
-  if (await m.get(`picks:${date}`, { type: "json" })) return null;
+  const prev = await m.get(`picks:${date}`, { type: "json" });
+  if (prev && !(prev.none && prev.t + 2 * 3600e3 < Date.now())) return null; // « rien aujourd'hui » : on revérifie toutes les 2 heures
   const nsWithOdds = cards.filter((c) => c.fixture.status === "NS" && c.odds).length;
   const ns = cards.filter((c) => c.fixture.status === "NS").length;
   const firstKick = Math.min(...cards.filter((c) => c.fixture.status === "NS").map((c) => c.fixture.ts * 1000));
