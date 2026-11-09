@@ -6,7 +6,7 @@ import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-09-b";
+export const VERSION = "2026-11-09-c";
 
 export default async () => {
   const keys = {
@@ -37,7 +37,7 @@ export default async () => {
   try { const se = await loadSeason(); out.sources.tennisEspn = { chargement: progress(se), matchs_atp: Object.keys(se.atp || {}).length, matchs_wta: Object.keys(se.wta || {}).length, classement_atp: (se.ranks?.atp || []).length }; } catch (e) { out.sources.tennisEspn = { erreur: e.message }; }
   try { out.sources.coteTennis = await oddsQuota(); } catch {}
   try { out.sources.apiFootball = { quota: await quota(), base: await syncStatus(await loadIndex()) }; } catch (e) { out.sources.apiFootball = { erreur: e.message }; }
-  try { const { aiSpend, aiBudget } = await import("../lib/ai.mjs"); const s = await aiSpend(); out.sources.iaMois = { depense_usd: Math.round(s.usd * 100) / 100, appels: s.calls, budget_usd: aiBudget() }; } catch {}
+  try { const { aiSpend, aiBudget, dailyAllowance } = await import("../lib/ai.mjs"); const s = await aiSpend(); const a = await dailyAllowance(); out.sources.iaMois = { depense_usd: Math.round(s.usd * 1000) / 1000, appels: s.calls, budget_usd: aiBudget(), part_du_jour_usd: Math.round(a.cap * 1000) / 1000, depense_aujourdhui_usd: Math.round(a.today * 1000) / 1000 }; } catch {}
   try { out.sources.tennisIa = await meta().get("tennisAi", { type: "json" }); } catch {}
   try { out.sources.coteFoot = await meta().get("oddsDay", { type: "json" }); out.sources.agentAuto = await meta().get("aiRun", { type: "json" }); } catch {}
   return json(out);

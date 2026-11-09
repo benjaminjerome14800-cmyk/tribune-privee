@@ -18,9 +18,25 @@ const CLAUDE = { premium: process.env.CLAUDE_MODEL_PREMIUM || "claude-haiku-5-5"
    jusqu'au mois suivant (le reste du site continue). Budget réglable avec la variable AI_BUDGET_USD (10 $ par défaut). */
 const PRICE = { "claude-haiku-5-5": { in: 0.1, out: 0.5, cr: 0.01, cw: 0.125 }, "claude-sonnet-5-5": { in: 2, out: 10, cr: 0.1, cw: 2.5 } };
 const month = () => new Date().toISOString().slice(0, 7);
-export const aiBudget = () => Number(process.env.AI_BUDGET_USD || 10);
-export async function aiSpend() { return (await store().get("spend:" + month(), { type: "json" })) || { usd: 0, calls: 0 }; }
-async function checkBudget() { const s = await aiSpend(); if (s.usd >= aiBudget()) throw new Error(`Budget IA du mois atteint (${aiBudget()} $). L'IA reprend le 1er du mois prochain ; les statistiques et les calculs restent disponibles.`); }
+// Budget du mois (5,50 $ par défaut, pour tenir avec 5,92 $ de crédit) ; réglable avec la variable AI_BUDGET_USD.
+export const aiBudget = () => Number(process.env.AI_BUDGET_USD || 5.5);
+export async function aiSpend() { return (await store().get("spend:" + month(), { type: "json" })) || { usd: 0, calls: 0, days: {} }; }
+/* Rythme : chaque jour a droit à (budget restant ÷ jours restants dans le mois), pour que l'IA tienne jusqu'à la fin du mois.
+   Un jour calme laisse plus aux jours suivants. Au-delà de la part du jour, l'IA reprend le lendemain. */
+export async function dailyAllowance() {
+  const s = await aiSpend(), now = new Date(), day = now.toISOString().slice(0, 10);
+  const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  const daysLeft = daysInMonth - now.getUTCDate() + 1;
+  const today = s.days?.[day] || 0;
+  const remaining = Math.max(0, aiBudget() - (s.usd - today));
+  return { cap: remaining / daysLeft, today, spent: s.usd, remaining: Math.max(0, aiBudget() - s.usd) };
+}
+async function checkBudget() {
+  const s = await aiSpend();
+  if (s.usd >= aiBudget()) throw new Error(`Budget IA du mois atteint (${aiBudget()} $). L'IA reprend le 1er du mois prochain ; les statistiques et les calculs restent disponibles.`);
+  const a = await dailyAllowance();
+  if (a.today >= a.cap) throw new Error("L'IA a utilisé sa part du jour pour que le budget tienne tout le mois. Elle reprend demain ; les analyses déjà rédigées restent disponibles.");
+}
 async function noteUsage(model, u) {
   if (!u) return;
   const p = PRICE[model] || PRICE["claude-sonnet-5-5"];
@@ -28,6 +44,8 @@ async function noteUsage(model, u) {
   const k = "spend:" + month();
   const s = (await store().get(k, { type: "json" })) || { usd: 0, calls: 0 };
   s.usd = Math.round((s.usd + usd) * 1e6) / 1e6; s.calls++;
+  const day = new Date().toISOString().slice(0, 10);
+  s.days = s.days || {}; s.days[day] = Math.round(((s.days[day] || 0) + usd) * 1e6) / 1e6;
   await store().setJSON(k, s).catch(() => {});
 }
 
