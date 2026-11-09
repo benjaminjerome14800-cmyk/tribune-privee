@@ -93,7 +93,7 @@ const I = {
   cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
 };
 const NAV = [
-  ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket], ["paris", "Safe · Fun · Ultra", I.ticket],
+  ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["alertes", "Alertes", I.live], ["agent", "Agent IA", I.spark],
   ["Football"], ["rapport", "Values foot", I.spark], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table],
   ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
@@ -171,7 +171,10 @@ function decorate() {
 function render() {
   if (!S.me) return;
   renderNav();
+  // On garde ouverts les blocs « Analyse complète » que le lecteur a ouverts (mise à jour automatique)
+  const open = S.view === lastView ? [...document.querySelectorAll("#view details")].map((d) => d.open) : [];
   $("#view").innerHTML = VIEWS[S.view]();
+  if (open.length) document.querySelectorAll("#view details").forEach((d, i) => { if (open[i]) d.open = true; });
   decorate();
 }
 
@@ -269,6 +272,14 @@ async function loadAlerts() {
   if (S.view === "alertes" || (S.view === "paris" && S.cat === "live")) render(); else renderNav();
 }
 let lastAlerts = 0;
+/* Mise à jour automatique de la page affichée (scores, matchs, paris) toutes les 60 secondes, sans recharger */
+setInterval(() => {
+  if (document.hidden || !S.me || document.querySelector(".modal.open, dialog[open]")) return;
+  const v = S.view;
+  if (v === "tournois" || (v === "tennis" && S.tTab !== "jour")) { const t = S.tour || "atp"; load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); }, true); }
+  else if (v === "direct") load("live", async () => { S.live = await api("/api/football?r=live"); }, true);
+  else if (v === "proposes" || v === "paris") load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }, true);
+}, 60e3);
 setInterval(() => { if (document.hidden || !S.me || isPublic()) return; if (Date.now() - lastAlerts > 120e3) { lastAlerts = Date.now(); loadAlerts(true); } }, 15e3);
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
@@ -290,7 +301,7 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  paris: () => { if (!S.bets) loadBets(); if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
+  paris: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
   proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); },
   alertes: () => { loadAlerts(); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
@@ -679,10 +690,28 @@ function valuesPage(d) {
 }
 function tennisToday(list) {
   const side = (m, k) => { const fin = m.st === "final"; const id = m["p" + k]; return `<div class="tside ${fin && m.w !== id ? "lose" : ""}">${avatar({ photo: m["ph" + k], name: m["n" + k] })}<div style="min-width:0"><div class="tn">${esc(m["n" + k])}${fin && m.w === id ? " ✓" : ""}</div><div class="dim" style="font-size:.72rem">${m["r" + k] ? "n° " + m["r" + k] : "non classé top 150"}</div>${styTag(m["sty" + k])}</div><div class="tright">${m.prob != null ? `<b class="mono tp">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}</div></div>`; };
+  const tag = (t) => "#" + String(t || "").replace(/^(bybit|nitto|rolex|mutua|bnp paribas|western & southern|national bank|hsbc|cinch|terra wortmann|libema|rothesay|lexus|boss|gonet|mubadala|abierto|open de)\s+/i, "").replace(/[^\p{L}\p{N}]+/gu, "");
+  const short = (n) => String(n || "").split(" ").slice(-1)[0];
   const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
-    return `<button class="tmatch" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}"><div class="tmeta"><span class="mtime ${live ? "live" : ""}">${live ? "Live" : fin ? "Fin" : (m.day && m.day !== parisToday() ? "Demain " : "") + (/T\d{2}:\d{2}/.test(String(m.d || "")) ? fmtTime(m.d) : "À venir")}</span><span class="dim">${esc(m.t)} · ${esc(roundFr(m.r))}</span><span class="pill neutral"><i class="s-${esc(m.s)}" style="display:inline-block;width:8px;height:8px;border-radius:50%"></i>${SURF_FR[m.s] || ""}</span>${m.value ? `<span class="pill safe">Value +${m.value.ev} %</span>` : ""}</div>
-    ${side(m, 1)}${side(m, 2)}${m.prob != null ? `<div class="pbar"><i style="width:${m.prob}%"></i></div>` : ""}${m.liveProb != null ? `<div class="live-prob"><span class="pill live">En direct</span> ${esc(m.n1)} <b>${m.liveProb} %</b> · ${esc(m.n2)} <b>${100 - m.liveProb} %</b></div>` : ""}${m.model?.proj ? `<div class="dim" style="font-size:.74rem">≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0].join(" : ")} %</div>` : ""}<div class="mscore ${live ? "live" : ""}" style="font-size:.85rem;text-align:left">${esc(m.sc || "")}</div>${m.brief ? `<div class="brief">${I.spark}<span>${esc(m.brief)}</span></div>` : ""}</button>`; };
-  return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · % = chances de victoire (modèle Elo 2026)${list.some((m) => m.odds) ? " · chiffre de droite = cote" : ""} · clique pour le duel</span></div><div class="tgrid">${list.map(row).join("")}</div></section>`;
+    const when = live ? '<span class="mtime live">● Live</span>' : fin ? '<span class="mtime">Terminé</span>' : `<span class="mtime">${m.day && m.day !== parisToday() ? "Demain " : ""}${/T\d{2}:\d{2}/.test(String(m.d || "")) ? fmtTime(m.d) : "Horaire à venir"}</span>`;
+    const fav = m.prob == null ? null : m.prob >= 50 ? 1 : 2, fp = fav === 1 ? m.prob : 100 - m.prob;
+    const oddOf = (k) => (m.odds ? (k === 1 ? m.odds.o1 : m.odds.o2) : null);
+    const lines = [];
+    if (fav) lines.push(`▪️ ${esc(short(m["n" + fav]))} favori · <b>${fp} %</b>${oddOf(fav) ? ` · @${oddOf(fav).toFixed(2)}${m.odds.book ? " " + esc(m.odds.book) : ""}` : ""}`);
+    if (fav && oddOf(3 - fav)) lines.push(`▪️ ${esc(short(m["n" + (3 - fav)]))} · ${100 - fp} % · @${oddOf(3 - fav).toFixed(2)}`);
+    if (m.value) lines.push(`▪️ <span class="pill safe">Value</span> ${esc(short(m.value.player))} @${m.value.odd.toFixed(2)} (+${m.value.ev} %)`);
+    if (m.model?.proj) lines.push(`▪️ ≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · score probable ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0][0]}`);
+    const pl = (k) => { const id = m["p" + k]; const won = fin && m.w === id; return `<span class="${fin && !won ? "dim" : ""}"><b>${esc(m["n" + k])}</b>${won ? " ✅" : ""} <span class="dim">${m["r" + k] ? "n°" + m["r" + k] : ""}</span></span>`; };
+    return `<button class="tpost ${live ? "is-live" : ""}" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}">
+    <div class="ptip-top"><span class="ptag">${esc(tag(m.t))} 🎾</span><span class="dim">${esc(roundFr(m.r))} · ${SURF_FR[m.s] || ""}</span>${when}</div>
+    <div class="tp-match">${pl(1)} <span class="dim">–</span> ${pl(2)}</div>
+    ${(m.sty1 || m.sty2) ? `<div class="dim" style="font-size:.76rem">${esc(m.sty1 || "?")} contre ${esc(m.sty2 || "?")}</div>` : ""}
+    ${m.sc ? `<div class="mscore ${live ? "live" : ""}">${esc(m.sc)}</div>` : ""}
+    ${m.liveProb != null ? `<div class="live-prob"><span class="pill live">En direct</span> ${esc(short(m.n1))} <b>${m.liveProb} %</b> · ${esc(short(m.n2))} <b>${100 - m.liveProb} %</b></div>` : ""}
+    ${lines.length && !fin ? `<ul class="plines">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` : ""}
+    ${m.brief && !fin ? `<p class="pwhy">${esc(m.brief)}</p>` : ""}
+    <span class="tp-more">Voir le duel complet →</span></button>`; };
+  return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · mis à jour automatiquement${list.some((m) => m.odds?.fr) ? " · cotes des bookmakers français" : ""}</span></div><div class="tfeed">${list.map(row).join("")}</div></section>`;
 }
 function tournamentsHtml(list) {
   const today = parisToday();
@@ -1160,7 +1189,7 @@ function vVip() {
   <p><button class="btn" type="button" id="vip-login">Se connecter</button></p>
   <p class="dim" style="font-size:.85rem">Les scores, classements, fiches équipes et l'historique complet de nos résultats restent en accès libre. Aucun pronostic ne garantit un gain. Réservé aux plus de 18 ans.</p></section>`;
 }
-const VIEWS = { proposes: vProposes, alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+const VIEWS = { proposes: vProposes, paris: vProposes, alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }

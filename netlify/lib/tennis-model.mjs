@@ -1,5 +1,6 @@
 import { buildTour, eloProb } from "./espn-tennis.mjs";
 import { loadAtp, syncAtp, roundIndex } from "./bdl-atp.mjs";
+import { tennisOdds, findOdds } from "./tennis-odds.mjs";
 
 /* Moteur d'analyse ATP.
    1. Classement Elo général et par surface, recalculé match par match sur deux saisons.
@@ -390,14 +391,18 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   for (const m of cur) if (m.st === "F" || m.st === "R") maxDoneRi[m.t.id] = Math.max(maxDoneRi[m.t.id] ?? -1, m.ri);
   const show = cur.filter((m) => m.st === "L" || m.st === "P" || ((m.st === "F" || m.st === "R") && m.ri >= (maxDoneRi[m.t.id] ?? 0)));
   const surfOf = (m) => E.atp[m.id]?.s || "Hard";
+  // Cotes des bookmakers français et heure exacte des matchs (The Odds API, si la clé est configurée)
+  const frOdds = await tennisOdds("atp", { refresh: false }).catch(() => null);
+  const parisDay = (iso) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date(iso));
   const rows = show.map((m) => {
     const A = byB[m.a], B = byB[m.b];
     const surface = surfOf(m), bestOf = GS.test(m.t.name) ? 5 : 3;
     const fatA = fatigue(st, m.a, m.t.id, m.ri, m.season), fatB = fatigue(st, m.b, m.t.id, m.ri, m.season);
     const pr = A && B ? predict(A, B, { surface, bestOf, avg, fatA, fatB }) : null;
-    const odds = oddsFor(st.odds[m.id], m);
+    const fr = frOdds ? findOdds(frOdds, m.na, m.nb) : null;
+    const odds = fr || oddsFor(st.odds[m.id], m);
     const row = {
-      id: m.id, t: m.t.name, s: surface, r: m.round, d: m.t.start, court: "", bestOf,
+      id: m.id, t: m.t.name, s: surface, r: m.round, d: fr?.commence || m.t.start, day: fr?.commence ? parisDay(fr.commence) : null, court: "", bestOf,
       st: m.st === "L" ? "in_progress" : m.st === "P" ? "scheduled" : "final", live: m.st === "L",
       p1: "b" + m.a, p2: "b" + m.b, n1: m.na, n2: m.nb, ph1: null, ph2: null, r1: A?.rank || null, r2: B?.rank || null,
       w: m.w === "a" ? "b" + m.a : m.w === "b" ? "b" + m.b : null, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "),

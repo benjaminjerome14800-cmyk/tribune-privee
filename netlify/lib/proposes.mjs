@@ -84,6 +84,18 @@ function tennisCands(rows, players, w) {
       add(`h1:+${h}`, `Handicap jeux ${a} +${fmt(h)}`, dd.filter(([d]) => d > -h).reduce((s, [, p]) => s + p, 0));
       add(`h2:+${h}`, `Handicap jeux ${b} +${fmt(h)}`, dd.filter(([d]) => -d > -h).reduce((s, [, p]) => s + p, 0));
     }
+    // Cotes françaises des jeux et handicaps (si disponibles) : on remplace la cote juste par la vraie cote
+    const tot = m.odds?.totals?.list || [], spr = m.odds?.spreads?.list || [];
+    for (const x of out) {
+      if (x.fid !== base.fid || x.odd) continue;
+      const k = x.key, n = Number(k.split(":")[1]);
+      let o = null;
+      if (k.startsWith("go:")) o = tot.find((t) => /over/i.test(t.side) && t.line === n);
+      else if (k.startsWith("gu:")) o = tot.find((t) => /under/i.test(t.side) && t.line === n);
+      else if (k.startsWith("h1:")) o = spr.find((t) => t.who === 1 && t.line === n);
+      else if (k.startsWith("h2:")) o = spr.find((t) => t.who === 2 && t.line === n);
+      if (o?.odd) { x.odd = o.odd; x.book = m.odds.totals?.book || m.odds.spreads?.book || m.odds.book; x.data = "modele+cote"; }
+    }
     // Aces : moyenne par match (12 mois) × durée attendue du match (environ 23 jeux en 2 sets gagnants)
     const ref = m.bestOf === 5 ? 36 : 23;
     for (const [s, pid, name] of [[1, m.p1, a], [2, m.p2, b]]) {

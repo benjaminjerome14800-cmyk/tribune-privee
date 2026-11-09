@@ -6,10 +6,14 @@ import { getStore } from "@netlify/blobs";
 
 const BASE = "https://api.the-odds-api.com/v4";
 const store = () => getStore("tennis-odds");
-const TTL = 3 * 3600e3;
+// Rafraîchissement : toutes les 3 h avec la formule gratuite (500 crédits/mois) ; réglable avec ODDS_TTL_MIN (ex. 30 avec une formule payante).
+const TTL = Number(process.env.ODDS_TTL_MIN || 180) * 60e3;
+// Bookmakers français (région « fr » : Winamax, Betclic, Unibet, PMU, NetBet) ; marchés réglables avec ODDS_MARKETS (ex. h2h,totals,spreads).
+const REGIONS = process.env.ODDS_REGIONS || "fr";
+const MARKETS = process.env.ODDS_MARKETS || "h2h";
 export const oddsEnabled = () => !!(process.env.ODDS_API_KEY || "").trim();
 const key = () => (process.env.ODDS_API_KEY || "").trim();
-const BOOK_PREF = ["betclic", "winamax", "unibet", "unibet_fr", "unibet_eu", "pmu", "parionssport", "pinnacle", "betfair_ex_eu", "williamhill", "marathonbet", "onexbet"];
+const BOOK_PREF = ["winamax_fr", "betclic_fr", "unibet_fr", "pmu_fr", "netbet_fr"];
 
 async function get(path) {
   const r = await fetch(`${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(key())}`);
@@ -34,12 +38,13 @@ export async function tennisOdds(tour, { refresh = true } = {}) {
     const keys = sports.filter((s) => s.active && s.key.startsWith(`tennis_${tour}_`)).map((s) => s.key).slice(0, 3);
     const events = [];
     for (const k of keys) {
-      const list = await get(`/sports/${k}/odds?regions=eu&markets=h2h&oddsFormat=decimal`);
+      const list = await get(`/sports/${k}/odds?regions=${REGIONS}&markets=${MARKETS}&oddsFormat=decimal`);
       for (const e of list) {
         const books = (e.bookmakers || []).map((b) => {
           const m = (b.markets || []).find((x) => x.key === "h2h");
           const o1 = m?.outcomes?.find((o) => o.name === e.home_team)?.price, o2 = m?.outcomes?.find((o) => o.name === e.away_team)?.price;
-          return o1 && o2 ? { key: b.key, title: b.title, o1, o2 } : null;
+          const tot = (b.markets || []).find((x) => x.key === "totals"), spr = (b.markets || []).find((x) => x.key === "spreads");
+          return o1 && o2 ? { key: b.key, title: b.title, o1, o2, totals: tot?.outcomes || null, spreads: spr?.outcomes || null } : null;
         }).filter(Boolean);
         if (books.length) events.push({ id: e.id, sport: k, home: e.home_team, away: e.away_team, commence: e.commence_time, books });
       }
@@ -78,7 +83,9 @@ export function findOdds(data, n1, n2) {
     const best2 = books.reduce((m, b) => (b.b > m.b ? b : m), books[0]);
     // Probabilité « juste » du marché : moyenne des bookmakers, marge retirée
     const fair = books.reduce((s, b) => { const i1 = 1 / b.a, i2 = 1 / b.b; return s + i1 / (i1 + i2); }, 0) / books.length;
-    return { book: pref.title, o1: pref.a, o2: pref.b, best1: { odd: best1.a, book: best1.title }, best2: { odd: best2.b, book: best2.title }, market1: Math.round(fair * 100), nBooks: books.length, at: data.at };
+    return { book: pref.title, o1: pref.a, o2: pref.b, best1: { odd: best1.a, book: best1.title }, best2: { odd: best2.b, book: best2.title }, market1: Math.round(fair * 100), nBooks: books.length, at: data.at, commence: e.commence, fr: true,
+      totals: pref.totals ? { book: pref.title, list: pref.totals.map((o) => ({ side: o.name, line: o.point, odd: o.price })) } : null,
+      spreads: pref.spreads ? { book: pref.title, list: pref.spreads.map((o) => ({ who: same(o.name, n1) ? 1 : 2, line: o.point, odd: o.price })) } : null };
   }
   return null;
 }

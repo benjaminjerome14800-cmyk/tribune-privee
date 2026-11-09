@@ -7,8 +7,12 @@ import { meta } from "../lib/football.mjs";
 export default async () => {
   if (bdlKey()) {
     // ATP complet : matchs, stats de match, cotes (BALLDONTLIE) ; signale s'il y a des matchs en direct
+    // Toutes les 5 minutes s'il y a du direct, sinon toutes les 15 minutes
+    const prev = await meta().get("atpLive", { type: "json" });
+    if (!prev?.live && prev?.t && Date.now() - prev.t < 14 * 60e3) return;
     const st = await syncAtp(7000).catch(() => null);
     if (st) await meta().setJSON("atpLive", { t: Date.now(), live: Object.values(st.matches || {}).some((m) => m.st === "L") });
+    await tennisOdds("atp").catch(() => {}); // cotes françaises + heures des matchs (selon le rythme de la formule)
     return;
   }
   if (!espnAllowed()) return;
@@ -16,4 +20,4 @@ export default async () => {
   for (const t of ["atp", "wta"]) await tennisOdds(t).catch(() => {});
 };
 
-export const config = { schedule: "*/15 * * * *" };
+export const config = { schedule: "*/5 * * * *" };

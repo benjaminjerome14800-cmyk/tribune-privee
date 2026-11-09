@@ -562,3 +562,16 @@ body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,6
 .pwhy{margin:0;color:var(--ink);font-size:.92rem;line-height:1.5}
 .ptip-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
 .pmore summary{cursor:pointer;font-size:.82rem;color:var(--muted)}
+
+/* ---------- Tennis : fil de posts ---------- */
+.tfeed{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.tpost{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;text-align:left}
+.tpost:focus-visible{outline:2px solid var(--clay);outline-offset:2px}
+.tpost.is-live{border-color:color-mix(in srgb,var(--clay) 55%,var(--line))}
+.tpost .ptip-top .mtime{margin-left:auto;font:700 .8rem var(--mono)}
+.tpost .mtime.live{color:var(--clay)}
+.tp-match{font-size:1rem;line-height:1.35}
+.tpost .mscore{font:700 .95rem var(--mono);text-align:left}
+.tp-more{font-size:.78rem;color:var(--muted)}
+@media (hover:hover){#view .tpost:hover{transform:translateY(-3px);box-shadow:0 10px 24px -14px rgba(40,30,10,.35)}}
+#view .tpost{transition:transform .18s ease,box-shadow .18s ease}
