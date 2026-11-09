@@ -51,8 +51,8 @@ export default async () => {
   try { await settlePicks(); } catch {}
   try { await reviewPicks(cards, w); } catch {}
   try { await captureClosing(3); } catch {}
-  let atpRows = [];
-  try { const t = await combined("atp"); if (t?.engine) atpRows = t.today || []; } catch {}
+  let atpRows = [], atpPlayers = [];
+  try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; atpPlayers = t.players || []; } } catch {}
   // Direct : but du non-favori (foot) et break du non-favori (tennis)
   const tStart = Date.now();
   try { await footInPlay(date, cards, publishLiveBet); } catch {}
@@ -70,8 +70,8 @@ export default async () => {
   } catch {}
   try {
     const before = (await import("../lib/proposes.mjs").then((x) => x.getProposes(date))).list.length;
-    const n = await generateProposes(date, cards, atpRows, w, slim, 7000);
-    if (n > before) await pushAll({ title: "Nos paris proposés", body: `${n - before} nouveau${n - before > 1 ? "x" : ""} pari${n - before > 1 ? "s" : ""} très probable${n - before > 1 ? "s" : ""} sur le papier`, url: "/#proposes", tag: "prop-" + date });
+    const n = await generateProposes(date, cards, atpRows, w, slim, 7000, atpPlayers);
+    if (n > before) await pushAll({ title: "Nos paris proposés", body: `${n - before} nouveau${n - before > 1 ? "x" : ""} pari${n - before > 1 ? "s" : ""} proposé${n - before > 1 ? "s" : ""} (buteurs, jeux, aces, buts…)`, url: "/#proposes", tag: "prop-" + date });
   } catch {}
   try { await settleProposes([addDays(date, -3), addDays(date, -2), addDays(date, -1), date]); } catch {}
   try { await generateMatchPicks(date, cards, atpRows, w); } catch {}

@@ -8,7 +8,7 @@ import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
 /* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-09-h";
+export const VERSION = "2026-11-09-i";
 
 export default async () => {
   const keys = {

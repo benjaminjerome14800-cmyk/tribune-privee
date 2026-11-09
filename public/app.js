@@ -816,18 +816,18 @@ const CAT_INFO = {
 };
 function propRow(p) {
   const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;
-  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span><span>${esc(p.sport)} · ${esc(p.league || "")}${p.kickoff && /T\d/.test(p.kickoff) ? " · " + fmtTime(p.kickoff) : ""}</span></div>
+  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span>${p.fam ? `<span class="pill neutral">${{ foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" }[p.fam]}</span>` : ""}<span>${esc(p.sport)} · ${esc(p.league || "")}${p.kickoff && /T\d/.test(p.kickoff) ? " · " + fmtTime(p.kickoff) : ""}</span></div>
   <h3 style="font-size:1.2rem">${esc(p.match)}</h3><div style="font-weight:700">${esc(p.market)}</div>
-  <div class="row"><span class="odds">${p.odd ? Number(p.odd).toFixed(2) : "–"}</span><span>${p.odd ? `cote · elle donne ${Math.round(100 / p.odd)} %` : `cote à relever chez ton bookmaker · cote juste ${String(p.fair).replace(".", ",")}`}${p.value ? ' · <span class="pill safe">Value</span>' : ""}</span>${st}</div>
+  <div class="row"><span class="odds">${p.odd ? Number(p.odd).toFixed(2) : "≥ " + Number(p.fair).toFixed(2)}</span><span>${p.odd ? `cote · elle donne ${Math.round(100 / p.odd)} %` : `<b>cote juste ${String(p.fair).replace(".", ",")}</b> · à jouer si ton bookmaker paie au moins ça`}${p.value ? ' · <span class="pill safe">Value</span>' : ""}</span>${st}</div>
   <button class="btn ghost copybet" type="button" data-copy="${esc(`${p.match} : ${p.market}${p.odd ? " @ " + Number(p.odd).toFixed(2) : ""}`)}">Copier le pari</button>
   ${p.analysis ? `<div class="tip-an">${md(p.analysis)}</div>` : `<p class="dim" style="font-size:.82rem">Analyse en cours de rédaction…</p>`}</article>`;
 }
 function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Les paris qui passent <b>sur le papier</b> : nos chances (modèle et marché réunis) sont d'au moins 72 %, toutes cotes confondues, foot et tennis. Au plus 5 par jour, chacun avec son analyse et son principal risque. Un pari très probable n'est jamais certain.</p></div></div>
-  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${s.avec_cote ? kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement (1 unité)") : ""}</div>` : ""}${errBox("prop")}
-  ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les cotes et les chiffres des matchs du jour sont prêts (au moins 72 % de chances).")}</section>
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Les paris qui passent <b>sur le papier</b>, cherchés dans tous les marchés que nos modèles calculent : buteurs, buts, clean sheet, victoire large au foot ; vainqueur, sets, total de jeux, handicap, tie-break et <b>aces</b> au tennis. Pas de petites cotes : 1,50 minimum. Quand la cote du bookmaker n'est pas connue, on donne la <b>cote juste</b> : joue-le seulement si ton bookmaker paie au moins ça. Un pari probable n'est jamais certain.</p></div></div>
+  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement à 1 unité (cote juste)")}${s.roi_cotes_reelles != null ? kpi((s.roi_cotes_reelles > 0 ? "+" : "") + String(s.roi_cotes_reelles).replace(".", ",") + " %", `rendement aux cotes réelles (${s.avec_cote})`) : ""}</div>` : ""}${errBox("prop")}
+  ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les chiffres des matchs du jour sont prêts.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
 }
 function vParis() {
