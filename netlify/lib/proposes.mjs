@@ -110,9 +110,9 @@ function tennisCands(rows, players, w) {
 
 const VERIFY = `Tu es l'analyste en chef de Jeu Décisif. On te soumet un pari (simple ou combiné de 2 ou 3 sélections) et toutes les données statistiques de chaque match.
 Vérifie chaque sélection une par une : les chiffres la soutiennent-ils nettement ? Cherche activement ce qui pourrait la faire perdre : forme récente, échantillon trop petit, absences, styles de jeu, fatigue, confrontations, données manquantes ou contradictoires.
-Sois exigeant : au moindre doute sérieux sur UNE sélection, refuse le pari entier. N'invente aucune donnée.
+Refuse si les données CONTREDISENT une sélection (forme, niveau, échantillon trop petit, données manquantes sur le point clé) : un seul point faible net suffit à refuser. En revanche, le simple aléa normal du sport n'est pas une raison de refuser : tous les paris en ont. Juge si, sur le papier, la sélection a nettement plus de chances de passer que d'échouer. N'invente aucune donnée.
 Réponds UNIQUEMENT avec un objet JSON : {"verdict":"publier" ou "refuser","confiance":"élevée" ou "moyenne" ou "faible","analyse":"en français, 100 à 180 mots : une puce '- ' par sélection avec les chiffres décisifs, puis une ligne '**Risque :** …'","pourquoi":"2 ou 3 phrases simples, sans jargon, qui disent pourquoi ça doit passer (comme un parieur expert l'expliquerait à un ami)","raison_refus":"une phrase si refus"}
-Pour une ÉCHELLE (plusieurs paliers sur le même joueur ou le même match, chacun étant un pari séparé avec une mise décroissante) : vérifie surtout le premier palier, les suivants sont des paris plus risqués assumés avec une petite mise.`;
+Pour une ÉCHELLE (plusieurs paliers sur le même joueur ou le même match, chacun étant un pari séparé avec une mise décroissante) : juge UNIQUEMENT le premier palier ; les paliers suivants sont volontairement risqués (mise faible) et ne sont pas une raison de refuser.`;
 
 /* Licences françaises (ANJ) : on n'affiche que ces bookmakers */
 const FR_BOOKS = /betclic|winamax|unibet|pmu|parions|zebet|bwin|pokerstars|genybet|netbet|feelingbet|vbet|olybet|barri/i;
@@ -193,7 +193,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
       v = JSON.parse(text.slice(a, b + 1));
     } catch { break; } // budget IA atteint ou réponse illisible : on réessaie au prochain passage
     dirty = true;
-    if (v?.verdict === "publier" && v.confiance === "élevée" && v.analyse) {
+    if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) {
       day.list.push({ id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), stake: p.ladder ? null : stakeFor(Math.round(p.prob * 100)), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
       for (const l of p.legs) { usedLeg.add(`${l.fid}:${l.key}`); fixCount[l.fid] = (fixCount[l.fid] || 0) + 1; }
     } else { day.rejected.push(sig(p.legs)); (day.why ||= []).unshift({ pari: p.legs.map((l) => `${l.match} : ${l.market} (${l.prob} %)`).join(" + "), verdict: v?.verdict, confiance: v?.confiance, raison: v?.raison_refus || null }); day.why = day.why.slice(0, 15); }
