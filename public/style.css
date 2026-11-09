@@ -550,3 +550,15 @@ body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,6
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (max-width:640px){.head.hero{padding:20px 16px 110px;min-height:0}.head.hero > div:first-child{max-width:100%}.hero-art{width:78%;right:-6px;bottom:-8px;opacity:.95}}
 @media (prefers-reduced-motion:reduce){.hero-art *,#view > *{animation:none !important}.hero-values .line{stroke-dashoffset:0}}
+
+/* ---------- Paris proposés : format court ---------- */
+.ptip{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:grid;gap:8px}
+.ptip.won{border-color:color-mix(in srgb,var(--win,#1f6b3a) 45%,var(--line))}.ptip.lost{opacity:.85}
+.ptip-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.8rem}
+.ptag{font-weight:800;color:var(--clay)}
+.ptip-match{font:700 1.08rem var(--display)}
+.plines{list-style:none;margin:0;padding:0;display:grid;gap:4px;font:600 .98rem/1.45 var(--body)}
+.plines .combo-tot{margin-top:4px;padding-top:6px;border-top:1px dashed var(--line2)}
+.pwhy{margin:0;color:var(--ink);font-size:.92rem;line-height:1.5}
+.ptip-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
+.pmore summary{cursor:pointer;font-size:.82rem;color:var(--muted)}

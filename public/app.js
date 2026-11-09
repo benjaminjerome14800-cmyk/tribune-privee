@@ -837,7 +837,7 @@ function summary(bets) {
   return { n: done.length, rate: done.length ? Math.round((won / done.length) * 100) : 0, bal, roi: staked ? (bal / staked) * 100 : 0 };
 }
 function tipCard(t) {
-  return `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">${esc(t.bet)}</div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`;
+  return `<article class="tip ${t.cat}"><div class="row"><span class="pill ${t.cat}">${LABEL[t.cat]}</span><span>${esc(t.sport)} · ${fmtDay(t.date)}</span></div>${t.author === "Agent IA" ? `<span class="ai-tag">${I.spark}<span>Pari publié par l'agent IA</span></span>` : ""}<h3 style="font-size:1.3rem">${esc(t.match)}</h3>${t.auto?.selections?.length > 1 ? `<ul class="legs">${t.auto.selections.map((x) => `<li><b>${esc(x.market)}</b> · ${esc(x.match)} · ${x.odd.toFixed(2)} <span class="dim">(${x.prob} %)</span></li>`).join("")}</ul>` : `<div style="font-weight:700">▪️ ${esc(t.bet)} @${Number(t.odds).toFixed(2)} <span class="dim">(${{ safe: "1,5 %", medium: "1 %", fun: "0,5 %" }[t.cat] || "1 %"})</span></div>`}<div class="row"><span class="odds">${Number(t.odds).toFixed(2)}</span><span>${t.prob != null ? `<b style="color:var(--ink)">${t.prob} %</b> de chances selon nos analyses · ` : ""}cote : ${Math.round(100 / t.odds)} %</span></div><button class="btn ghost copybet" type="button" data-copy="${esc(betText(t))}">Copier le pari</button>${t.analysis ? `<div class="tip-an">${md(t.analysis)}</div>` : ""}${t.proofAt ? `<button class="proof-btn" data-proof="${proofUrl(t)}" type="button"><img src="${proofUrl(t)}" alt="Capture du pari" loading="lazy">Voir la capture du pari</button>` : ""}</article>`;
 }
 const CAT_INFO = {
   safe: ["Safe", "Cote de 1,15 à 1,69", "Au moins 62 % de chances", "2 unités"],
@@ -847,21 +847,31 @@ const CAT_INFO = {
   live: ["Direct", "Cote en direct", "Après un but ou un break du non favori", "0,5 unité"],
 };
 const FAM = { foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" };
+const pct = (x) => String(x).replace(".", ",") + " %";
+const oddTxt = (o, known) => known ? "@" + Number(o).toFixed(2) : "cote mini " + Number(o).toFixed(2);
 function propRow(p) {
   if (!p.legs) return "";
-  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}</span>`;
-  const legSt = (l) => l.status === "won" ? ' <span class="st-won">✓</span>' : l.status === "lost" ? ' <span class="st-lost">✗</span>' : l.status === "void" ? ' <span class="dim">(annulé)</span>' : "";
-  const odd = p.odd || p.fair;
-  return `<article class="tip safe"><div class="row"><span class="pill safe">${p.prob} % de chances</span><span class="pill neutral">${p.legs.length > 1 ? `Combiné ${p.legs.length}` : "Simple"}</span><span class="pill neutral">Vérifié · confiance ${esc(p.confiance || "")}</span></div>
-  <ul class="legs">${p.legs.map((l) => `<li><b>${esc(l.market)}</b> · ${esc(l.match)} <span class="dim">(${FAM[l.fam] || l.sport} · ${l.prob} %${l.odd ? " · cote " + Number(l.odd).toFixed(2) : " · cote juste " + Number(l.fair).toFixed(2)})</span>${legSt(l)}</li>`).join("")}</ul>
-  <div class="row"><span class="odds">${p.odd ? "" : "≥ "}${Number(odd).toFixed(2)}</span><span>${p.odd ? "cote" : "cote minimum à obtenir chez ton bookmaker"}</span>${st}</div>
-  <button class="btn ghost copybet" type="button" data-copy="${esc(p.legs.map((l) => `${l.match} : ${l.market}`).join(" + "))}">Copier le pari</button>
-  <div class="tip-an">${md(p.analysis || "")}</div></article>`;
+  const mark = (st) => st === "won" ? ' <span class="st-won">✅</span>' : st === "lost" ? ' <span class="st-lost">✖️</span>' : st === "void" ? ' <span class="dim">(annulé)</span>' : "";
+  const sport = [...new Set(p.legs.map((l) => l.sport))].map((x) => x === "Tennis" ? "#Tennis 🎾" : "#Foot ⚽").join(" ");
+  const where = [...new Set(p.legs.map((l) => l.league).filter(Boolean))].slice(0, 2).join(" · ");
+  const book = (l) => l.book ? ` – ${esc(l.book)}` : "";
+  let lines;
+  if (p.ladder) lines = p.legs.map((l) => `<li>▪️ ${esc(l.market)} ${oddTxt(l.odd || l.fair, !!l.odd)} <b>(${pct(l.stake)})</b>${book(l)}${mark(l.status)}</li>`).join("");
+  else if (p.legs.length === 1) { const l = p.legs[0]; lines = `<li>▪️ ${esc(l.market)} ${oddTxt(p.odd || p.fair, !!p.odd)} <b>(${pct(p.stake || 1)})</b>${book(l)}${mark(p.status)}</li>`; }
+  else lines = `${p.legs.map((l) => `<li>▪️ ${esc(l.market)} <span class="dim">${l.odd ? "@" + Number(l.odd).toFixed(2) : ""}</span>${mark(l.status)}</li>`).join("")}<li class="combo-tot">Combiné ${oddTxt(p.odd || p.fair, !!p.odd)} <b>(${pct(p.stake || 1)})</b>${mark(p.status)}</li>`;
+  const why = p.pourquoi || String(p.analysis || "").replace(/\*\*Risque :\*\*[\s\S]*/, "").replace(/[-*#]/g, " ").replace(/\s+/g, " ").trim().slice(0, 260);
+  const copy = p.ladder ? p.legs.map((l) => `${l.market} ${oddTxt(l.odd || l.fair, !!l.odd)} (${pct(l.stake)})`).join("\n") : `${p.legs.map((l) => l.market).join(" + ")} ${oddTxt(p.odd || p.fair, !!p.odd)} (${pct(p.stake || 1)})`;
+  return `<article class="ptip ${p.status}"><div class="ptip-top"><span class="ptag">${sport}</span><span class="dim">${esc(where)}</span>${p.ladder ? '<span class="pill neutral">Échelle</span>' : p.legs.length > 1 ? `<span class="pill neutral">Combiné ${p.legs.length}</span>` : ""}</div>
+  <div class="ptip-match">${esc([...new Set(p.legs.map((l) => l.match))].join(" · "))}</div>
+  <ul class="plines">${lines}</ul>
+  <p class="pwhy">${esc(why)}</p>
+  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · vérifié par l'analyse complète</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
+  <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Des paris qui passent <b>sur le papier</b>, en simple ou en combiné de 2 ou 3. Tous les marchés sont étudiés (buts, buteurs, clean sheet, jeux, sets, tie-break, aces…). Chaque pari est <b>vérifié par une analyse complète</b> avant d'être publié : au moindre doute, il est écarté. Quand la cote n'est pas connue, on donne la cote minimum à obtenir. Rien n'est certain, mais rien n'est publié à la légère.</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Des paris qui passent <b>sur le papier</b>, en simple ou en combiné de 2 ou 3. Tous les marchés sont étudiés (buts, buteurs, clean sheet, jeux, sets, tie-break, aces…). Chaque pari est <b>vérifié par une analyse complète</b> avant d'être publié : au moindre doute, il est écarté. Format : ▪️ pari, cote, <b>(mise conseillée en % de ta bankroll)</b>, bookmaker. Quand la cote n'est pas connue, on donne la cote minimum à obtenir. Rien n'est certain, mais rien n'est publié à la légère.</p></div></div>
   <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
   <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
     <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
@@ -870,7 +880,7 @@ function vProposes() {
     <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
     <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
   </ul></details>
-  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement à 1 unité (cote juste)")}${s.roi_cotes_reelles != null ? kpi((s.roi_cotes_reelles > 0 ? "+" : "") + String(s.roi_cotes_reelles).replace(".", ",") + " %", `rendement aux cotes réelles (${s.avec_cote})`) : ""}</div>` : ""}${errBox("prop")}
+  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises conseillées")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bankroll depuis le départ")}</div>` : ""}${errBox("prop")}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Ils arrivent dès que les chiffres des matchs du jour sont prêts.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
 }
@@ -1093,6 +1103,7 @@ function comBox() {
   <div class="kpis">${kpi(c.channels.telegram ? (acc?.telegram?.abonnes ?? "✓") : "–", c.channels.telegram ? "abonnés Telegram" : "Telegram non branché")}${kpi(c.channels.x ? (acc?.x?.abonnes ?? "✓") : "–", c.channels.x ? "abonnés X" : "X non branché")}${kpi(kits.length, "kits rédigés (7 j)")}</div>
   ${c.last?.err ? `<p class="st-lost" style="font-size:.85rem">Dernier passage : ${esc(c.last.err)}</p>` : c.last ? `<p class="dim" style="font-size:.8rem">Dernier passage : ${fmtTime(c.last.t)}</p>` : ""}
   <div class="row-actions" style="margin:.5rem 0 1rem"><button class="btn" data-com="matin">Rédiger et publier le programme</button><button class="btn ghost" data-com="soir">Bilan du soir</button><button class="btn ghost" data-com="semaine">Bilan de la semaine</button>${c.channels.telegram || c.channels.x ? '<button class="btn ghost" data-comcheck="1">Vérifier les comptes</button>' : ""}</div>
+  ${(c.posts || []).length ? `<h3 style="margin:.4rem 0">Posts des paris (aujourd'hui)</h3>${c.posts.map((p) => `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${p.kind === "resultat" ? "Résultat" : "Nouveau pari"} · ${fmtTime(p.t)} · Telegram : ${pubState(p.published?.telegram, c.channels.telegram)} · X : ${pubState(p.published?.x, c.channels.x)}</b><button class="btn ghost" type="button" data-copy="${esc(p.text)}">Copier</button></div><pre class="com-text">${esc(p.text)}</pre></div>`).join("")}<h3 style="margin:.8rem 0 .4rem">Kits du jour</h3>` : ""}
   ${kits.length ? kits.map((k, i) => `<details class="ai-details" ${i === 0 ? "open" : ""}><summary>${KIND[k.kind] || k.kind} · ${fmtDay(k.date)} · Telegram : ${pubState(k.published?.telegram, c.channels.telegram)} · X : ${pubState(k.published?.x, c.channels.x)}</summary>
     ${[["X", k.x], ["Telegram", k.telegram], ["Instagram : légende", k.instagram?.legende], ["Instagram : textes des visuels", (k.instagram?.visuels || []).map((v, j) => `${j + 1}. ${v}`).join("\n")], ["TikTok : accroche + script", `${k.tiktok?.accroche || ""}\n\n${k.tiktok?.script || ""}`], ["TikTok : légende", k.tiktok?.legende]].map(([t, v]) => v ? `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${t}</b><button class="btn ghost" type="button" data-copy="${esc(v)}">Copier</button></div><pre class="com-text">${esc(v)}</pre></div>` : "").join("")}
   </details>`).join("") : empty("Aucun kit pour l'instant.", "Le premier arrive au prochain passage de l'agent (toutes les heures).")}

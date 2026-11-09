@@ -4,6 +4,7 @@ import { analyse, aiEnabled } from "./ai.mjs";
 import { todayBriefs } from "./tennis-ai.mjs";
 import { valueDay, valueSummary } from "./valtrack.mjs";
 import { combined } from "../functions/tennis.mjs";
+import { getProposes, proposesSummary } from "./proposes.mjs";
 
 /* Agent communication de Jeu Décisif.
    - Chaque jour : « programme du jour » (matin) et « bilan du soir » ; le lundi en plus, le bilan de la semaine.
@@ -144,7 +145,7 @@ export async function comStatus() {
   for (const k of keys.filter((k) => k.startsWith("kit:")).slice(0, 12)) kits.push(await store().get(k, { type: "json" }));
   const acc = [];
   for (const k of keys.filter((k) => k.startsWith("acc:")).slice(0, 14)) acc.push(await store().get(k, { type: "json" }));
-  return { channels: { telegram: telegramOn(), x: xOn() }, kits: kits.filter(Boolean), comptes: acc.filter(Boolean), last: await store().get("last", { type: "json" }) };
+  return { channels: { telegram: telegramOn(), x: xOn() }, kits: kits.filter(Boolean), comptes: acc.filter(Boolean), posts: await recentPosts(), last: await store().get("last", { type: "json" }) };
 }
 
 /** Ce qu'il reste à faire maintenant (heure de Paris) : programme dès 8 h, bilan dès 21 h 30, bilan de la semaine le lundi. */
@@ -155,6 +156,57 @@ export async function comTick() {
   if (h >= 21.5 && !(await has("soir"))) { await runCom("soir"); done.push("soir"); }
   if (now.getDay() === 1 && h >= 10 && !(await has("semaine"))) { await runCom("semaine"); done.push("semaine"); }
   if (!(await store().get(`acc:${date}`)) && (telegramOn() || xOn())) { await checkAccounts(); done.push("comptes"); }
+  try { const y = new Date(Date.now() - 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" }); if (await postBets([y, date])) done.push("posts"); } catch {}
   await store().setJSON("last", { t: Date.now(), done });
   return done;
 }
+
+
+/* ---------- Un post par pari (format court), puis le résultat ✅ / ✖️ ---------- */
+const pctTxt = (x) => String(x).replace(".", ",") + " %";
+const oTxt = (o, known) => (known ? "@" + Number(o).toFixed(2) : "cote mini " + Number(o).toFixed(2));
+function betLines(p, withMarks) {
+  const mk = (st) => (!withMarks ? "" : st === "won" ? " ✅" : st === "lost" ? " ✖️" : st === "void" ? " (annulé)" : "");
+  const bk = (l) => (l.book ? ` – ${l.book}` : "");
+  if (p.ladder) return p.legs.map((l) => `▪️ ${l.market} ${oTxt(l.odd || l.fair, !!l.odd)} (${pctTxt(l.stake)})${bk(l)}${mk(l.status)}`);
+  if (p.legs.length === 1) return [`▪️ ${p.legs[0].market} ${oTxt(p.odd || p.fair, !!p.odd)} (${pctTxt(p.stake || 1)})${bk(p.legs[0])}${mk(p.status)}`];
+  return [...p.legs.map((l) => `▪️ ${l.market}${mk(l.status)}`), `Combiné ${oTxt(p.odd || p.fair, !!p.odd)} (${pctTxt(p.stake || 1)})${mk(p.status)}`];
+}
+function betPost(p, result) {
+  const tag = [...new Set(p.legs.map((l) => (l.sport === "Tennis" ? "#Tennis 🎾" : "#Foot ⚽")))].join(" ");
+  const where = [...new Set(p.legs.map((l) => l.league).filter(Boolean))].slice(0, 1).join("");
+  const head = `${tag}${where ? " · " + where : ""}`;
+  const match = [...new Set(p.legs.map((l) => l.match))].join(" · ");
+  const lines = betLines(p, result).join("\n");
+  const why = result ? (p.status === "won" || (p.ladder && p.legs.some((l) => l.status === "won")) ? "Validé ✔️ Le détail et notre bilan complet sont sur le site." : "Pas passé cette fois. Tout est suivi et affiché sur le site, gagné comme perdu.") : (p.pourquoi || "");
+  const link = `${SITE()}/#proposes`;
+  const tg = `${head}\n${match}\n\n${lines}\n\n${why}\n\n📊 ${link}\n\n${PREVENTION}`;
+  let x = `${head}\n\n${lines}\n\n${why}`;
+  const tail = `\n\n${link}\n${PREV_SHORT}`;
+  if (x.length + tail.length > 280) x = x.slice(0, 280 - tail.length - 1).replace(/\s+\S*$/, "") + "…";
+  return { tg, x: x + tail };
+}
+async function publishPost(kind, p, post) {
+  const res = { t: Date.now(), kind, id: p.id, text: post.tg, x: post.x, published: {} };
+  if (telegramOn()) res.published.telegram = await sendTelegram(post.tg).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 160) }));
+  if (xOn()) res.published.x = await postX(post.x).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 160) }));
+  const k = `posts:${parisDate()}`;
+  const list = (await store().get(k, { type: "json" })) || [];
+  list.unshift(res); await store().setJSON(k, list.slice(0, 40));
+}
+/** Publie chaque nouveau pari proposé, et le résultat de chaque pari réglé (une seule fois chacun). */
+export async function postBets(dates) {
+  const done = (await store().get("posted", { type: "json" })) || {};
+  let n = 0;
+  for (const date of dates) {
+    for (const p of (await getProposes(date)).list || []) {
+      if (!p.legs) continue;
+      if (!done["b:" + p.id] && p.status === "pending") { await publishPost("pari", p, betPost(p, false)); done["b:" + p.id] = Date.now(); n++; }
+      if (done["b:" + p.id] && !done["r:" + p.id] && p.status !== "pending" && p.status !== "void") { await publishPost("resultat", p, betPost(p, true)); done["r:" + p.id] = Date.now(); n++; }
+    }
+  }
+  const keep = Object.entries(done).filter(([, t]) => t > Date.now() - 10 * 864e5);
+  if (n) await store().setJSON("posted", Object.fromEntries(keep));
+  return n;
+}
+export async function recentPosts() { return (await store().get(`posts:${parisDate()}`, { type: "json" })) || []; }

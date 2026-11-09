@@ -3,6 +3,7 @@ import { buildCards, slim } from "../lib/report.mjs";
 import { modelWeight } from "../lib/calibration.mjs";
 import { generateProposes, getProposes } from "../lib/proposes.mjs";
 import { pushAll } from "../lib/push.mjs";
+import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
 
 /* « Nos paris proposés » : toutes les 10 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
@@ -16,6 +17,7 @@ export default async () => {
   try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; players = t.players || []; } } catch {}
   const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, 17000, players);
   await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
+  if (n > before) await postBets([date]).catch(() => {}); // publié tout de suite sur Telegram / X
   if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} vérifié${n - before > 1 ? "s" : ""} par l'analyse complète`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
 };
 
