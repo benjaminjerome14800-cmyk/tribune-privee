@@ -14,6 +14,7 @@ export default async (req) => {
     liveRefresh: LIVE_REFRESH((await quota()).limit),
     open: accessOpen(),
     telegram: process.env.TELEGRAM_URL || "",
+    price: (process.env.VIP_PRICE || "").slice(0, 20), // prix affiché sur l'offre (ex. « 19 € »), vide = non affiché
     theme: await currentTheme().catch(() => null),
   });
 };

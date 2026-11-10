@@ -108,28 +108,32 @@ function renderNav() {
   const map = { equipe: "equipes", joueur: "joueurs" };
   const cur = map[top] || top;
   const navList = isPublic()
-    ? [["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["Football"], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["vip", "Espace membres", I.spark]]
+    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["Football"], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart]]
     : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
-  $("#nav").innerHTML = navList.map((n) => n.length === 1
-    ? `<div class="nav-group">${n[0]}</div>`
-    : `<a class="nav-item" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}${n[0] === "alertes" && unseen() ? `<span class="count">${unseen()}</span>` : ""}</a>`).join("");
+  const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /foot/i.test(g) ? "g-foot" : "g-values");
+  const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
+  const curG = groups.find((g) => g.items.some((n) => n[0] === cur)) || groups[0];
+  $("#nav").innerHTML = groups.map((g) => `${g.name ? `<div class="nav-group ${gcls(g.name)}">${g.name}</div>` : ""}${g.items.map((n) =>
+    `<a class="nav-item ${g === curG ? "cur-g" : ""}" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}${n[0] === "alertes" && unseen() ? `<span class="count">${unseen()}</span>` : ""}</a>`).join("")}`).join("");
+  let sw = $("#sportsw"); if (!sw) { sw = document.createElement("div"); sw.id = "sportsw"; sw.className = "sportsw"; sw.setAttribute("role", "navigation"); sw.setAttribute("aria-label", "Rubriques"); $("#nav").before(sw); }
+  sw.innerHTML = groups.filter((g) => g.name && g.items.length).map((g) => `<a class="${gcls(g.name)}" href="#${g.items[0][0]}" aria-current="${g === curG}">${esc(g.name)}</a>`).join("");
   const st = S.status?.sync;
   $("#side-foot").innerHTML = `${S.theme?.team ? `<div class="theme-note"><i style="background:var(--gold)"></i><i style="background:var(--gold2,var(--gold))"></i><span>Aux couleurs du favori de la Ligue des champions : <b>${esc(S.theme.team.name)}</b></span></div>` : ""}${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
   ${S.me?.role === "public" ? `<button class="btn ghost" id="login-btn" type="button">Connexion</button>` : S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
 }
 
 function parseHash() {
-  const h = decodeURIComponent(location.hash.slice(1)) || (S.me?.role === "public" ? "tennis" : "tennis");
+  const h = decodeURIComponent(location.hash.slice(1)) || (S.me?.role === "public" ? "accueil" : "proposes");
   const [view, ...rest] = h.split("-");
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
   const { view, param } = parseHash();
-  S.view = VIEWS[view] ? view : isPublic() ? "tennis" : "proposes";
+  S.view = VIEWS[view] ? view : isPublic() ? "accueil" : "proposes";
   S.param = param;
   if (isPublic() && !PUBLIC_VIEWS.has(S.view)) { S.locked = S.view; S.view = "vip"; } else S.locked = null;
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
@@ -139,9 +143,9 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { tennis: "tennis", tournois: "tennis", alertes: "tennis", agent: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", agent: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
 const ART = {
-  tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9733f"/><stop offset="1" stop-color="#b9532a"/></linearGradient></defs>
+  tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
     <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" opacity=".95"><path d="M70 196 L130 40 L300 40 L360 196 Z"/><path d="M92 196 L146 40 M338 196 L284 40"/><path d="M113 118 L317 118"/><path d="M134 66 L296 66"/><path d="M215 66 L215 118"/><path d="M215 118 L215 196"/></g>
     <g><path d="M96 104 L334 104" stroke="#2b2b2b" stroke-width="3"/><path d="M96 104 L96 86 L334 86 L334 104" fill="none" stroke="#f4f1ea" stroke-width="2"/><path d="M100 88 L330 88" stroke="#000" stroke-opacity=".25" stroke-width="14" stroke-dasharray="2 4"/></g>
@@ -155,7 +159,7 @@ const ART = {
     <g class="ball"><circle cx="150" cy="140" r="15" fill="#fff" stroke="#1d1d1d" stroke-width="1.5"/><path d="M150 133 l6 4.5 -2.5 7 h-7 l-2.5 -7 Z" fill="#1d1d1d"/><path d="M150 125 V133 M156 137.5 l7 -2.5 M153.5 144.5 l4.5 6 M146.5 144.5 l-4.5 6 M144 137.5 l-7 -2.5" stroke="#1d1d1d" stroke-width="1.3"/></g></svg>`,
   values: `<svg viewBox="0 0 360 200" aria-hidden="true">
     <g transform="rotate(-8 230 110)"><rect x="120" y="40" width="210" height="120" rx="14" fill="#fff" stroke="#e1d6bf" stroke-width="2"/><path d="M120 92 h210" stroke="#e1d6bf" stroke-dasharray="6 6" stroke-width="2"/><circle cx="120" cy="92" r="9" fill="var(--bg,#f5f2ea)"/><circle cx="330" cy="92" r="9" fill="var(--bg,#f5f2ea)"/>
-    <rect x="140" y="56" width="90" height="10" rx="5" fill="#1f6b3a"/><rect x="140" y="72" width="60" height="8" rx="4" fill="#d2cab8"/><text x="312" y="76" text-anchor="end" font-family="Fraunces,serif" font-weight="700" font-size="22" fill="#c4572a">2,35</text>
+    <rect x="140" y="56" width="90" height="10" rx="5" fill="#1f6b3a"/><rect x="140" y="72" width="60" height="8" rx="4" fill="#d2cab8"/><text x="312" y="76" text-anchor="end" font-family="Big Shoulders Display,Impact,sans-serif" font-weight="700" font-size="22" fill="#c4572a">2,35</text>
     <path class="line" d="M140 146 L176 128 L204 136 L240 112 L272 118 L312 102" fill="none" stroke="#1f6b3a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="312" cy="102" r="6" fill="#1f6b3a"/></g>
     <g class="spark" fill="#e3b341"><path d="M80 50 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4Z"/><path d="M96 140 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3Z"/><path d="M345 30 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3Z"/></g></svg>`,
 };
@@ -257,7 +261,7 @@ async function pollTennisLive() {
     if ((r.matches || []).some((m) => m.st !== "final" && !known.has(String(m.id)))) reload = true; // nouveaux matchs programmés
     S.tLiveAt = r.at || Date.now();
     if (reload) { lastTennis = Date.now(); load("tnatp", async () => { S.tennis.atp = await api("/api/tennis?tour=atp"); }, true); }
-    else if (S.view === "tennis" && S.tTab === "jour" && !document.querySelector("#modal:not([hidden])")) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+    else if ((S.view === "accueil" || (S.view === "tennis" && S.tTab === "jour")) && !document.querySelector("#modal:not([hidden])")) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   } catch {}
   tLiveBusy = false;
 }
@@ -265,7 +269,8 @@ setInterval(() => {
   if (document.hidden || !S.me) return;
   const every = Math.max(20, S.live?.refresh || S.me.liveRefresh || 60) * 1000;
   if (S.view === "direct" && Date.now() - lastLive > every) { lastLive = Date.now(); loadLive(true); }
-  if (S.view === "tennis" && S.tTab === "jour" && !(S.param || "").includes("~")) {
+  if ((S.view === "accueil" || (S.view === "tennis" && S.tTab === "jour")) && !(S.param || "").includes("~")) {
+    if (S.view === "accueil") S.tour = "atp";
     const d = S.tennis[S.tour], anyLive = (d?.today || []).some((m) => m.live || m.st === "in_progress");
     if (Date.now() - lastTennis > 5 * 60e3) { lastTennis = Date.now(); lastTLive = Date.now(); load("tn" + S.tour, async () => { S.tennis[S.tour] = await api(`/api/tennis?tour=${S.tour}`); }, true); }
     else if (S.tour === "atp" && d?.engine && Date.now() - lastTLive > (anyLive ? 20e3 : 60e3)) { lastTLive = Date.now(); pollTennisLive(); }
@@ -324,6 +329,7 @@ const LOADERS = {
   equipe: () => S.param && !S.team[S.param] && loadTeam(S.param),
   joueurs: () => !S.top[S.league] && loadTop(S.league),
   buteurs: () => { if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); if (!S.top[S.league]) loadTop(S.league); },
+  accueil: () => { if (!S.tennis.atp) loadTennis("atp"); if (!S.bets) loadBets(); },
   tennis: () => {
     const [t, id] = (S.param || "").split("~");
     if (t) S.tour = t;
@@ -717,7 +723,7 @@ function valuesPage(d) {
   return `${d.values?.length ? valuesHtml(d.values, false) : empty("Aucune value pour l'instant.", "Une value apparaît quand notre estimation × la cote dépasse 1,05 sur un match à venir. Pas de value = pas de pari.")}
   <div class="notice"><div><b>Comment lire une value.</b> On compare nos chances (60 % modèle Elo de la saison, 40 % marché) à ce que paie la cote. Une value n'est pas une certitude : elle n'a de sens que répétée sur beaucoup de paris. Cotes relevées ${d.oddsAt ? "à " + new Date(d.oddsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "toutes les 3 heures"}, à vérifier chez ton bookmaker.</div></div>`;
 }
-function tennisToday(list) {
+function tennisRowFn() {
   const tag = (t) => "#" + String(t || "").replace(/^(bybit|nitto|rolex|mutua|bnp paribas|western & southern|national bank|hsbc|cinch|terra wortmann|libema|rothesay|lexus|boss|gonet|mubadala|abierto|open de)\s+/i, "").replace(/[^\p{L}\p{N}]+/gu, "");
   const short = (n) => String(n || "").split(" ").slice(-1)[0];
   const today = parisToday(), tomorrow = shiftDay(today, 1);
@@ -755,6 +761,11 @@ function tennisToday(list) {
     ${lines.length && !fin ? `<ul class="plines">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` : ""}
     ${m.brief && !fin ? `<p class="pwhy">${esc(m.brief)}</p>` : ""}
     <span class="tp-more">Voir l'analyse du match →</span></button>`; };
+  return { row, isLive, dayLabel };
+}
+const tennisRows = (list) => { const { row } = tennisRowFn(); return list.map(row).join(""); };
+function tennisToday(list) {
+  const { row, isLive, dayLabel } = tennisRowFn();
   // Groupes : en direct, puis par jour (heure de Paris), puis horaire à venir, puis terminés
   const groups = [];
   const push = (title, items, cls = "") => { if (items.length) groups.push(`<h3 class="tday ${cls}">${title}<span class="n">${items.length}</span></h3><div class="tfeed">${items.map(row).join("")}</div>`); };
@@ -1239,13 +1250,47 @@ function vAdmin() {
   ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.label)}</td><td class="mono">${fmtDay(c.expires)}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
-function vVip() {
-  return `<section class="prose"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
-  <p>Cette partie du site (rapport IA du jour, paris du moment, analyses des buteurs, agent IA, values et duels tennis) est réservée aux membres.</p>
-  <p><button class="btn" type="button" id="vip-login">Se connecter</button></p>
-  <p class="dim" style="font-size:.85rem">Les scores, classements, fiches équipes et l'historique complet de nos résultats restent en accès libre. Aucun pronostic ne garantit un gain. Réservé aux plus de 18 ans.</p></section>`;
+const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+function offerBox() {
+  const tg = S.me?.telegram;
+  return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">pour 30 jours</span></div>` : ""}
+  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Les alertes pendant les matchs</li><li>Un seul paiement, aucun renouvellement automatique</li></ul>
+  ${tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours.</small>` : ""}
+  <button type="button" class="${tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button></div>`;
 }
-const VIEWS = { proposes: vProposes, paris: vProposes, alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+function vAccueil() {
+  const d = S.tennis.atp, list = d?.today || [];
+  const pick = [...list.filter((m) => m.live || m.st === "in_progress"), ...list.filter((m) => m.st === "scheduled" && m.day), ...list.filter((m) => m.st === "scheduled" && !m.day), ...list.filter((m) => m.st === "final")].slice(0, 3);
+  const sm = S.bets ? summary(S.bets) : null;
+  const tg = S.me?.telegram;
+  return `<div class="lp">
+  <section class="lp-hero"><span class="eyebrow">Tennis ATP et football · tous les jours</span>
+    <h1>Chaque match, lu avant le premier point.</h1>
+    <p>Les chances de chaque joueur, le score le plus probable et une analyse écrite. Les scores suivent les matchs en direct, sans recharger la page.</p>
+    <div class="lp-cta">${tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Débloquer les analyses</a>` : `<a class="btn" href="#vip">Débloquer les analyses</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
+  </section>
+  <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport f" href="#direct"><b>Football</b><span>Scores en direct et classements</span></a></div>
+  <section class="lp-sec"><h2>En ce moment sur le circuit</h2>
+    <div class="lp-feed">${!d ? skel(2) : pick.length ? `<div class="tfeed">${tennisRows(pick)}</div>` : empty("Pas de match aujourd'hui dans les tournois suivis.")}
+      <div class="lp-lock"><span class="lk">${LOCK} Pari proposé · membres</span><i style="width:86%"></i><i style="width:60%"></i><i style="width:74%"></i>
+      <p>Les chances de chaque joueur, le pari proposé, la cote et la mise conseillée sont réservés aux membres.</p><a href="#vip">Débloquer</a></div>
+    </div>
+    <a class="linkish" href="#tennis" style="color:var(--ink);font-weight:700">Tous les matchs du jour →</a>
+  </section>
+  <section class="lp-sec"><h2>Nos résultats sont publics. Les perdus aussi.</h2>
+    <p>Chaque pari proposé est réglé automatiquement et reste affiché, gagné ou perdu. Tu peux tout vérifier avant de payer.</p>
+    ${sm && sm.n ? `<div class="kpis">${kpi(sm.n, "paris réglés", true)}${kpi(sm.rate + " %", "de réussite")}${kpi((sm.roi > 0 ? "+" : "") + sm.roi.toFixed(1).replace(".", ",") + " %", "rendement sur les mises")}</div>` : ""}
+    <a class="linkish" href="#resultats" style="color:var(--ink);font-weight:700">Voir tous les résultats →</a>
+  </section>
+  <section class="lp-sec"><h2>Un mois d'accès. Un seul paiement.</h2>${offerBox()}</section></div>`;
+}
+function vVip() {
+  return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
+  <p>Les paris proposés, les analyses complètes, les alertes et l'agent IA sont réservés aux membres. Les scores, les classements et l'historique complet de nos résultats restent en accès libre.</p>
+  ${offerBox()}
+  <p class="dim" style="font-size:.85rem">Aucune analyse ne garantit un gain. Réservé aux plus de 18 ans.</p></section></div>`;
+}
+const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, alertes: vAlertes, tournois: vTournois, vip: vVip, matchs: vMatchs, rapport: vRapport, agent: vAgent, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, paris: vParis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
@@ -1261,7 +1306,7 @@ document.addEventListener("click", async (e) => {
   if (!el || !S.me) return;
   const d = el.dataset;
   try {
-    if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login") return showGate("", true);
+    if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login" || el.dataset.login != null) return showGate("", true);
     if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
@@ -1358,7 +1403,7 @@ const show = () => document.body.classList.remove("away");
 window.addEventListener("blur", hide);
 window.addEventListener("focus", show);
 document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
-document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && S.view === "tennis" && S.tTab === "jour") { lastTLive = Date.now(); pollTennisLive(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && (S.view === "accueil" || (S.view === "tennis" && S.tTab === "jour"))) { lastTLive = Date.now(); pollTennisLive(); } });
 document.addEventListener("contextmenu", (e) => { if (S.me?.role === "vip") e.preventDefault(); });
 document.addEventListener("copy", (e) => { if (S.me?.role === "vip" && !e.target.closest?.("input,textarea")) e.preventDefault(); });
 

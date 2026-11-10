@@ -607,3 +607,184 @@ body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,6
 .sb{grid-template-columns:minmax(0,1fr)}
 .tpost{grid-template-columns:minmax(0,1fr)}
 .sb .todd.val{display:inline-block;width:auto;flex:none;margin:0;padding:1px 6px;background:none;font-size:.78rem}
+
+
+/* ==================== DIRECTION COURT INDOOR (nov. 2026) ====================
+   Fond de court (bleu tennis, vert foot, nuit pour les paris), bulles blanches, accent balle jaune.
+   Deux jeux de couleurs : « sol » (texte clair sur le fond) et « bulle » (texte foncé sur blanc). */
+:root{--display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;--body:"Instrument Sans","Segoe UI",system-ui,-apple-system,sans-serif;--card:#fff;--card2:#F3F6FD;--hover:#E8EDFB;--r:20px;--shadow:0 10px 26px -18px rgba(3,10,35,.55)}
+body{--ground:#1B3A8C;--band:#12275F;--deep:#1B3A8C;--accent:#DFF24A}
+body[data-sport="foot"]{--ground:#0E5A3A;--band:#0A4029;--deep:#0E5A3A;--accent:#FFD23F}
+body[data-sport="values"]{--ground:#0E1B3D;--band:#091330;--deep:#0E1B3D;--accent:#DFF24A}
+body,.side,.head.hero,.modal-box,.gate-box{--bg:var(--ground);--bg2:var(--band);--ink:#fff;--muted:#DDE5FB;--dim:#B9C6EC;--line:rgba(255,255,255,.2);--line2:rgba(255,255,255,.36);--gold:var(--accent);--gold-ink:#0E1B3D;--gold-soft:color-mix(in srgb,var(--accent) 16%,transparent);--clay:var(--accent);--clay-soft:color-mix(in srgb,var(--accent) 16%,transparent);--live:#FF9388;--win:#7FE6A8;--win-soft:rgba(127,230,168,.16);--loss:#FFA197;--loss-soft:rgba(255,161,151,.16);--home:#A9C1FF;--away:var(--accent);--draw:#C9D0E6}
+body{background:var(--ground);color:var(--ink);transition:background-color .35s ease}
+.nav-item:hover,
+.sync,
+.chip,
+.seg button[aria-pressed="true"],
+.btn.ghost,
+.btn.icon,
+.pill.neutral,
+th,
+.ioc,
+.cat,
+.fairt .evin,
+.catcard,
+.nextmatch,
+.card,
+.avatar,
+.league-block,
+.league-head,
+.mrow:hover,
+.kpi,
+tbody tr:hover,
+.tile,
+.pcard,
+.star,
+.mcard,
+.pick,
+.ai-box,
+.val,
+.trow:hover,
+.tip,
+.hcard,
+.skel,
+.modal-close,
+.tmatch,
+.subtabs .n,
+.vcard,
+.catcard:hover,
+.tblock,
+.pbar,
+.matchup .mu>div,
+.ptip,
+.tpost{--bg:#EEF2FB;--bg2:#E8EDFB;--ink:#0E1B3D;--muted:#4A5578;--dim:#667196;--line:#DCE2F2;--line2:#C3CCE6;--gold:var(--deep);--gold-ink:#fff;--gold-soft:color-mix(in srgb,var(--deep) 10%,transparent);--clay:#B8431A;--clay-soft:rgba(184,67,26,.12);--live:#C92A1E;--win:#16794A;--win-soft:rgba(22,121,74,.12);--loss:#C23B33;--loss-soft:rgba(194,59,51,.1);--home:#1F5FA8;--away:#B8431A;--draw:#7C8499}
+.card,
+.avatar,
+.league-block,
+.league-head,
+.mrow:hover,
+.kpi,
+tbody tr:hover,
+.tile,
+.pcard,
+.star,
+.mcard,
+.pick,
+.ai-box,
+.val,
+.trow:hover,
+.tip,
+.hcard,
+.skel,
+.modal-close,
+.tmatch,
+.subtabs .n,
+.vcard,
+.catcard:hover,
+.tblock,
+.pbar,
+.matchup .mu>div,
+.ptip,
+.tpost{color:var(--ink)}
+
+/* --- Typographie : titres façon tableau d'affichage --- */
+h1,h2{font-family:var(--display);text-transform:uppercase;letter-spacing:.01em}
+h1{font-weight:900;font-size:clamp(2.5rem,8vw,3.8rem);line-height:.95}
+h2{font-weight:800;font-size:1.6rem;line-height:1}
+h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
+.eyebrow{letter-spacing:.12em;font-size:.72rem}
+.ptip-match,.duel-hero .big,.match-hero .tm{font-family:var(--display);text-transform:uppercase}
+.ptip-match{font-weight:800;font-size:1.45rem;line-height:1.05}
+/* --- Structure --- */
+.side{background:var(--band);border-color:var(--line)}
+.brand-mark{background:var(--accent);color:#0E1B3D;font-weight:900}
+.brand-name{font:800 1.4rem/1 var(--display);text-transform:uppercase;letter-spacing:.02em}
+.brand-name b{color:var(--accent);font-weight:900}
+.nav-item{border-radius:999px;padding-left:14px;padding-right:14px}
+.nav-item[aria-current="page"],.nav-item[aria-current="page"]:hover{background:var(--accent);color:#0E1B3D}
+.nav-item[aria-current="page"] svg{color:#0E1B3D}
+.nav-group{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.nav-group::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.nav-group.g-tennis::before{background:#DFF24A}.nav-group.g-foot::before{background:#FFD23F;border-radius:2px}.nav-group.g-values::before{background:#fff}
+.foot{border-color:var(--line)}
+.btn{border-radius:999px;min-height:44px;padding:10px 20px}
+.btn.ghost,.btn.sm{min-height:0}
+.btn.ghost{border-radius:999px}
+.seg{border-radius:999px}.seg button{border-radius:999px}
+.subtabs button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.empty{border-radius:22px}
+.notice{border-radius:18px}
+:focus-visible{outline-color:var(--accent)}
+.card :focus-visible,.tpost:focus-visible,.ptip :focus-visible{outline-color:var(--deep)}
+/* --- Sélecteur de sport (téléphone) --- */
+.sportsw{display:none}
+@media (max-width:900px){
+  .side{flex-wrap:wrap;row-gap:8px}
+  .sportsw{display:flex;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .sportsw::-webkit-scrollbar{display:none}
+  .sportsw a{flex:none;display:flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line2);color:var(--ink);font:800 1.05rem/1 var(--display);text-transform:uppercase;letter-spacing:.03em;text-decoration:none}
+  .sportsw a::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+  .sportsw a.g-foot::before{border-radius:2px}
+  .sportsw a[aria-current="true"]{background:#fff;color:var(--deep);border-color:#fff}
+  .side nav{flex:1 1 100%;order:3}
+  .nav-group{display:none}
+  .nav-item:not(.cur-g){display:none}
+  .nav-item{min-height:40px}
+}
+/* --- En-têtes de page : bande de court --- */
+.head.hero,.hero-tennis,.hero-foot,.hero-values{background:var(--band);border:0;color:var(--ink)}
+.head.hero{border-radius:26px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.14)}
+.head .lede{color:var(--muted)}
+/* --- Bulles --- */
+.card{border:0;border-radius:24px}
+.tpost,.vcard{border:0;border-radius:22px 22px 22px 6px;box-shadow:var(--shadow)}
+.tpost.is-live{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+.tpost .ptag,.ptip .ptag{color:var(--deep)}
+.card .tpost,.card .vcard{background:var(--card2);box-shadow:none}
+.card .tpost.is-live{box-shadow:0 0 0 2px var(--live)}
+.tday{color:var(--muted)}
+.tips{gap:14px}
+.ptip{border:0;border-radius:22px 22px 6px 22px;box-shadow:var(--shadow)}
+.ptip.pending{background:var(--accent);--card2:rgba(14,27,61,.1);--line:rgba(14,27,61,.22);--line2:rgba(14,27,61,.3);--muted:#27335A;--dim:#34406A;--gold:#0E1B3D;--win:#0B5A35;--loss:#8E1F18}
+.ptip.pending .ptag{color:#0E1B3D}
+.ptip.pending .btn.ghost{background:#0E1B3D;color:#fff;border-color:#0E1B3D}
+.ptip.won{box-shadow:0 0 0 2px var(--win),var(--shadow)}
+.kpi{border:0;border-radius:18px}
+.kpi b{font:800 2rem/1 var(--display)}
+/* --- Accueil public --- */
+.lp{display:grid;gap:26px}
+.lp-hero{position:relative;display:grid;gap:16px;padding:8px 18px 28px;border-left:2px solid var(--line);border-right:2px solid var(--line);border-bottom:2px solid var(--line)}
+.lp-hero .eyebrow{display:flex;align-items:center;gap:8px;color:var(--accent)}
+.lp-hero .eyebrow::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.lp-hero h1{font-size:clamp(3rem,13vw,5.4rem);max-width:12ch}
+.lp-hero p{color:var(--muted);font-size:1.05rem;max-width:46ch}
+.lp-cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lp-cta .btn{min-height:52px;padding:0 26px;font-size:1rem;text-decoration:none}
+.lp-cta .linkish{min-height:44px;color:var(--ink);font-weight:700}
+.lp-sports{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lp-sport{display:grid;gap:4px;padding:16px;border-radius:22px;text-decoration:none;color:#fff;min-height:108px;align-content:end;box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}
+.lp-sport b{font:900 1.9rem/1 var(--display);text-transform:uppercase}
+.lp-sport span{font-size:.82rem;color:#E6ECFA}
+.lp-sport.t{background:#2A4FB8}.lp-sport.f{background:#0E5A3A}
+.lp-feed{display:grid;gap:14px}
+.lp-feed .tfeed{grid-template-columns:minmax(0,1fr)}
+.lp-feed .tpost{max-width:440px}
+.lp-lock{justify-self:end;width:min(440px,92%);display:grid;gap:10px;padding:16px 18px;border-radius:22px 22px 6px 22px;background:var(--accent);color:#0E1B3D;box-shadow:var(--shadow)}
+.lp-lock .lk{display:flex;align-items:center;gap:8px;font:700 .74rem var(--body);letter-spacing:.08em;text-transform:uppercase}
+.lp-lock .lk svg{width:16px;height:16px}
+.lp-lock i{display:block;height:13px;border-radius:7px;background:rgba(14,27,61,.26)}
+.lp-lock p{font-weight:600;font-size:.92rem}
+.lp-lock a,.lp-offer a.go{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:999px;background:#0E1B3D;color:#fff;font-weight:700;text-decoration:none;padding:0 20px}
+.lp-sec{display:grid;gap:14px}
+.lp-sec h2{font-weight:900;font-size:clamp(2rem,8vw,2.8rem);max-width:16ch}
+.lp-sec>p{color:var(--muted);max-width:52ch}
+.lp-offer{display:grid;gap:14px;background:#fff;color:#0E1B3D;border-radius:26px;padding:22px 20px;max-width:480px;box-shadow:var(--shadow)}
+.lp-offer .price{font:900 3rem/1 var(--display)}
+.lp-offer ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.lp-offer li{display:flex;gap:10px;align-items:flex-start}
+.lp-offer li::before{content:"";flex:none;width:9px;height:9px;margin-top:7px;border-radius:50%;background:#1B3A8C}
+.lp-offer small{color:#4A5578;text-align:center}
+.lp-offer .linkish{color:#0E1B3D;font-weight:700;min-height:44px}
+.lp-sport b{font-size:clamp(1.35rem,6.4vw,1.9rem);overflow-wrap:anywhere}
+.lp-sport{min-width:0}
