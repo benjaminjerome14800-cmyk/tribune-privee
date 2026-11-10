@@ -2,7 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
 import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
 import { atpEngine, predict, tennisFairMarkets } from "../lib/tennis-model.mjs";
-import { bdlKey, headToHead, loadAtp, roundIndex } from "../lib/bdl-atp.mjs";
+import { bdlKey, headToHead, loadAtp, roundIndex, liveAtp } from "../lib/bdl-atp.mjs";
 import { matchAi, playerAi, todayBriefs } from "../lib/tennis-ai.mjs";
 
 /* Données tennis gratuites : fichiers publics de Jeff Sackmann (Tennis Abstract), licence CC BY-NC-SA 4.0.
@@ -372,6 +372,17 @@ export default async (req) => {
     }
     return json({ tour: t ? { id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, cat: t.cat } : null, rounds });
   }
+  // Direct rapide : uniquement l'état et le score des matchs des tournois en cours (réponse légère, relevé de moins de 20 secondes)
+  if (u.searchParams.has("live")) {
+    const { error } = await guard(req, "public");
+    if (error) return error;
+    const L = await liveAtp(20e3).catch(() => null);
+    return json({ at: L?.at || null, matches: Object.values(L?.matches || {}).filter((m) => m.a && m.b && m.st !== "W").map((m) => ({
+      id: m.id, st: m.st === "L" ? "in_progress" : m.st === "P" ? "scheduled" : "final", live: m.st === "L",
+      sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), sets: m.sets, gs: m.gs, srv: m.srv,
+      w: m.w === "a" ? "b" + m.a : m.w === "b" ? "b" + m.b : null, d: m.at || null,
+    })) });
+  }
   const id0 = u.searchParams.get("id"), h0 = u.searchParams.get("h2h");
   const { user, error } = await guard(req, id0 || h0 ? "vip" : "public");
   if (error) return error;
@@ -407,7 +418,8 @@ export default async (req) => {
       ...(pub ? { publicView: true } : {}),
       tour, source: d.source || "", progress: d.progress || null, values: pub ? [] : d.values || [], oddsOn: !!d.oddsOn, oddsAt: d.oddsAt || null, manual: !!d.manual, official: !!d.official, matchesTier: !!d.matchesTier, seasonComplete: !!d.seasonComplete, matchesCount: d.matchesCount || 0, today: (d.today || []).map((m) => (pub ? { ...m, prob: null, odds: null, value: null, fair: null, model: null, liveProb: null } : { ...m, brief: briefs[m.id]?.brief || null })), tournaments: d.tournaments || [], lastMatch: d.lastMatch, rankingDate: d.rankingDate,
       engine: !!d.engine, goat: !!d.goat, statsCount: d.statsCount || 0,
-      players: d.players.map(({ recent, sr, ...p }) => p),
+      // Liste allégée (classement et menus) : la fiche complète d'un joueur est chargée à part, au clic
+      players: d.players.map((p) => ({ id: p.id, name: p.name, ioc: p.ioc, flag: p.flag, photo: p.photo, rank: p.rank, points: p.points, movement: p.movement, w: p.w, l: p.l, form: p.form || "", surf: p.surf || {}, elo: p.elo, manual: p.manual, manualId: p.manualId })),
     });
   } catch (e) {
     return json({ error: e.message }, 502);

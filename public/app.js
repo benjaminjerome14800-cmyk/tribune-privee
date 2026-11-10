@@ -235,13 +235,42 @@ async function pulse() {
 }
 setInterval(() => { if (!document.hidden && S.me) pulse(); }, 5 * 60e3);
 /* Direct : rafraîchi au rythme annoncé par le serveur (30 min en gratuit, quelques dizaines de secondes en formule payante). */
-let lastLive = 0, lastTennis = 0, lastSheet = 0;
+let lastLive = 0, lastTennis = Date.now(), lastSheet = 0, lastTLive = 0, tLiveBusy = false;
+/* Tennis en direct : on ne récupère que l'état et le score des matchs (réponse légère), et on ne redessine que si quelque chose a changé. */
+async function pollTennisLive() {
+  const d = S.tennis.atp;
+  if (tLiveBusy || !d?.today) return;
+  tLiveBusy = true;
+  try {
+    const r = await api("/api/tennis?live=1");
+    const by = Object.fromEntries((r.matches || []).map((m) => [String(m.id), m]));
+    let changed = false, reload = false;
+    for (const row of d.today) {
+      const m = by[String(row.id)]; if (!m) continue;
+      const sig = (x) => JSON.stringify([x.st, x.sc, x.sets, x.gs, x.srv, x.w, x.d]);
+      if (sig(row) === sig(m)) continue;
+      if (row.st !== m.st) reload = true; // début ou fin de match : la liste et les chances sont recalculées
+      Object.assign(row, m, { day: m.d ? new Intl.DateTimeFormat("fr-CA", tz).format(new Date(m.d)) : row.day });
+      changed = true;
+    }
+    const known = new Set(d.today.map((x) => String(x.id)));
+    if ((r.matches || []).some((m) => m.st !== "final" && !known.has(String(m.id)))) reload = true; // nouveaux matchs programmés
+    S.tLiveAt = r.at || Date.now();
+    if (reload) { lastTennis = Date.now(); load("tnatp", async () => { S.tennis.atp = await api("/api/tennis?tour=atp"); }, true); }
+    else if (S.view === "tennis" && S.tTab === "jour" && !document.querySelector("#modal:not([hidden])")) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  } catch {}
+  tLiveBusy = false;
+}
 setInterval(() => {
   if (document.hidden || !S.me) return;
   const every = Math.max(20, S.live?.refresh || S.me.liveRefresh || 60) * 1000;
   if (S.view === "direct" && Date.now() - lastLive > every) { lastLive = Date.now(); loadLive(true); }
-  if (S.view === "tennis" && S.tTab === "jour" && Date.now() - lastTennis > 90e3) { lastTennis = Date.now(); loadTennis(S.tour); }
-  
+  if (S.view === "tennis" && S.tTab === "jour" && !(S.param || "").includes("~")) {
+    const d = S.tennis[S.tour], anyLive = (d?.today || []).some((m) => m.live || m.st === "in_progress");
+    if (Date.now() - lastTennis > 5 * 60e3) { lastTennis = Date.now(); lastTLive = Date.now(); load("tn" + S.tour, async () => { S.tennis[S.tour] = await api(`/api/tennis?tour=${S.tour}`); }, true); }
+    else if (S.tour === "atp" && d?.engine && Date.now() - lastTLive > (anyLive ? 20e3 : 60e3)) { lastTLive = Date.now(); pollTennisLive(); }
+  }
+
   if (S.sheet && !$("#modal").hidden && S.sheet.live && Date.now() - lastSheet > Math.max(20, S.sheet.refresh || 60) * 1000) { lastSheet = Date.now(); refreshSheet(); }
 }, 10e3);
 
@@ -678,7 +707,7 @@ function vTennis() {
 function valuesHtml(vals, compact) {
   return `<section class="card values-card"><div class="card-head"><h2>${compact ? "Meilleures values du jour" : "Values"}</h2>${compact ? `<button class="btn ghost" type="button" data-ttab="values">Tout voir</button>` : ""}</div>
   <div class="vgrid">${vals.map((v) => `<button type="button" class="vcard" data-tour-of="${esc(v.tour || S.tour)}" data-tduel="${esc(v.side === 1 ? v.p1 : v.p2)},${esc(v.side === 1 ? v.p2 : v.p1)},${esc(v.s)}">
-    <div class="tmeta"><span class="mtime">${fmtDay(v.d)} ${fmtTime(v.d)}</span><span class="dim">${esc(v.t)} · ${esc(roundFr(v.r))}</span><span class="pill safe">+${v.ev} %</span></div>
+    <div class="tmeta"><span class="mtime">${/T\d{2}:\d{2}/.test(String(v.d || "")) ? fmtDay(v.d) + " " + fmtTime(v.d) : "Horaire à venir"}</span><span class="dim">${esc(v.t)} · ${esc(roundFr(v.r))}</span><span class="pill safe">+${v.ev} %</span></div>
     <div class="vwho">${avatar({ photo: v.side === 1 ? v.ph1 : v.ph2, name: v.player }, "head")}<div style="min-width:0"><div class="tn">${esc(v.player)}</div><div class="dim" style="font-size:.78rem">face à ${esc(v.opp)} · ${SURF_FR[v.s] || ""}</div></div><div class="vodd"><b class="mono">${v.odd.toFixed(2)}</b><small>${esc(v.book)}</small></div></div>
     <div class="vnums"><div><small>Notre estimation</small><b>${v.prob} %</b></div><div><small>Modèle Elo</small><b>${v.model} %</b></div><div><small>Marché (marge retirée)</small><b>${v.market} %</b></div></div>
     <span class="btn ghost copybet" role="button" tabindex="0" data-copy="${esc(`${v.player} gagne contre ${v.opp} (${v.t}) @ ${v.odd.toFixed(2)}`)}">Copier le pari</span><div class="dim" style="font-size:.74rem">La cote paie comme si ${esc(v.player)} avait ${Math.round(100 / v.odd)} % de chances. Meilleure cote vue : ${v.best.odd.toFixed(2)} (${esc(v.best.book)}).</div></button>`).join("")}</div></section>`;
@@ -689,29 +718,56 @@ function valuesPage(d) {
   <div class="notice"><div><b>Comment lire une value.</b> On compare nos chances (60 % modèle Elo de la saison, 40 % marché) à ce que paie la cote. Une value n'est pas une certitude : elle n'a de sens que répétée sur beaucoup de paris. Cotes relevées ${d.oddsAt ? "à " + new Date(d.oddsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "toutes les 3 heures"}, à vérifier chez ton bookmaker.</div></div>`;
 }
 function tennisToday(list) {
-  const side = (m, k) => { const fin = m.st === "final"; const id = m["p" + k]; return `<div class="tside ${fin && m.w !== id ? "lose" : ""}">${avatar({ photo: m["ph" + k], name: m["n" + k] })}<div style="min-width:0"><div class="tn">${esc(m["n" + k])}${fin && m.w === id ? " ✓" : ""}</div><div class="dim" style="font-size:.72rem">${m["r" + k] ? "n° " + m["r" + k] : "non classé top 150"}</div>${styTag(m["sty" + k])}</div><div class="tright">${m.prob != null ? `<b class="mono tp">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}</div></div>`; };
   const tag = (t) => "#" + String(t || "").replace(/^(bybit|nitto|rolex|mutua|bnp paribas|western & southern|national bank|hsbc|cinch|terra wortmann|libema|rothesay|lexus|boss|gonet|mubadala|abierto|open de)\s+/i, "").replace(/[^\p{L}\p{N}]+/gu, "");
   const short = (n) => String(n || "").split(" ").slice(-1)[0];
-  const row = (m) => { const live = m.live || m.st === "in_progress"; const fin = m.st === "final";
-    const when = live ? '<span class="mtime live">Live</span>' : fin ? '<span class="mtime">Terminé</span>' : `<span class="mtime">${m.day && m.day !== parisToday() ? "Demain " : ""}${/T\d{2}:\d{2}/.test(String(m.d || "")) ? fmtTime(m.d) : "Horaire à venir"}</span>`;
+  const today = parisToday(), tomorrow = shiftDay(today, 1);
+  const hasTime = (m) => /T\d{2}:\d{2}/.test(String(m.d || ""));
+  const isLive = (m) => m.live || m.st === "in_progress";
+  const dayLabel = (day) => day === today ? "Aujourd'hui" : day === tomorrow ? "Demain" : fmtLong(day).replace(/^./, (c) => c.toUpperCase());
+  // Tableau de score : un joueur par ligne, une colonne par set, points du jeu en cours en direct
+  const board = (m) => {
+    const live = isLive(m), fin = m.st === "final";
+    const sets = (m.sets || []).filter((x) => x[0] != null && x[1] != null);
+    const line = (k) => {
+      const id = m["p" + k], won = fin && m.w === id, lost = fin && m.w && m.w !== id;
+      const cells = sets.map((x, i) => { const mine = x[k - 1], other = x[2 - k], tb = x[k + 1]; const done = fin || i < sets.length - 1; return `<span class="sb-set ${done && mine > other ? "w" : ""}">${mine}${tb != null && done && mine < other ? `<sup>${tb}</sup>` : ""}</span>`; }).join("");
+      const pts = live && m.gs && m.gs[k - 1] != null ? `<span class="sb-pts">${esc(m.gs[k - 1])}</span>` : "";
+      const right = !sets.length && !fin ? `${m.prob != null ? `<b class="mono sb-prob">${k === 1 ? m.prob : 100 - m.prob} %</b>` : ""}${m.odds ? `<span class="mono todd ${m.value?.side === k ? "val" : ""}">${(k === 1 ? m.odds.o1 : m.odds.o2).toFixed(2)}</span>` : ""}` : "";
+      return `<div class="sb-row ${lost ? "lose" : ""} ${won ? "won" : ""}"><span class="sb-srv">${live && m.srv === k ? "●" : ""}</span><span class="sb-name">${esc(m["n" + k])}${m["r" + k] ? ` <span class="dim">n°${m["r" + k]}</span>` : ""}${won ? " ✅" : ""}</span>${cells}${pts}${right}</div>`;
+    };
+    return `<div class="sb">${line(1)}${line(2)}${fin && !sets.length && m.sc ? `<div class="dim mono" style="font-size:.8rem">${esc(m.sc)}</div>` : ""}</div>`;
+  };
+  const row = (m) => { const live = isLive(m), fin = m.st === "final";
+    const late = !live && !fin && hasTime(m) && Date.now() - new Date(m.d).getTime() > 10 * 60e3;
+    const when = live ? '<span class="mtime live">EN DIRECT</span>' : fin ? '<span class="mtime">Terminé</span>' : `<span class="mtime">${hasTime(m) ? (late ? "Prévu " : "") + fmtTime(m.d) : "Horaire à venir"}</span>`;
     const fav = m.prob == null ? null : m.prob >= 50 ? 1 : 2, fp = fav === 1 ? m.prob : 100 - m.prob;
     const oddOf = (k) => (m.odds ? (k === 1 ? m.odds.o1 : m.odds.o2) : null);
+    const bk = m.odds?.book ? ` ${esc(m.odds.book)}${m.odds.fr === false ? "*" : ""}` : "";
     const lines = [];
-    if (fav) lines.push(`▪️ ${esc(short(m["n" + fav]))} favori · <b>${fp} %</b>${oddOf(fav) ? ` · @${oddOf(fav).toFixed(2)}${m.odds.book ? " " + esc(m.odds.book) : ""}` : ""}`);
-    if (fav && oddOf(3 - fav)) lines.push(`▪️ ${esc(short(m["n" + (3 - fav)]))} · ${100 - fp} % · @${oddOf(3 - fav).toFixed(2)}`);
+    if (fav) lines.push(`▪️ ${esc(short(m["n" + fav]))} favori · <b>${fp} %</b>${oddOf(fav) ? ` · @${oddOf(fav).toFixed(2)}${bk}` : ""}`);
     if (m.value) lines.push(`▪️ <span class="pill safe">Value</span> ${esc(short(m.value.player))} @${m.value.odd.toFixed(2)} (+${m.value.ev} %)`);
     if (m.model?.proj) lines.push(`▪️ ≈ ${String(m.model.proj.expectedGames).replace(".", ",")} jeux · tie-break ${m.model.proj.tiebreak} % · score probable ${Object.entries(m.model.proj.sets).sort((x, y) => y[1] - x[1])[0][0]}`);
-    const pl = (k) => { const id = m["p" + k]; const won = fin && m.w === id; return `<span class="${fin && !won ? "dim" : ""}"><b>${esc(m["n" + k])}</b>${won ? " ✅" : ""} <span class="dim">${m["r" + k] ? "n°" + m["r" + k] : ""}</span></span>`; };
-    return `<button class="tpost ${live ? "is-live" : ""}" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}">
+    return `<button class="tpost ${live ? "is-live" : ""} ${fin ? "is-fin" : ""}" type="button" data-tduel="${esc(m.p1)},${esc(m.p2)},${esc(m.s)},${m.bestOf || 3}">
     <div class="ptip-top"><span class="ptag">${esc(tag(m.t))} 🎾</span><span class="dim">${esc(roundFr(m.r))} · ${SURF_FR[m.s] || ""}</span>${when}</div>
-    <div class="tp-match">${pl(1)} <span class="dim">–</span> ${pl(2)}</div>
-    ${m.sty1 && m.sty2 ? `<div class="dim" style="font-size:.76rem">${esc(m.sty1)} contre ${esc(m.sty2)}</div>` : ""}
-    ${m.sc ? `<div class="mscore ${live ? "live" : ""}">${esc(m.sc)}</div>` : ""}
-    ${m.liveProb != null ? `<div class="live-prob"><span class="pill live">En direct</span> ${esc(short(m.n1))} <b>${m.liveProb} %</b> · ${esc(short(m.n2))} <b>${100 - m.liveProb} %</b></div>` : ""}
+    ${board(m)}
+    ${m.liveProb != null && live ? `<div class="live-prob">Chances en direct : ${esc(short(m.n1))} <b>${m.liveProb} %</b> · ${esc(short(m.n2))} <b>${100 - m.liveProb} %</b></div>` : ""}
+    ${m.sty1 && m.sty2 && !fin ? `<div class="dim" style="font-size:.76rem">${esc(m.sty1)} contre ${esc(m.sty2)}</div>` : ""}
     ${lines.length && !fin ? `<ul class="plines">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>` : ""}
     ${m.brief && !fin ? `<p class="pwhy">${esc(m.brief)}</p>` : ""}
-    <span class="tp-more">Voir le duel complet →</span></button>`; };
-  return `<section class="card"><div class="card-head"><h2>Matchs du jour</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · mis à jour automatiquement${list.some((m) => m.odds?.fr) ? " · cotes des bookmakers français" : ""}</span></div><div class="tfeed">${list.map(row).join("")}</div></section>`;
+    <span class="tp-more">Voir l'analyse du match →</span></button>`; };
+  // Groupes : en direct, puis par jour (heure de Paris), puis horaire à venir, puis terminés
+  const groups = [];
+  const push = (title, items, cls = "") => { if (items.length) groups.push(`<h3 class="tday ${cls}">${title}<span class="n">${items.length}</span></h3><div class="tfeed">${items.map(row).join("")}</div>`); };
+  push("En direct", list.filter(isLive), "live");
+  const coming = list.filter((m) => !isLive(m) && m.st !== "final");
+  const days = [...new Set(coming.filter((m) => m.day).map((m) => m.day))].sort();
+  for (const d of days) push(dayLabel(d), coming.filter((m) => m.day === d).sort((x, y) => new Date(x.d) - new Date(y.d)));
+  push("Horaire pas encore publié", coming.filter((m) => !m.day));
+  push("Terminés", list.filter((m) => m.st === "final"));
+  const anyFr = list.some((m) => m.odds?.fr), anyRef = list.some((m) => m.odds && m.odds.fr === false);
+  const upd = S.tLiveAt ? ` · scores relevés à ${new Date(S.tLiveAt).toLocaleTimeString("fr-FR", { ...tz, hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "";
+  return `<section class="card"><div class="card-head"><h2>Matchs</h2><span class="muted" style="font-size:.8rem">${list.length} matchs · heures de Paris${upd}</span></div>${groups.join("")}
+  ${anyFr ? `<p class="dim" style="font-size:.76rem;margin:.8rem 0 0">Cotes relevées chez les bookmakers français. Vérifie toujours la cote chez ton bookmaker avant de jouer.</p>` : anyRef ? `<p class="dim" style="font-size:.76rem;margin:.8rem 0 0">* Cote de référence d'un bookmaker américain : notre source de cotes françaises ne couvre pas ce tournoi. La cote chez un bookmaker français peut être différente, vérifie-la avant de jouer.</p>` : ""}</section>`;
 }
 function tournamentsHtml(list) {
   const today = parisToday();
@@ -1302,6 +1358,7 @@ const show = () => document.body.classList.remove("away");
 window.addEventListener("blur", hide);
 window.addEventListener("focus", show);
 document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && S.view === "tennis" && S.tTab === "jour") { lastTLive = Date.now(); pollTennisLive(); } });
 document.addEventListener("contextmenu", (e) => { if (S.me?.role === "vip") e.preventDefault(); });
 document.addEventListener("copy", (e) => { if (S.me?.role === "vip" && !e.target.closest?.("input,textarea")) e.preventDefault(); });
 

@@ -16,7 +16,7 @@ async function get(path) {
   return j;
 }
 
-/* Ordre des tours pour remettre les matchs dans l'ordre chronologique (l'API ne donne pas l'heure des matchs). */
+/* Ordre des tours (sert de secours quand l'heure d'un match n'est pas encore programmée). */
 export function roundIndex(r) {
   const s = String(r || "").toLowerCase().trim();
   // Abréviations de l'API : R128, R64, R32, R16, QF, SF, F
@@ -53,6 +53,8 @@ const compact = (m) => ({
   score: m.score || "", min: minutes(m.duration), n: m.number_of_sets || null,
   st: m.is_live ? "L" : m.status_state === "final" || m.status_state === "post" ? "F" : /walkover|w\/o/i.test(m.match_status || "") ? "W" : /retir/i.test(m.match_status || "") ? "R" : m.status_state === "in_progress" ? "L" : "P",
   ms: m.match_status || "", gs: [m.player1_game_score ?? null, m.player2_game_score ?? null],
+  // Heure programmée du match (ISO, UTC) et mention « pas avant … » du programme officiel
+  at: m.scheduled_time || null, nbt: m.not_before_text || "",
   srv: m.server == null ? null : typeof m.server === "object" ? (m.server.id === m.player1?.id ? 1 : m.server.id === m.player2?.id ? 2 : null) : m.server === m.player1?.id ? 1 : m.server === m.player2?.id ? 2 : Number(m.server) || null,
 });
 
@@ -99,6 +101,7 @@ export async function syncAtp(budgetMs = 6000) {
           } while (cursor && left() > 1500);
         }
         s.at.live = Date.now(); changed = true;
+        await writeLive(s, cur).catch(() => {});
       }
       // 4. Statistiques de match (GOAT) : par lots, pour les matchs terminés qui n'en ont pas encore
       if (s.tier.goat !== false && left() > 2000) {
@@ -142,6 +145,44 @@ export async function syncAtp(budgetMs = 6000) {
   if (s.at.tierCheck && s.at.tierCheck + 24 * 3600e3 < Date.now()) { s.tier = { matches: null, goat: null }; s.at.tierCheck = 0; changed = true; }
   if (changed) await save(s);
   return s;
+}
+
+/* ---------- Direct rapide ----------
+   Petit relevé séparé (quelques dizaines de matchs) pour suivre les scores presque en temps réel
+   sans recharger toute la base : matchs des tournois en cours uniquement. */
+const curTours = (tours) => { const today = new Date().toISOString().slice(0, 10); return (tours || []).filter((t) => t.start <= today && (t.end || t.start) >= addDays(today, -1)).slice(0, 4); };
+async function writeLive(s, cur) {
+  const ids = new Set(cur.map((t) => t.id)), y = String(new Date().getUTCFullYear());
+  const matches = {};
+  for (const m of Object.values(s.matches)) if (ids.has(m.t.id) && (m.season == null || String(m.season) === y)) matches[m.id] = m;
+  await store().setJSON("live", { at: Date.now(), toursAt: Date.now(), tours: cur.map((t) => ({ id: t.id, start: t.start, end: t.end })), matches });
+}
+export async function readLive() { return (await store().get("live", { type: "json" })) || null; }
+/** Scores des tournois en cours, rafraîchis si le dernier relevé a plus de maxAgeMs. */
+export async function liveAtp(maxAgeMs = 20e3) {
+  if (!bdlKey()) return null;
+  let L = await readLive();
+  if (L && L.at + maxAgeMs > Date.now()) return L;
+  try {
+    if (!L || !L.tours || (L.toursAt || 0) + 3 * 3600e3 < Date.now()) {
+      const s = await loadAtp();
+      L = { at: 0, toursAt: Date.now(), tours: curTours(s.tours).map((t) => ({ id: t.id, start: t.start, end: t.end })), matches: L?.matches || {} };
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const cur = L.tours.filter((t) => t.start <= today && (t.end || t.start) >= addDays(today, -1));
+    const y = new Date().getUTCFullYear(), matches = {};
+    for (const t of cur) {
+      let cursor = null, pages = 0;
+      do {
+        const j = await get(`/atp/v1/matches?tournament_ids[]=${t.id}&season=${y}&per_page=100${cursor ? "&cursor=" + cursor : ""}`);
+        for (const m of j.data || []) matches[m.id] = compact(m);
+        cursor = j.meta?.next_cursor || null;
+      } while (cursor && ++pages < 4);
+    }
+    L = { ...L, at: Date.now(), matches };
+    await store().setJSON("live", L);
+  } catch { /* on garde le dernier relevé */ }
+  return L;
 }
 
 export const amToDec = (o) => (o > 0 ? 1 + o / 100 : 1 + 100 / Math.abs(o));

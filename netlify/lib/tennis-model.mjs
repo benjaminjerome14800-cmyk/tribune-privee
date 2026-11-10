@@ -1,6 +1,7 @@
 import { buildTour, eloProb } from "./espn-tennis.mjs";
 import { loadAtp, syncAtp, roundIndex } from "./bdl-atp.mjs";
 import { tennisOdds, findOdds } from "./tennis-odds.mjs";
+import { readLive } from "./bdl-atp.mjs";
 
 /* Moteur d'analyse ATP.
    1. Classement Elo général et par surface, recalculé match par match sur deux saisons.
@@ -340,6 +341,8 @@ export function playStyle(p, allAces = []) {
 export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   const st = refresh ? await syncAtp(3500) : await loadAtp();
   if (!st || !Object.keys(st.matches || {}).length) return null;
+  // Scores les plus récents (relevé rapide du direct), s'il est plus frais que la base
+  try { const L = await readLive(); if (L && L.at > (st.at?.live || 0)) for (const m of Object.values(L.matches || {})) st.matches[m.id] = m; } catch {}
   const E = toEspnLike(st);
   E.ranks.atp = ranks.map((r) => ({ id: String(r.bid), rank: r.rank, prev: r.movement != null ? r.rank + r.movement : null, points: r.points, name: r.name, flag: "", ioc: r.ioc, age: r.age, photo: null }));
   const { players } = buildTour(E, "atp");
@@ -382,14 +385,15 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   }
   for (const p of players) for (const m of p.recent || []) if (m.opp?.startsWith("e")) m.opp = "b" + m.opp.slice(1);
   const byB = Object.fromEntries(players.map((p) => [p.bid, p]));
-  // Matchs « du jour » : tournois en cours (l'API ne donne pas l'heure) — en direct, à venir et derniers résultats
+  // Matchs des tournois en cours : en direct, à venir (avec leur heure programmée) et derniers résultats
   const today = new Date().toISOString().slice(0, 10);
   const curT = new Set((st.tours || []).filter((t) => t.start <= today && (t.end || t.start) >= today).map((t) => t.id));
   // Même identifiant de tournoi d'une année sur l'autre : on ne garde que la saison en cours
   const cur = Object.values(st.matches).filter((m) => curT.has(m.t.id) && m.a && m.b && m.st !== "W" && (m.season == null || String(m.season) === today.slice(0, 4)));
   const maxDoneRi = {};
   for (const m of cur) if (m.st === "F" || m.st === "R") maxDoneRi[m.t.id] = Math.max(maxDoneRi[m.t.id] ?? -1, m.ri);
-  const show = cur.filter((m) => m.st === "L" || m.st === "P" || ((m.st === "F" || m.st === "R") && m.ri >= (maxDoneRi[m.t.id] ?? 0)));
+  const recent = (m) => m.at && Date.now() - new Date(m.at).getTime() < 30 * 3600e3;
+  const show = cur.filter((m) => m.st === "L" || m.st === "P" || ((m.st === "F" || m.st === "R") && (m.ri >= (maxDoneRi[m.t.id] ?? 0) || recent(m))));
   const surfOf = (m) => E.atp[m.id]?.s || "Hard";
   // Cotes des bookmakers français et heure exacte des matchs (The Odds API, si la clé est configurée)
   const frOdds = await tennisOdds("atp", { refresh: false }).catch(() => null);
@@ -401,8 +405,9 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
     const pr = A && B ? predict(A, B, { surface, bestOf, avg, fatA, fatB }) : null;
     const fr = frOdds ? findOdds(frOdds, m.na, m.nb) : null;
     const odds = fr || oddsFor(st.odds[m.id], m);
+    const when = m.at || fr?.commence || null; // heure programmée (programme officiel), sinon heure donnée avec les cotes
     const row = {
-      id: m.id, t: m.t.name, s: surface, r: m.round, d: fr?.commence || m.t.start, day: fr?.commence ? parisDay(fr.commence) : null, court: "", bestOf,
+      id: m.id, t: m.t.name, s: surface, r: m.round, d: when, day: when ? parisDay(when) : null, nb: m.nbt || "", court: "", bestOf, sets: m.sets, gs: m.gs, srv: m.srv,
       st: m.st === "L" ? "in_progress" : m.st === "P" ? "scheduled" : "final", live: m.st === "L",
       p1: "b" + m.a, p2: "b" + m.b, n1: m.na, n2: m.nb, ph1: null, ph2: null, r1: A?.rank || null, r2: B?.rank || null,
       w: m.w === "a" ? "b" + m.a : m.w === "b" ? "b" + m.b : null, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "),
@@ -423,7 +428,15 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
       }
     }
     return row;
-  }).sort((x, y) => (y.live - x.live) || (x.st === "final") - (y.st === "final") || y.r1 - x.r1);
+  }).sort((x, y) => {
+    // En direct d'abord, puis à venir dans l'ordre des horaires, puis terminés (les plus récents en premier)
+    const g = (r) => (r.live ? 0 : r.st === "scheduled" ? 1 : 2);
+    if (g(x) !== g(y)) return g(x) - g(y);
+    const tx = x.d ? new Date(x.d).getTime() : null, ty = y.d ? new Date(y.d).getTime() : null;
+    if (tx != null && ty != null && tx !== ty) return g(x) === 2 ? ty - tx : tx - ty;
+    if ((tx == null) !== (ty == null)) return tx == null ? 1 : -1;
+    return (x.r1 || 999) - (y.r1 || 999);
+  });
   const finished = Object.values(st.matches).filter((m) => (m.st === "F" || m.st === "R") && m.w);
   const tours = (st.tours || []).filter((t) => (t.end || t.start) >= addDays(today, -1)).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 12).map((t) => ({ id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, category: t.cat }));
   return {
@@ -442,7 +455,10 @@ function oddsFor(list, m) {
   const norm = list.map((o) => (o.p1 && o.p1 !== m.a ? { ...o, a: o.b, b: o.a } : o));
   const fair = norm.reduce((s, o) => { const i1 = 1 / o.a, i2 = 1 / o.b; return s + i1 / (i1 + i2); }, 0) / norm.length;
   const b1 = norm.reduce((x, o) => (o.a > x.a ? o : x)), b2 = norm.reduce((x, o) => (o.b > x.b ? o : x));
-  return { book: b1.v, o1: Math.round(b1.a * 100) / 100, o2: Math.round(b2.b * 100) / 100, best1: { odd: Math.round(b1.a * 100) / 100, book: b1.v }, best2: { odd: Math.round(b2.b * 100) / 100, book: b2.v }, market1: Math.round(fair * 100), nBooks: norm.length };
+  const VN = { draftkings: "DraftKings", fanduel: "FanDuel" }, vn = (v) => VN[String(v || "").toLowerCase()] || v;
+  for (const o of norm) o.v = vn(o.v);
+  // Bookmakers américains : cotes de référence, pas celles d'un site français
+  return { fr: false, book: b1.v, o1: Math.round(b1.a * 100) / 100, o2: Math.round(b2.b * 100) / 100, best1: { odd: Math.round(b1.a * 100) / 100, book: b1.v }, best2: { odd: Math.round(b2.b * 100) / 100, book: b2.v }, market1: Math.round(fair * 100), nBooks: norm.length };
 }
 /** Value : estimation (60 % modèle, 40 % marché) × cote − 1 entre 5 % et 30 %, au moins 35 % de chances, cote 4 au plus.
    On ne garde que les écarts nets sur des issues plausibles : une grosse cote « value » sur un outsider est rarement intéressante. */

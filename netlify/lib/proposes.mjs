@@ -60,7 +60,9 @@ function tennisCands(rows, players, w) {
   for (const m of rows || []) {
     const proj = m.model?.proj;
     if (m.st !== "scheduled" || !proj) continue;
-    const a = m.n1, b = m.n2, base = { fid: "t" + m.id, sport: "Tennis", match: `${a} – ${b}`, league: `${m.t} · ${m.r}`, kickoff: null, p1: m.p1, p2: m.p2 };
+    // Uniquement les matchs programmés aujourd'hui (heure de Paris) ; sans horaire connu, on garde le match
+    if (m.day && m.day !== new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date())) continue;
+    const a = m.n1, b = m.n2, base = { fid: "t" + m.id, sport: "Tennis", match: `${a} – ${b}`, league: `${m.t} · ${m.r}`, kickoff: m.d || null, p1: m.p1, p2: m.p2 };
     const add = (key, market, p, fam = "tennis", extra = {}) => { if (p > 0 && p < 1) out.push({ ...base, fam, key, market, prob: Math.round(p * 100), odd: null, data: "modele", ...extra }); };
     // Vainqueur : modèle + cote si connue
     for (const s of [1, 2]) {
