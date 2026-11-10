@@ -161,7 +161,8 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     const g = x.key.startsWith("ace") ? `${x.fid}:${x.key.slice(0, 4)}` : x.key.startsWith("go:") ? `${x.fid}:go` : null;
     if (g) (groups[g] ||= []).push(x);
   }
-  for (const list of Object.values(groups)) {
+  // Échelles désactivées : leurs paliers 2 et 3 sont risqués par construction, ce qui contredit « sûr sur le papier » (LADDERS=1 pour les réactiver)
+  if (process.env.LADDERS === "1") for (const list of Object.values(groups)) {
     const by = list.sort((a, b) => Number(a.key.split(":")[1]) - Number(b.key.split(":")[1]));
     const r1 = [...by].reverse().find((x) => x.prob >= 72);
     if (!r1) continue;
