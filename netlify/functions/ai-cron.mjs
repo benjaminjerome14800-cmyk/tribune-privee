@@ -32,7 +32,7 @@ export default async () => {
   // Cotes de tous les matchs du jour en quelques requêtes, avant de construire les fiches
   try { await fetchDayOdds(date, dayFx.filter((f) => f.status === "NS").map((f) => f.id), 9000); } catch {}
   // Rapport du jour (Claude Sonnet, ~20 s) : passage dédié, sur les données déjà en cache, dès qu'il y a de quoi l'écrire puis toutes les 2 h
-  if (aiEnabled()) {
+  if (aiEnabled() && process.env.REPORT_AI === "1") { // rapport « values foot » : page retirée, plus rédigé
     const sum = await getSummary(date);
     if (!sum || !sum.ready || sum.t + 8 * 3600e3 < Date.now()) { // 2 rapports par jour environ
       const cached = await buildCards(date, { maxOddsFetch: 0 });
@@ -55,6 +55,7 @@ export default async () => {
   try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; atpPlayers = t.players || []; } } catch {}
   // Direct : but du non-favori (foot) et break du non-favori (tennis)
   const tStart = Date.now();
+  if (process.env.LIVE_ALERTS === "1") { // alertes en direct et values : retirées du site
   try { await footInPlay(date, cards, publishLiveBet); } catch {}
   try { await tennisInPlay(date, atpRows); } catch {}
   try { await valueAlerts(date, cards, atpRows); } catch {}
@@ -64,6 +65,7 @@ export default async () => {
     for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nPari publié : " + a.bet : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
     if (fresh.length > 3) await pushAll({ title: "Jeu Décisif", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
   } catch {}
+  }
   // Safe / Fun / Ultra : plus de sélection automatique séparée. Ils viennent uniquement des paris proposés, vérifiés par l'analyse complète.
   try { if (!(await meta().get("picksCleanup1"))) { await voidAutoPicks(date, "Retiré : ne respectait pas la règle « sûr sur le papier »."); await meta().set("picksCleanup1", "1"); } } catch {}
   if (process.env.AUTO_PICKS === "1") try {

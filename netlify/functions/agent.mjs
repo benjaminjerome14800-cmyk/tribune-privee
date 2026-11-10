@@ -102,6 +102,8 @@ export default async (req) => {
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
   if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : ajoute la clé ANTHROPIC_API_KEY dans Netlify." }, 503);
   const b = await readBody(req);
+  // Plus d'agent à qui poser des questions : l'IA travaille seule en arrière-plan (stats et paris)
+  if (b.mode === "chat" || b.mode === "ask") return json({ error: "L'agent n'est plus disponible." }, 410);
   // Agent expert : réponse envoyée en direct (étapes de calcul, puis analyse). Limite d'exécution : 60 s.
   if (b.mode === "chat" && agentAvailable()) {
     const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "anon";

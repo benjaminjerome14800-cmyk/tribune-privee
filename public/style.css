@@ -788,3 +788,34 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
 .lp-offer .linkish{color:#0E1B3D;font-weight:700;min-height:44px}
 .lp-sport b{font-size:clamp(1.35rem,6.4vw,1.9rem);overflow-wrap:anywhere}
 .lp-sport{min-width:0}
+
+/* --- Téléphone : rien ne dépasse de l'écran --- */
+html,body{overflow-x:clip;max-width:100%}
+.app,main,.page,#view,section{min-width:0;max-width:100%}
+.card,.tablewrap{max-width:100%;overflow-x:auto}
+#view *{overflow-wrap:break-word}
+#view table{overflow-wrap:normal}
+details.notice.push{display:block}
+details.notice.push summary{cursor:pointer;min-height:32px}
+details.notice.push div{margin-top:8px;line-height:1.6}
+/* --- Bulles de match : petites bulles de stats --- */
+.chips2{display:flex;flex-wrap:wrap;gap:6px}
+.chip2{display:inline-flex;align-items:baseline;gap:6px;background:var(--bg2);border-radius:999px;padding:5px 11px;font-size:.8rem;white-space:nowrap}
+.chip2 small{color:var(--muted);font-weight:600;font-size:.72rem}
+.chip2 b{font-weight:800;font-variant-numeric:tabular-nums}
+.card .tpost .chip2{background:#fff}
+.sb-prob{font:800 1.25rem/1 var(--display);color:var(--muted)}
+.sb-prob.fav{color:var(--deep)}
+.tpost{gap:10px;padding:14px 16px 16px}
+.sb-name{font-size:1.02rem}
+
+/* --- Ordinateur --- */
+@media (min-width:901px){
+  .lp-hero h1{font-size:clamp(3rem,5.2vw,4.4rem);max-width:16ch}
+  .lp-hero{padding:18px 28px 32px}
+  .lp-feed{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}
+  .lp-feed .tpost{max-width:none}
+  .lp-lock{justify-self:stretch;width:auto;align-self:start}
+  .lp-sec h2{max-width:none}
+  .head.hero .hero-art{opacity:.55}
+}

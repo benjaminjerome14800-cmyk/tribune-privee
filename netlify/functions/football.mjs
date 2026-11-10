@@ -139,7 +139,7 @@ async function topPlayers(league) {
 const maxMatches = (all) => all.reduce((m, p) => Math.max(m, p.all.matches), 0);
 
 /* Partie publique : scores, classements, équipes, matchs de l'année, bilan du jour. Sans cotes ni analyses IA. */
-const PUBLIC = new Set(["live", "standings", "teams", "team", "year", "day", "match", "status"]);
+const PUBLIC = new Set(["bilan", "live", "standings", "teams", "team", "year", "day", "match", "status"]);
 const noInternal = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === "_m" ? undefined : v)));
 const noOdds = (o) => JSON.parse(JSON.stringify(o, (k, v) => (k === "odds" || k === "liveOdds" || k === "ai" ? undefined : v)));
 
@@ -190,6 +190,7 @@ export default async (req) => {
       };
     }
     else if (r === "calib") out = calibReport(await loadCalib());
+    else if (r === "bilan") out = { summary: await proposesSummary() }; // bilan public : uniquement des paris déjà réglés
     else if (r === "proposes") { const d = parisDate(); out = { today: await getProposes(d), yesterday: await getProposes(addDays(d, -1)), summary: await proposesSummary() }; }
     else if (r === "matchpicks") { const d = parisDate(); out = { today: await getMatchPicks(d), yesterday: await getMatchPicks(addDays(d, -1)), summary: await matchPicksSummary(), values: await valueSummary().catch(() => null) }; }
     else if (r === "alerts") out = { alerts: await getAlerts(parisDate()) };
