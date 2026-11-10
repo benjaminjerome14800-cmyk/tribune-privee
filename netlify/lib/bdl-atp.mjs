@@ -54,7 +54,8 @@ const compact = (m) => ({
   st: m.is_live ? "L" : m.status_state === "final" || m.status_state === "post" ? "F" : /walkover|w\/o/i.test(m.match_status || "") ? "W" : /retir/i.test(m.match_status || "") ? "R" : m.status_state === "in_progress" ? "L" : "P",
   ms: m.match_status || "", gs: [m.player1_game_score ?? null, m.player2_game_score ?? null],
   // Heure programmée du match (ISO, UTC) et mention « pas avant … » du programme officiel
-  at: m.scheduled_time || null, nbt: m.not_before_text || "",
+  at: /T00:00:00/.test(m.scheduled_time || "") ? m.scheduled_time.slice(0, 10) : m.scheduled_time || null, // minuit pile = jour connu, heure pas encore fixée
+  nbt: m.not_before_text || "",
   srv: m.server == null ? null : typeof m.server === "object" ? (m.server.id === m.player1?.id ? 1 : m.server.id === m.player2?.id ? 2 : null) : m.server === m.player1?.id ? 1 : m.server === m.player2?.id ? 2 : Number(m.server) || null,
 });
 
