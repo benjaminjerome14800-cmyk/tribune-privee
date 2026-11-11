@@ -785,6 +785,7 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
 .lp-offer li{display:flex;gap:10px;align-items:flex-start}
 .lp-offer li::before{content:"";flex:none;width:9px;height:9px;margin-top:7px;border-radius:50%;background:#1B3A8C}
 .lp-offer small{color:#4A5578;text-align:center}
+.lp-offer .muted{color:#4A5578}
 .lp-offer .linkish{color:#0E1B3D;font-weight:700;min-height:44px}
 .lp-sport b{font-size:clamp(1.35rem,6.4vw,1.9rem);overflow-wrap:anywhere}
 .lp-sport{min-width:0}

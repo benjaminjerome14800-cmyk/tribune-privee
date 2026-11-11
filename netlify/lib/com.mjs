@@ -2,7 +2,6 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { analyse, aiEnabled } from "./ai.mjs";
 import { todayBriefs } from "./tennis-ai.mjs";
-import { valueDay, valueSummary } from "./valtrack.mjs";
 import { combined } from "../functions/tennis.mjs";
 import { getProposes, proposesSummary } from "./proposes.mjs";
 
@@ -27,24 +26,32 @@ Règles légales et d'honnêteté, absolues :
 - Jamais de promesse de gain, jamais « sûr », « garanti », « argent facile », « rentable », « gagne de l'argent », jamais d'appel à miser ni de montant d'argent.
 - Les statistiques sont présentées comme des probabilités, pas des certitudes. Si le bilan est mauvais, tu le dis honnêtement.
 - Le contenu ne vise jamais les mineurs et ne présente pas le pari comme un moyen de réussir socialement.
-- Tu ne parles pas d'abonnement payant ; l'appel à l'action renvoie vers les analyses gratuites du site.
+- Tu ne parles pas d'abonnement payant ; l'appel à l'action renvoie vers les résultats publics du site.
+- Tu ne donnes jamais le détail d'un pari encore en attente (ni la sélection ni la cote) : ils sont réservés aux membres. Tu peux dire combien il y en a et sur quels matchs. Les paris réglés (gagnés ou perdus) peuvent être cités en entier.
+Règles Instagram :
+- Légende : la 1re ligne est l'accroche, 125 caractères maximum, sans emoji ni hashtag en tête, avec un chiffre ou un nom. Paragraphes courts séparés par une ligne vide. Une seule demande à la fin : « lien en bio ». Aucun lien dans la légende. 5 hashtags maximum, précis (jamais #viral, #fyp, #foryou).
+- Reel : l'accroche se dit en moins de 3 secondes (10 mots maximum), concrète, sans bonjour ni « dans cette vidéo ». Script de 20 à 30 secondes en langage parlé, une idée par phrase, la dernière phrase reprend un mot de l'accroche. Textes à l'écran : 6 mots maximum chacun.
+- Visuels du carrousel : couverture de 6 mots maximum, une idée par diapo, 25 mots maximum par diapo.
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, de la forme :
-{"x":"post X de 230 caractères maximum, lien non compris","telegram":"message Telegram de 500 à 900 caractères, paragraphes courts, listes avec •","instagram":{"legende":"légende Instagram 600 caractères maximum avec 5 à 8 hashtags à la fin","visuels":["texte court de la diapo 1 (accroche)","diapo 2","diapo 3","diapo 4 (appel à l'action)"]},"tiktok":{"accroche":"phrase des 2 premières secondes","script":"script de 30 secondes à lire face caméra, phrases courtes","legende":"légende courte avec 3 à 5 hashtags"}}`;
+{"x":"post X de 230 caractères maximum, lien non compris","telegram":"message Telegram de 500 à 900 caractères, paragraphes courts, listes avec •","instagram":{"legende":"légende Instagram 600 caractères maximum, 5 hashtags maximum sur la dernière ligne","visuels":["texte court de la diapo 1 (couverture)","diapo 2","diapo 3","diapo 4 (lien en bio)"],"alt":"texte alternatif de la couverture, une phrase","reel":{"accroche":"phrase dite des 2 premières secondes","ecran":["texte à l'écran 1 (accroche)","texte 2","texte 3","texte 4"],"script":"script de 20 à 30 secondes, une phrase par ligne"}},"tiktok":{"accroche":"phrase des 2 premières secondes","script":"script de 30 secondes à lire face caméra, phrases courtes","legende":"légende courte avec 3 à 5 hashtags"}}`;
 
 const ASK = {
-  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et les values s'il y en a (sinon dis honnêtement qu'il n'y a pas de value nette aujourd'hui, c'est un argument de sérieux). Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
-  soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos values (gagnées, perdues, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucune value, explique qu'on n'en publie que quand l'écart est net.",
-  semaine: "Rédige le « bilan de la semaine » : réussite réelle contre réussite attendue de nos values, rendement à 1 unité, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos probabilités aux cotes, on ne joue que les écarts nets).",
+  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et combien de paris proposés sont déjà en ligne (sans les dévoiler). S'il n'y en a aucun, dis honnêtement qu'on ne propose un pari que si la cote paie nos chances : c'est un argument de sérieux. Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
+  soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos paris proposés (gagnés, perdus, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucun pari, explique qu'on n'en propose que quand la cote paie nos chances.",
+  semaine: "Rédige le « bilan de la semaine » à partir du bilan des paris proposés : nombre de paris réglés, réussite, rendement sur les mises conseillées, cote moyenne, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos chances à la meilleure cote française et au consensus des bookmakers, un seul pari par match).",
 };
 
+const STATUT = { pending: "en attente", won: "gagné", lost: "perdu", void: "annulé" };
 async function dataFor(kind) {
   const date = parisDate();
-  if (kind === "semaine") {
-    const s = await valueSummary().catch(() => null);
-    return { periode: "depuis le " + (s?.since || "début du suivi"), bilan_values: s ? { toutes: s.all, tennis: s.tennis, foot: s.foot } : "aucune value réglée pour l'instant (nouveau départ des statistiques)", site: SITE() };
-  }
-  const vd = await valueDay(date).catch(() => ({ list: [] }));
-  const values = (vd.list || []).map((v) => ({ sport: v.sport, match: v.match, pari: v.market, cote: v.odd, proba_pct: v.prob, statut: { pending: "en attente", won: "gagnée", lost: "perdue", void: "annulée" }[v.status] || v.status, score: v.result || undefined }));
+  const s = await proposesSummary().catch(() => null);
+  const bilan = s?.paris ? { depuis: s.since, paris_regles: s.paris, gagnes: s.gagnes, reussite_pct: s.reussite, rendement_pct: s.roi, cote_moyenne: s.cote_moyenne || undefined, dix_derniers: s.forme || undefined } : "aucun pari réglé pour l'instant (nouveau départ des statistiques)";
+  if (kind === "semaine") return { periode: "depuis le " + (s?.since || "début du suivi"), bilan_paris_proposes: bilan, derniers_paris_regles: (s?.derniers || []).slice(0, 12), site: SITE() };
+  const day = await getProposes(date).catch(() => ({ list: [] }));
+  // Paris en attente : réservés aux membres → seulement le match et le type ; paris réglés : tout
+  const paris = (day.list || []).filter((p) => p.legs).map((p) => (p.status === "pending"
+    ? { statut: "en attente (réservé aux membres, ne pas dévoiler)", type: p.legs.length > 1 ? `combiné de ${p.legs.length}` : "simple", matchs: [...new Set(p.legs.map((l) => l.match))] }
+    : { statut: STATUT[p.status] || p.status, sport: [...new Set(p.legs.map((l) => l.sport))].join(" + "), matchs: [...new Set(p.legs.map((l) => l.match))], pari: p.legs.map((l) => l.market).join(" + "), cote: p.odd || p.fair, nos_chances_pct: p.prob, score: p.legs.map((l) => l.result).filter(Boolean).join(" · ") || undefined }));
   let matchs = [];
   try {
     const d = await combined("atp");
@@ -52,10 +59,10 @@ async function dataFor(kind) {
     matchs = (d.today || []).filter((m) => (kind === "matin" ? m.st === "scheduled" : true)).slice(0, 14).map((m) => ({
       tournoi: `${m.t} · ${m.r}`, surface: m.s, match: `${m.n1} – ${m.n2}`, statut: m.st === "scheduled" ? "à venir" : m.st === "final" || m.st === "F" ? "terminé" : "en cours",
       score: m.sc || undefined, proba_pct: m.prob != null ? { [m.n1]: m.prob, [m.n2]: 100 - m.prob } : undefined,
-      cotes: m.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : undefined, value: m.value ? `${m.value.player} à ${m.value.odd}` : undefined, en_bref: briefs[m.id]?.brief || undefined,
+      cotes: m.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : undefined, en_bref: briefs[m.id]?.brief || undefined,
     }));
   } catch {}
-  return { date, matchs_atp: matchs, values_du_jour: values, site: SITE() };
+  return { date, matchs_atp: matchs, paris_proposes_du_jour: paris, bilan_paris_proposes: bilan, site: SITE() };
 }
 
 function parseKit(text) {
@@ -66,6 +73,11 @@ function parseKit(text) {
   return k;
 }
 const clean = (t) => String(t || "").replace(/\b(sûr à 100 ?%|garanti[e]?s?|argent facile)\b/gi, "").trim();
+/** Légende Instagram : aucun lien (non cliquable), 5 hashtags au plus, pas de hashtag fourre-tout. */
+export function igCaption(t) {
+  let n = 0;
+  return clean(t).replace(/https?:\/\/\S+/g, "").replace(/#(viral|fyp|foryou|explorepage|pourtoi)\b/gi, "").replace(/#[\p{L}\p{N}_]+/gu, (h) => (++n <= 5 ? h : "")).replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
 
 /** Rédige un kit et le publie sur les réseaux branchés. */
 export async function runCom(kind, { publish = true } = {}) {
@@ -79,7 +91,10 @@ export async function runCom(kind, { publish = true } = {}) {
     t: Date.now(), date, kind,
     x: `${clean(kit.x).slice(0, 230)}\n${link}`.slice(0, 280 - 0),
     telegram: `${clean(kit.telegram)}\n\n👉 ${link}\n\n${PREVENTION}`,
-    instagram: { legende: `${clean(kit.instagram?.legende)}\n\n${PREVENTION}`, visuels: (kit.instagram?.visuels || []).map(clean).slice(0, 6) },
+    instagram: {
+      legende: `${igCaption(kit.instagram?.legende)}\n\n${PREVENTION}`, visuels: (kit.instagram?.visuels || []).map(clean).slice(0, 6), alt: clean(kit.instagram?.alt),
+      reel: kit.instagram?.reel ? { accroche: clean(kit.instagram.reel.accroche), ecran: (kit.instagram.reel.ecran || []).map(clean).slice(0, 8), script: clean(kit.instagram.reel.script) } : null,
+    },
     tiktok: { accroche: clean(kit.tiktok?.accroche), script: clean(kit.tiktok?.script), legende: `${clean(kit.tiktok?.legende)} · ${PREV_SHORT}` },
     published: {},
   };

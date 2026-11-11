@@ -1169,9 +1169,9 @@ function vLegal() {
   <p><b>À compléter avant toute activité payante.</b></p>
   <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI) · [adresse professionnelle] · SIRET [numéro] · contact : jeudecisif.contact@gmail.com</p>
   <h2>Directeur de la publication</h2><p>[Prénom et nom de l'entrepreneur individuel]</p>
-  <h2>Hébergeur</h2><p>Netlify, Inc. · [adresse à recopier depuis le site de Netlify]</p>
+  <h2>Hébergeur</h2><p>Netlify, Inc. · 101 2nd Street, San Francisco, CA 94105, États-Unis · www.netlify.com</p>
   <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari et n'est pas un opérateur de jeux. Les analyses sont des opinions : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
-  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE. Cotes : API-Football et BALLDONTLIE. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
+  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE. Cotes : API-Football, The Odds API et OddsPapi. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
   <h2>Données personnelles</h2><p>Données collectées : code d'accès et date de connexion, et, pour les abonnés, les informations nécessaires au paiement (traitées par le prestataire de paiement). [Durée de conservation, droits d'accès et de suppression, contact à compléter.]</p>
   <h2>Conditions de vente de l'accès VIP</h2><p>[À rédiger avec un avocat avant l'ouverture des ventes. Doivent figurer : le prix TTC et ce qu'il comprend, la durée de l'accès, le fait que le paiement est unique, les modalités de remboursement, le renoncement exprès au droit de rétractation pour un accès immédiat à un contenu numérique, l'absence de toute garantie de résultat, et le contact du service client.]</p></section>`;
 }
@@ -1189,7 +1189,7 @@ function comBox() {
   <div class="row-actions" style="margin:.5rem 0 1rem"><button class="btn" data-com="matin">Rédiger et publier le programme</button><button class="btn ghost" data-com="soir">Bilan du soir</button><button class="btn ghost" data-com="semaine">Bilan de la semaine</button>${c.channels.telegram || c.channels.x ? '<button class="btn ghost" data-comcheck="1">Vérifier les comptes</button>' : ""}</div>
   ${(c.posts || []).length ? `<h3 style="margin:.4rem 0">Posts des paris (aujourd'hui)</h3>${c.posts.map((p) => `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${p.kind === "resultat" ? "Résultat" : "Nouveau pari"} · ${fmtTime(p.t)} · Telegram : ${pubState(p.published?.telegram, c.channels.telegram)} · X : ${pubState(p.published?.x, c.channels.x)}</b><button class="btn ghost" type="button" data-copy="${esc(p.text)}">Copier</button></div><pre class="com-text">${esc(p.text)}</pre></div>`).join("")}<h3 style="margin:.8rem 0 .4rem">Kits du jour</h3>` : ""}
   ${kits.length ? kits.map((k, i) => `<details class="ai-details" ${i === 0 ? "open" : ""}><summary>${KIND[k.kind] || k.kind} · ${fmtDay(k.date)} · Telegram : ${pubState(k.published?.telegram, c.channels.telegram)} · X : ${pubState(k.published?.x, c.channels.x)}</summary>
-    ${[["X", k.x], ["Telegram", k.telegram], ["Instagram : légende", k.instagram?.legende], ["Instagram : textes des visuels", (k.instagram?.visuels || []).map((v, j) => `${j + 1}. ${v}`).join("\n")], ["TikTok : accroche + script", `${k.tiktok?.accroche || ""}\n\n${k.tiktok?.script || ""}`], ["TikTok : légende", k.tiktok?.legende]].map(([t, v]) => v ? `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${t}</b><button class="btn ghost" type="button" data-copy="${esc(v)}">Copier</button></div><pre class="com-text">${esc(v)}</pre></div>` : "").join("")}
+    ${[["X", k.x], ["Telegram", k.telegram], ["Instagram : légende", k.instagram?.legende], ["Instagram : textes des visuels", (k.instagram?.visuels || []).map((v, j) => `${j + 1}. ${v}`).join("\n")], ["Instagram : texte alternatif", k.instagram?.alt], ["Instagram : reel (accroche + script)", k.instagram?.reel ? `${k.instagram.reel.accroche || ""}\n\n${k.instagram.reel.script || ""}` : ""], ["Instagram : reel, textes à l'écran", (k.instagram?.reel?.ecran || []).map((v, j) => `${j + 1}. ${v}`).join("\n")], ["TikTok : accroche + script", `${k.tiktok?.accroche || ""}\n\n${k.tiktok?.script || ""}`], ["TikTok : légende", k.tiktok?.legende]].map(([t, v]) => v ? `<div class="com-item"><div class="row" style="justify-content:space-between"><b>${t}</b><button class="btn ghost" type="button" data-copy="${esc(v)}">Copier</button></div><pre class="com-text">${esc(v)}</pre></div>` : "").join("")}
   </details>`).join("") : empty("Aucun kit pour l'instant.", "Le premier arrive au prochain passage de l'agent (toutes les heures).")}
   </section>`;
 }
@@ -1241,7 +1241,7 @@ function offerBox() {
   const tg = S.me?.telegram;
   return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">pour 30 jours</span></div>` : ""}
   <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>Un seul paiement, aucun renouvellement automatique</li></ul>
-  ${tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours.</small>` : ""}
+  ${tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
   <button type="button" class="${tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button></div>`;
 }
 function vAccueil() {
@@ -1251,9 +1251,9 @@ function vAccueil() {
   const tg = S.me?.telegram;
   return `<div class="lp">
   <section class="lp-hero"><span class="eyebrow">Tennis ATP et football</span>
-    <h1>Chaque match, lu avant le premier point.</h1>
-    <p>Les chances de chaque joueur, le score le plus probable et une analyse écrite. Les scores suivent les matchs en direct, sans recharger la page.</p>
-    <div class="lp-cta">${tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Débloquer les analyses</a>` : `<a class="btn" href="#vip">Débloquer les analyses</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
+    <h1>Un pari ne sort que si la cote paie nos chances.</h1>
+    <p>Pour chaque match, on calcule les chances de chaque joueur et on les compare à la cote. Si la cote paie, on propose le pari. Sinon, rien.</p>
+    <div class="lp-cta">${tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
   </section>
   <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport f" href="#direct"><b>Football</b><span>Scores en direct et classements</span></a></div>
   <section class="lp-sec"><h2>En ce moment sur le circuit</h2>
@@ -1265,14 +1265,14 @@ function vAccueil() {
   </section>
   <section class="lp-sec"><h2>Nos résultats sont publics. Les perdus aussi.</h2>
     <p>Chaque pari proposé est réglé automatiquement et reste affiché, gagné ou perdu. Tu peux tout vérifier avant de payer.</p>
-    ${sm && sm.paris ? `<div class="kpis">${kpi(sm.paris, "paris réglés", true)}${kpi(sm.reussite + " %", "de réussite")}${kpi((sm.roi > 0 ? "+" : "") + String(sm.roi).replace(".", ",") + " %", "rendement sur les mises")}</div>` : ""}
+    ${sm && sm.paris ? `<div class="kpis">${kpi(sm.paris, "paris réglés", true)}${kpi(sm.reussite + " %", "de réussite")}${kpi((sm.roi > 0 ? "+" : "") + String(sm.roi).replace(".", ",") + " %", "rendement sur les mises")}</div>` : `<p class="muted">${sm?.since ? `Nouveau départ des statistiques le ${fmtDay(sm.since)}. ` : ""}Les premiers résultats s'affichent ici dès qu'un pari est réglé.</p>`}
     <a class="linkish" href="#resultats" style="color:var(--ink);font-weight:700">Voir tous les résultats →</a>
   </section>
   <section class="lp-sec"><h2>Un mois d'accès. Un seul paiement.</h2>${offerBox()}</section></div>`;
 }
 function vVip() {
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
-  <p>Les paris proposés, les analyses complètes, les alertes et l'agent IA sont réservés aux membres. Les scores, les classements et l'historique complet de nos résultats restent en accès libre.</p>
+  <p>Les paris proposés du jour, leur analyse complète et une notification à chaque nouveau pari sont réservés aux membres. Les scores, les classements et tous nos résultats restent en accès libre.</p>
   ${offerBox()}
   <p class="dim" style="font-size:.85rem">Aucune analyse ne garantit un gain. Réservé aux plus de 18 ans.</p></section></div>`;
 }
