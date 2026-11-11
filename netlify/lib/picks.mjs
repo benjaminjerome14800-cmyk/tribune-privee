@@ -3,7 +3,7 @@ import { meta, newIdSafe } from "./picks-util.mjs";
 import { loadIndex } from "./sync.mjs";
 import { aiEnabled, analyse } from "./ai.mjs";
 import { loadAtp } from "./bdl-atp.mjs";
-import { getOdds, fairProb } from "./odds.mjs";
+import { getOdds, fairProb, playOdd } from "./odds.mjs";
 
 /* Paris publiés automatiquement par l'agent : un Safe (cote < 1,70), un Fun (cote 2 à 4) et un Ultra fun (cote ≥ 4),
    choisis à partir des probabilités du modèle (saison complète) comparées aux cotes. Réglés automatiquement après les matchs. */
@@ -11,7 +11,7 @@ import { getOdds, fairProb } from "./odds.mjs";
 const bets = () => getStore("bets");
 const FIN = new Set(["FT", "AET", "PEN"]);
 
-const MARKETS = [
+export const MARKETS = [
   ["home", (c) => `Victoire ${c.fixture.home.name}`], ["draw", () => "Match nul"], ["away", (c) => `Victoire ${c.fixture.away.name}`],
   ["over25", () => "Plus de 2,5 buts"], ["under25", () => "Moins de 2,5 buts"], ["bttsYes", () => "Les deux équipes marquent"], ["bttsNo", () => "Une équipe ne marque pas"],
   ["over15", () => "Plus de 1,5 but"], ["under15", () => "Moins de 1,5 but"], ["over35", () => "Plus de 3,5 buts"], ["under35", () => "Moins de 3,5 buts"],
@@ -43,11 +43,11 @@ function candidatesAll(cards, w, tennisRows) {
   for (const c of cards) {
     if (c.fixture.status !== "NS" || !c.model || !c.odds || c.model.sample < 5) continue;
     for (const [k, label] of MARKETS) {
-      const odd = c.odds[k], prob = c.model[k];
+      const po = playOdd(c.odds, k), odd = po?.odd, prob = c.model[k];
       if (!odd || prob == null) continue;
       // Probabilité retenue : notre modèle et le marché (marge retirée), pondérés selon leur précision mesurée (suivi de fiabilité).
       const blended = Math.round(w * prob + (1 - w) * fairProb(c.odds, k));
-      out.push({ fixtureId: c.fixture.id, match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, key: k, market: label(c), odd, prob: blended, model: prob, ev: (blended / 100) * odd });
+      out.push({ fixtureId: c.fixture.id, match: `${c.fixture.home.name} – ${c.fixture.away.name}`, league: c.fixture.leagueName, kickoff: c.fixture.date, key: k, market: label(c), odd, book: po.book, prob: blended, model: prob, market_pct: Math.round(fairProb(c.odds, k)), ev: (blended / 100) * odd });
     }
   }
   return out;

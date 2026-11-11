@@ -8,23 +8,57 @@ const store = () => getStore("odds");
 const PREF = ["Betclic", "Winamax", "Unibet", "Bet365", "Pinnacle", "1xBet", "Bwin"];
 const num = (v) => (v == null ? null : Number(v));
 
+/* Licences françaises (ANJ) : seules cotes qu'on propose de jouer */
+const FR_BOOKS = /betclic|winamax|unibet|pmu|parions|zebet|bwin|pokerstars|genybet|netbet|feelingbet|vbet|olybet|barri/i;
+const GROUPS = [["home", "draw", "away"], ["over15", "under15"], ["over25", "under25"], ["over35", "under35"], ["bttsYes", "bttsNo"]];
+const KEYS = ["home", "draw", "away", "over15", "under15", "over25", "under25", "over35", "under35", "bttsYes", "bttsNo", "dc1X", "dcX2", "dc12"];
+function bookOdds(book) {
+  const bet = (name) => book.bets?.find((b) => b.name === name)?.values || [];
+  const v = (vals, label) => num(vals.find((x) => String(x.value) === label)?.odd);
+  const mw = bet("Match Winner"), ou = bet("Goals Over/Under"), bt = bet("Both Teams Score"), dc = bet("Double Chance");
+  return {
+    home: v(mw, "Home"), draw: v(mw, "Draw"), away: v(mw, "Away"),
+    over25: v(ou, "Over 2.5"), under25: v(ou, "Under 2.5"), bttsYes: v(bt, "Yes"), bttsNo: v(bt, "No"),
+    over15: v(ou, "Over 1.5"), under15: v(ou, "Under 1.5"), over35: v(ou, "Over 3.5"), under35: v(ou, "Under 3.5"),
+    dc1X: v(dc, "Home/Draw"), dcX2: v(dc, "Draw/Away"), dc12: v(dc, "Home/Away"),
+  };
+}
+/** Consensus du marché : probabilités de chaque bookmaker, marge retirée, puis moyennées (Pinnacle, le plus juste, compte triple).
+    C'est la référence des pros de la value : une cote française au-dessus de ce consensus = vraie value. */
+export function consensus(all) {
+  const acc = {}, ws = {};
+  let n = 0;
+  for (const { name, o } of all) {
+    const w = /pinnacle/i.test(name) ? 3 : /betfair|matchbook|sbobet/i.test(name) ? 2 : 1;
+    let used = false;
+    for (const g of GROUPS) {
+      if (!g.every((k) => o[k] > 1)) continue;
+      const s = g.reduce((a, k) => a + 1 / o[k], 0);
+      if (s < 1 || s > 1.16) continue; // cote aberrante ou marge énorme : ignorée
+      for (const k of g) { acc[k] = (acc[k] || 0) + (w * (100 / o[k])) / s; ws[k] = (ws[k] || 0) + w; }
+      if (g[0] === "home") used = true;
+    }
+    if (used) n++;
+  }
+  const p = {};
+  for (const k in acc) p[k] = Math.round((acc[k] / ws[k]) * 10) / 10;
+  if (p.home != null && p.draw != null && p.away != null) { p.dc1X = Math.round((p.home + p.draw) * 10) / 10; p.dcX2 = Math.round((p.draw + p.away) * 10) / 10; p.dc12 = Math.round((p.home + p.away) * 10) / 10; }
+  return { n, p, sharp: all.some((b) => /pinnacle/i.test(b.name)) };
+}
 function parse(entry) {
   const books = entry?.bookmakers || [];
   if (!books.length) return null;
   const book = PREF.map((n) => books.find((b) => b.name === n)).find(Boolean) || books.find((b) => b.bets?.some((x) => x.name === "Match Winner")) || books[0];
   const bet = (name) => book.bets?.find((b) => b.name === name)?.values || [];
-  const v = (vals, label) => num(vals.find((x) => String(x.value) === label)?.odd);
-  const mw = bet("Match Winner"), ou = bet("Goals Over/Under"), bt = bet("Both Teams Score"), dc = bet("Double Chance");
   const scorers = (bet("Anytime Goal Scorer").length ? bet("Anytime Goal Scorer") : []).map((x) => ({ name: String(x.value), odd: num(x.odd) })).filter((x) => x.odd);
-  return {
-    bookmaker: book.name, updated: entry.update || null,
-    home: v(mw, "Home"), draw: v(mw, "Draw"), away: v(mw, "Away"),
-    over25: v(ou, "Over 2.5"), under25: v(ou, "Under 2.5"), bttsYes: v(bt, "Yes"), bttsNo: v(bt, "No"),
-    over15: v(ou, "Over 1.5"), under15: v(ou, "Under 1.5"), over35: v(ou, "Over 3.5"), under35: v(ou, "Under 3.5"),
-    dc1X: v(dc, "Home/Draw"), dcX2: v(dc, "Draw/Away"), dc12: v(dc, "Home/Away"),
-    scorers: scorers.slice(0, 40),
-  };
+  const all = books.map((b) => ({ name: b.name, o: bookOdds(b) }));
+  // Meilleure cote chez un bookmaker français pour chaque marché
+  const best = {};
+  for (const { name, o } of all) if (FR_BOOKS.test(name)) for (const k of KEYS) if (o[k] > 1 && (!best[k] || o[k] > best[k].odd)) best[k] = { odd: o[k], book: name };
+  return { bookmaker: book.name, updated: entry.update || null, ...bookOdds(book), scorers: scorers.slice(0, 40), cons: consensus(all), best, books: books.length };
 }
+/** Cote à jouer : la meilleure cote française si on l'a, sinon celle du bookmaker de référence. */
+export const playOdd = (o, k) => (o?.best?.[k]?.odd ? { odd: o.best[k].odd, book: o.best[k].book } : o?.[k] ? { odd: o[k], book: o.bookmaker } : null);
 
 /** Cotes de tous les matchs d'un jour en quelques requêtes (10 matchs par page), toutes les 30 minutes au plus. */
 export async function fetchDayOdds(date, ids, budgetMs = 8000) {
@@ -153,6 +187,7 @@ export function matchModel(idx, homeTeam, awayTeam, league, adj = {}, xg = null)
 
 /** Probabilité « juste » du marché : marge du bookmaker retirée sur l'ensemble du marché (1N2, +/- buts, les deux marquent). */
 export function fairProb(o, k) {
+  if (o.cons?.n >= 3 && o.cons.p?.[k] != null) return o.cons.p[k]; // consensus de plusieurs bookmakers, marge retirée
   if (k.startsWith("dc") && o.home && o.draw && o.away) {
     const s = 1 / o.home + 1 / o.draw + 1 / o.away, f = (x) => (100 / x) / s;
     return { dc1X: f(o.home) + f(o.draw), dcX2: f(o.draw) + f(o.away), dc12: f(o.home) + f(o.away) }[k];

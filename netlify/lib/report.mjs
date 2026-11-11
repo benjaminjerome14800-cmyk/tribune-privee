@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { api, canSpend, compact, leagueIds, meta, parisDate, FINISHED, LIVE, isPaid } from "./football.mjs";
+import { api, canSpend, compact, leagueIds, marketLeagueIds, meta, parisDate, FINISHED, LIVE, isPaid } from "./football.mjs";
 import { loadIndex } from "./sync.mjs";
 import { fdEnabled, fdIndex } from "./fd.mjs";
 import { scorerPicks, findSeasonTeam } from "./scorers.mjs";
@@ -25,12 +25,12 @@ export async function seasonIdx() {
 export async function todayFixtures(date, allowFetch) {
   const m = meta();
   let hit = await m.get(`day:${date}`, { type: "json" });
-  const sig = [...leagueIds()].sort().join(",");
+  const sig = [...leagueIds(), ...marketLeagueIds()].sort().join(",");
   if ((!hit || hit.t + 3 * 3600e3 < Date.now() || hit.lg !== sig) && allowFetch && (await canSpend("live"))) {
     try {
       const res = await api(`/fixtures?date=${date}&timezone=Europe/Paris`);
-      const ids = leagueIds();
-      hit = { t: Date.now(), lg: sig, fixtures: res.filter((x) => ids.has(x.league?.id)).map(compact) };
+      const ids = leagueIds(), mk = marketLeagueIds();
+      hit = { t: Date.now(), lg: sig, fixtures: res.filter((x) => ids.has(x.league?.id) || mk.has(x.league?.id)).map(compact) };
       await m.setJSON(`day:${date}`, hit);
     } catch {}
   }

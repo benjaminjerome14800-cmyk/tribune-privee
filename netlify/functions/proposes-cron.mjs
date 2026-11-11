@@ -1,7 +1,7 @@
 import { parisDate, meta } from "../lib/football.mjs";
 import { buildCards, slim } from "../lib/report.mjs";
 import { modelWeight } from "../lib/calibration.mjs";
-import { generateProposes, getProposes } from "../lib/proposes.mjs";
+import { generateProposes, getProposes, MAX_PUB } from "../lib/proposes.mjs";
 import { pushAll } from "../lib/push.mjs";
 import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
@@ -11,7 +11,7 @@ import { combined } from "./tennis.mjs";
 export default async () => {
   const date = parisDate();
   const before = (await getProposes(date)).list.filter((p) => p.legs).length;
-  if (before >= 6) return;
+  if (before >= MAX_PUB) return;
   const cards = await buildCards(date, { maxOddsFetch: 0 }); // cotes déjà relevées par l'autre tâche
   let atpRows = [], players = [];
   try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; players = t.players || []; } } catch {}

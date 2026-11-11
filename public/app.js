@@ -958,7 +958,7 @@ function propRow(p) {
   <div class="ptip-match">${esc([...new Set(p.legs.map((l) => l.match))].join(" · "))}</div>
   <ul class="plines">${lines}</ul>
   <p class="pwhy">${esc(why)}</p>
-  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · vérifié par l'analyse complète</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
+  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · ${p.confiance === "chiffres" ? "publié sur les chiffres" : "vérifié par l'analyse complète"}${p.ev >= 1.02 ? ` · <span class="pill safe">Value +${Math.round((p.ev - 1) * 100)} %</span>` : ""}</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
   <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
@@ -969,11 +969,13 @@ function vProposes() {
   <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
     <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
     <li><b>Tennis :</b> niveau de chaque joueur par surface, service et retour face à cet adversaire précis, fatigue dans le tournoi, style de jeu et bilan face à ce style, moyenne d'aces.</li>
-    <li><b>Les cotes :</b> quand on les a, on les compare à nos chiffres. Pour les jeux, sets, tie-breaks et aces, tout vient de nos statistiques.</li>
+    <li><b>Les cotes :</b> chaque pari a une vraie cote chez un bookmaker français agréé (la meilleure qu'on trouve). On la compare à nos chances et au <b>consensus de dizaines de bookmakers</b> (marge retirée, Pinnacle en référence) : on ne publie que si la cote paie nos chances. <span class="pill safe">Value</span> = la cote paie au moins 2 % de plus.</li>
+    <li><b>Un pari par match :</b> jamais deux paris sur la même rencontre, pour ne pas tout perdre sur un seul match.</li>
+    <li><b>Trêve internationale :</b> pour les matchs de sélections (Ligue des nations…), sans stats de saison, on s'appuie sur le consensus du marché et la meilleure cote française.</li>
     <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
     <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
   </ul></details>
-  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises conseillées")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bankroll depuis le départ")}</div>` : ""}${errBox("prop")}${pushBox()}
+  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises conseillées")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bankroll depuis le départ")}${s.cote_moyenne ? kpi(String(s.cote_moyenne).replace(".", ","), "cote moyenne") : ""}${s.forme ? kpi(s.forme.split("").map((x) => (x === "V" ? "✅" : "✖️")).join(""), "10 derniers paris") : ""}</div>` : ""}${errBox("prop")}${pushBox()}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Un pari n'est publié que s'il passe la vérification complète.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
 }

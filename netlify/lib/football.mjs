@@ -7,6 +7,7 @@ import { getStore } from "@netlify/blobs";
 const BASE = "https://v3.football.api-sports.io";
 
 const LEAGUE_NAMES = {
+  5: "Ligue des nations", 32: "Qualif. Coupe du monde (Europe)", 6: "Coupe d'Afrique", 9: "Copa América",
   61: "Ligue 1", 62: "Ligue 2", 39: "Premier League", 140: "LaLiga", 135: "Serie A",
   78: "Bundesliga", 2: "Ligue des champions", 3: "Ligue Europa", 848: "Ligue Conférence", 94: "Liga Portugal", 88: "Eredivisie", 40: "Championship",
 };
@@ -16,6 +17,9 @@ export const LEAGUES = () =>
     .split(",").map((s) => Number(s.trim())).filter(Boolean)
     .map((id) => ({ id, name: LEAGUE_NAMES[id] || `Compétition ${id}` }));
 export const leagueIds = () => new Set(LEAGUES().map((l) => l.id));
+/** Compétitions suivies uniquement pour les paris « marché » (pas de statistiques de saison) : Ligue des nations, matchs de sélections…
+    Pendant les trêves internationales, ce sont les seuls matchs. Réglable avec MARKET_LEAGUES (vide pour désactiver). */
+export const marketLeagueIds = () => new Set((process.env.MARKET_LEAGUES ?? "5,32,29,30,31,33,34,6,9").split(",").map((x) => Number(x.trim())).filter(Boolean).filter((id) => !leagueIds().has(id)));
 
 export const media = () => process.env.SHOW_MEDIA !== "false";
 /** Fréquence du direct, en secondes. Formule gratuite (100 requêtes/jour) : 30 min. Formule payante détectée

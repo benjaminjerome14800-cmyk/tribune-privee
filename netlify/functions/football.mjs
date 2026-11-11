@@ -5,7 +5,7 @@ import { loadCalib, calibReport } from "../lib/calibration.mjs";
 import { getMatchPicks, matchPicksSummary } from "../lib/matchpicks.mjs";
 import { valueSummary } from "../lib/valtrack.mjs";
 import { getAlerts } from "../lib/inplay.mjs";
-import { api, canSpend, compact, leagueIds, LEAGUES, LIVE_REFRESH, meta, parisDate, addDays, quota, stripMedia, FINISHED, LIVE } from "../lib/football.mjs";
+import { api, canSpend, compact, leagueIds, marketLeagueIds, LEAGUES, LIVE_REFRESH, meta, parisDate, addDays, quota, stripMedia, FINISHED, LIVE } from "../lib/football.mjs";
 import { loadIndex, ensureDetails, getDetails, getTeamPlayers, syncStatus } from "../lib/sync.mjs";
 import { standings, teamsOfLeague, teamProfile, teamMatchStats, squad, dayReport } from "../lib/stats.mjs";
 import { fdEnabled, fdIndex, matchTeam, teamScore, fdScorers, fdYearIndex } from "../lib/fd.mjs";
@@ -40,12 +40,12 @@ async function dayFixtures(date) {
   const active = (hit?.fixtures || []).some((f) => LIVE.has(f.status) || (f.status === "NS" && f.ts * 1000 - now < 30 * 60e3 && f.ts * 1000 + 3 * 3600e3 > now));
   const q = await quota();
   const ttl = active ? LIVE_REFRESH(q.limit) * 1000 : 3 * 3600e3;
-  const sig = [...leagueIds()].sort().join(",");
+  const sig = [...leagueIds(), ...marketLeagueIds()].sort().join(",");
   if ((!hit || hit.t + ttl < now || hit.lg !== sig) && (await canSpend("live"))) {
     try {
       const res = await api(`/fixtures?date=${date}&timezone=Europe/Paris`);
-      const ids = leagueIds();
-      hit = { t: Date.now(), lg: sig, fixtures: res.filter((x) => ids.has(x.league?.id)).map(compact) };
+      const ids = leagueIds(), mk = marketLeagueIds();
+      hit = { t: Date.now(), lg: sig, fixtures: res.filter((x) => ids.has(x.league?.id) || mk.has(x.league?.id)).map(compact) };
       await m.setJSON(key, hit);
     } catch (e) {
       if (!hit) throw e;
