@@ -21,7 +21,7 @@ export default async () => {
   const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, Math.max(9000, 22000 - (Date.now() - t0)), players);
   await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
   if (n > before) await postBets([date]).catch(() => {}); // publié tout de suite sur Telegram / X
-  if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} vérifié${n - before > 1 ? "s" : ""} par l'analyse complète`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
+  if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} publié${n - before > 1 ? "s" : ""} · un pari par match`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
 };
 
 export const config = { schedule: "*/20 7-22 * * *" };

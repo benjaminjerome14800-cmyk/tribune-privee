@@ -958,19 +958,20 @@ function propRow(p) {
   <div class="ptip-match">${esc([...new Set(p.legs.map((l) => l.match))].join(" · "))}</div>
   <ul class="plines">${lines}</ul>
   <p class="pwhy">${esc(why)}</p>
-  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · ${p.confiance === "chiffres" ? "publié sur les chiffres" : "vérifié par l'analyse complète"}${p.ev >= 1.02 ? ` · <span class="pill safe">Value +${Math.round((p.ev - 1) * 100)} %</span>` : ""}</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
+  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · ${p.confiance === "chiffres" ? "publié sur les chiffres" : p.confiance === "prudence" ? "avis partagé, petite mise" : "vérifié par l'analyse complète"}${p.ev >= 1.02 ? ` · <span class="pill safe">Value +${Math.round((p.ev - 1) * 100)} %</span>` : ""}</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
   <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Des paris qui passent <b>sur le papier</b>, en simple ou en combiné. Chacun est vérifié par une analyse complète avant d'être publié.</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede"><b>Un pari par match</b> : pour chaque rencontre du jour, le meilleur pari parmi tous les marchés (vainqueur, sets, jeux, handicaps, tie-break, aces, buts, buteurs).</p></div></div>
   <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
   <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
     <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
     <li><b>Tennis :</b> niveau de chaque joueur par surface, service et retour face à cet adversaire précis, fatigue dans le tournoi, style de jeu et bilan face à ce style, moyenne d'aces.</li>
     <li><b>Les cotes :</b> chaque pari a une vraie cote chez un bookmaker français agréé (la meilleure qu'on trouve). On la compare à nos chances et au <b>consensus de dizaines de bookmakers</b> (marge retirée, Pinnacle en référence) : on ne publie que si la cote paie nos chances. <span class="pill safe">Value</span> = la cote paie au moins 2 % de plus.</li>
-    <li><b>Un pari par match :</b> jamais deux paris sur la même rencontre, pour ne pas tout perdre sur un seul match.</li>
+    <li><b>Un pari par match :</b> on passe en revue tous les marchés de la rencontre et on garde le mieux payé par rapport à nos chances (55 à 88 % de chances, cote de 1,30 à 2,80). Jamais deux paris sur le même match.</li>
+    <li><b>« Cote mini » :</b> quand on n'a pas de cote française pour ce marché, on indique la cote minimale à exiger. En dessous, ne joue pas.</li>
     <li><b>Trêve internationale :</b> pour les matchs de sélections (Ligue des nations…), sans stats de saison, on s'appuie sur le consensus du marché et la meilleure cote française.</li>
     <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
     <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>

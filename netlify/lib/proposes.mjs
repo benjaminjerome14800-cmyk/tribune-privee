@@ -160,9 +160,14 @@ export const frBook = (b) => (b && FR_BOOKS.test(b) ? b : null);
 const stakeFor = (prob, ev = 1) => (prob >= 80 ? 1.5 : prob >= 70 ? 1 : prob >= 60 || ev >= 1.06 ? 0.75 : 0.5);
 const pct = (x) => Math.round(x);
 /** Explication chiffrée, quand l'IA n'est pas disponible. */
-function autoVerdict(p) {
-  const lines = p.legs.map((l) => `- ${l.match} — ${l.market} @ ${fmt(l.odd)}${l.book ? " (" + l.book + ")" : ""} : nos chances ${l.prob} %, la cote paie comme ${pct(100 / l.odd)} %${l.market_pct != null ? `, consensus des bookmakers ${l.market_pct} %` : ""}${l.nbooks ? ` (${l.nbooks} bookmakers)` : ""}.`);
-  return { confiance: "chiffres", analyse: `${lines.join("\n")}\n**Risque :** vérification complète indisponible à cet instant, publié sur les seuls chiffres (cote supérieure à nos chances : +${pct((p.ev - 1) * 100)} %).`, pourquoi: `La cote proposée paie mieux que nos chances réelles${p.legs.some((l) => l.market_pct != null) ? " et que le consensus des bookmakers" : ""} : c'est un pari rentable sur la durée.` };
+function autoVerdict(p, conf = "chiffres") {
+  const real = p.legs.every((l) => l.odd);
+  const lines = p.legs.map((l) => (l.odd
+    ? `- ${l.match} — ${l.market} @ ${fmt(l.odd)}${l.book ? " (" + l.book + ")" : ""} : nos chances ${l.prob} %, la cote paie comme ${pct(100 / l.odd)} %${l.market_pct != null ? `, consensus des bookmakers ${l.market_pct} %` : ""}${l.nbooks ? ` (${l.nbooks} bookmakers)` : ""}.`
+    : `- ${l.match} — ${l.market} : nos chances ${l.prob} % d'après nos statistiques${l.info ? " (" + l.info + ")" : ""}. À jouer seulement si ta cote est d'au moins ${fmt(l.fair)}.`));
+  const risk = conf === "prudence" ? "la vérification complète a émis des réserves sur ce match : avis partagé, petite mise." : "publié sur les seuls chiffres, sans la vérification complète.";
+  return { confiance: conf, analyse: `${lines.join("\n")}\n**Risque :** ${risk}`,
+    pourquoi: real ? (p.ev >= 1 ? "La cote proposée paie au moins nos chances réelles : c'est le pari le mieux payé de ce match." : "C'est le pari le mieux payé de ce match par rapport à nos chances.") : "C'est le scénario le plus probable de ce match d'après nos statistiques. Ne le joue que si ta cote atteint la cote mini indiquée." };
 }
 const LADDER_STAKES = [1, 0.4, 0.2];
 
@@ -171,7 +176,7 @@ const LADDER_STAKES = [1, 0.4, 0.2];
    - la cote doit payer nos chances : value ≥ +2 %, sélection sûre ≥ 98 % de sa valeur, combiné ≥ 95 % (les combinés mal payés perdent à long terme) ;
    - un seul pari par match (jamais 2 ou 3 paris sur la même rencontre) ;
    - simples « value » (≥ 50 %, cote 1,30 à 3,20) ou « sûrs » (≥ 70 %), combinés de 2-3 sélections à 72 % ou plus. */
-export const MAX_PUB = Number(process.env.PROPOSES_MAX || 14);
+export const MAX_PUB = Number(process.env.PROPOSES_MAX || 40);
 const LEG_MIN = 72, SINGLE_MIN = 70, VALUE_MIN = 50;
 // Espérance mini : les bookmakers français prennent 4 à 7 % de marge ; une sélection sûre payée à 98 % de sa valeur reste acceptable,
 // une « value » doit battre nos chances d'au moins 2 %, un combiné garder au moins 95 %.
@@ -195,9 +200,10 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   const published = day.list.filter((p) => p.legs);
   if (published.length >= MAX_PUB) { if (dirty) await store().setJSON(date, day); return day.list.length; }
   const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 20 * 60e3;
-  const raw = [...footCands(cards, w), ...tennisCands(atpRows, players, w)]
+  const all = [...footCands(cards, w), ...tennisCands(atpRows, players, w)]
     .map((x) => ({ ...x, fair: r2(100 / x.prob), ev: x.odd ? Math.round(((x.pexact ?? x.prob) / 100) * x.odd * 1000) / 1000 : null, mk: matchKey(x) }))
-    .filter((x) => okTime(x.kickoff) && (x.odd || !NEED_ODDS) && x.prob < 97);
+    .filter((x) => okTime(x.kickoff) && x.prob < 97);
+  const raw = all.filter((x) => x.odd || !NEED_ODDS);
   const evOf = (x) => x.ev ?? 1; // sans cote réelle (ALLOW_FAIR=1) : cote juste, espérance neutre
   // Sélections de combiné : sûres ET bien payées ; la meilleure par match
   const legs = raw.filter((x) => x.prob >= LEG_MIN && evOf(x) >= LEG_EV && (x.odd || x.fair) >= 1.12).sort((a, b) => evOf(b) * b.prob - evOf(a) * a.prob);
@@ -243,28 +249,65 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     .sort((a, b) => Math.round(b.ev * 50) - Math.round(a.ev * 50) || a.legs.length - b.legs.length || b.prob - a.prob);
   const byId = Object.fromEntries((players || []).map((p) => [p.id, p]));
   let tries = 0, aiDown = !aiEnabled();
+  const publish = (p, v) => {
+    day.list.push({ id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), ev: r2(p.ev), stake: p.ladder ? null : v.confiance === "prudence" ? 0.5 : stakeFor(Math.round(p.prob * 100), p.ev), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
+    for (const l of p.legs) usedM.add(l.mk);
+    dirty = true;
+  };
+  const verify = async (p) => {
+    const data = [];
+    for (const l of p.legs) data.push(await legData(l, cards, atpRows, byId, slimCard));
+    const { text } = await analyse(null, 0, `Pari proposé (${p.ladder ? "ÉCHELLE : chaque palier est un pari séparé, mises " + LADDER_STAKES.slice(0, p.legs.length).join(" % / ") + " %" : p.legs.length > 1 ? "combiné" : "simple"}) — chances estimées par nos modèles : ${Math.round(p.prob * 100)} %, cote ${r2(p.odd || p.fair)}${p.odd ? "" : " (cote juste)"}.\nSélections :\n${p.legs.map((l, i) => `${i + 1}. ${l.match} — ${l.market} (nos chances ${l.prob} %)`).join("\n")}\n\nDonnées complètes (JSON) :\n${JSON.stringify(data).slice(0, 15000)}`, "standard", VERIFY);
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  };
+  const refuse = (p, v) => { day.rejected.push(sig(p.legs)); (day.why ||= []).unshift({ pari: p.legs.map((l) => `${l.match} : ${l.market} (${l.prob} %)`).join(" + "), verdict: v?.verdict, confiance: v?.confiance, raison: v?.raison_refus || null }); day.why = day.why.slice(0, 15); dirty = true; };
+
+  /* ----- UN PARI PAR MATCH : pour chaque rencontre du jour, le meilleur pari de tout le panel de marchés -----
+     (vainqueur, 1er set, sets, jeux, handicaps, tie-break, aces ; foot : résultat, double chance, buts, buteurs…)
+     - d'abord les marchés qui ont une vraie cote française, classés par ce que la cote paie par rapport à nos chances ;
+     - sinon le marché le plus probable d'après nos statistiques, affiché avec sa « cote mini » à exiger ;
+     - 55 à 88 % de chances, cote de 1,30 à 2,80 ;
+     - vérifié par l'IA ; refusé → on essaie le marché suivant du même match ; après 2 refus, publié en « avis partagé » à petite mise ;
+     - match dans moins de 90 minutes ou IA indisponible : publié sur les chiffres. */
+  if (process.env.PER_MATCH !== "0") {
+    const byMatch = {};
+    for (const x of all) {
+      const o = x.odd || x.fair;
+      if (x.prob < 55 || x.prob > 88 || o < 1.3 || o > 2.8 || (x.odd && x.ev < 0.96)) continue;
+      (byMatch[x.mk] ||= []).push(x);
+    }
+    const rank = (x) => (x.odd ? 10 + x.ev : x.prob / 100);
+    const soon = (k) => !!k && /T\d{2}:/.test(String(k)) && new Date(k).getTime() - Date.now() < 90 * 60e3;
+    const order = Object.entries(byMatch).sort((a, b) => String(a[1][0].kickoff || "9").localeCompare(String(b[1][0].kickoff || "9")));
+    day.refM ||= {};
+    for (const [mk, list] of order) {
+      if (left() < 3000 || day.list.filter((x) => x.legs).length >= MAX_PUB) break;
+      if (usedM.has(mk)) continue;
+      list.sort((a, b) => rank(b) - rank(a));
+      const one = (l) => ({ legs: [l], prob: (l.pexact ?? l.prob) / 100, odd: l.odd || null, fair: l.odd || l.fair, ev: l.ev ?? 1 });
+      const fresh = list.filter((l) => !day.rejected.includes(sig([l])));
+      if ((day.refM[mk] || 0) >= 2 || !fresh.length) { publish(one(fresh[0] || list[0]), autoVerdict(one(fresh[0] || list[0]), "prudence")); continue; }
+      const p = one(fresh[0]);
+      if (aiDown || soon(fresh[0].kickoff)) { publish(p, autoVerdict(p)); continue; }
+      if (tries >= 5 || left() < 6000) continue; // vérification au prochain passage (20 min)
+      tries++;
+      let v = null;
+      try { v = await verify(p); } catch { aiDown = true; publish(p, autoVerdict(p)); continue; }
+      if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) publish(p, v);
+      else { refuse(p, v); day.refM[mk] = (day.refM[mk] || 0) + 1; }
+    }
+  }
   for (const p of queue) {
     if (left() < 6000 || tries >= 5 || day.list.filter((x) => x.legs).length >= MAX_PUB) break;
     if (p.legs.some((l) => usedM.has(l.mk))) continue;
-    const pub = (v) => {
-      day.list.push({ id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), ev: r2(p.ev), stake: p.ladder ? null : stakeFor(Math.round(p.prob * 100), p.ev), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
-      for (const l of p.legs) usedM.add(l.mk);
-      dirty = true;
-    };
+    const pub = (v) => publish(p, v);
     // IA indisponible (budget du mois atteint, panne) : seuls les paris aux chiffres les plus nets sont publiés, avec l'explication chiffrée
     if (aiDown) { if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; }
     tries++;
-    const data = [];
-    for (const l of p.legs) data.push(await legData(l, cards, atpRows, byId, slimCard));
     let v = null;
-    try {
-      const { text } = await analyse(null, 0, `Pari proposé (${p.ladder ? "ÉCHELLE : chaque palier est un pari séparé, mises " + LADDER_STAKES.slice(0, p.legs.length).join(" % / ") + " %" : p.legs.length > 1 ? "combiné" : "simple"}) — chances estimées par nos modèles : ${Math.round(p.prob * 100)} %, cote ${r2(p.odd || p.fair)}${p.odd ? "" : " (cote juste)"}.\nSélections :\n${p.legs.map((l, i) => `${i + 1}. ${l.match} — ${l.market} (nos chances ${l.prob} %)`).join("\n")}\n\nDonnées complètes (JSON) :\n${JSON.stringify(data).slice(0, 15000)}`, "standard", VERIFY);
-      const a = text.indexOf("{"), b = text.lastIndexOf("}");
-      v = JSON.parse(text.slice(a, b + 1));
-    } catch { aiDown = true; if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
-    dirty = true;
+    try { v = await verify(p); } catch { aiDown = true; if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
     if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) pub(v);
-    else { day.rejected.push(sig(p.legs)); (day.why ||= []).unshift({ pari: p.legs.map((l) => `${l.match} : ${l.market} (${l.prob} %)`).join(" + "), verdict: v?.verdict, confiance: v?.confiance, raison: v?.raison_refus || null }); day.why = day.why.slice(0, 15); }
+    else refuse(p, v);
   }
   day.rejected = day.rejected.slice(-300);
   if (dirty) await store().setJSON(date, day);
