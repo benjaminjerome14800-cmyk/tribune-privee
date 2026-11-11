@@ -5,6 +5,7 @@ import { generateProposes, getProposes, MAX_PUB } from "../lib/proposes.mjs";
 import { pushAll } from "../lib/push.mjs";
 import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
+import { attachPapi } from "../lib/oddspapi.mjs";
 
 /* « Nos paris proposés » : toutes les 10 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
    (simples et combinés), les fait vérifier par l'IA avec toutes les données, et publie ceux qu'elle valide. */
@@ -14,8 +15,10 @@ export default async () => {
   if (before >= MAX_PUB) return;
   const cards = await buildCards(date, { maxOddsFetch: 0 }); // cotes déjà relevées par l'autre tâche
   let atpRows = [], players = [];
+  const t0 = Date.now();
   try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; players = t.players || []; } } catch {}
-  const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, 17000, players);
+  try { await attachPapi(atpRows, 9000); } catch {} // toutes les cotes tennis (OddsPapi), si la clé est réglée
+  const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, Math.max(9000, 22000 - (Date.now() - t0)), players);
   await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
   if (n > before) await postBets([date]).catch(() => {}); // publié tout de suite sur Telegram / X
   if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} vérifié${n - before > 1 ? "s" : ""} par l'analyse complète`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});

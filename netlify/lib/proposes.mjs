@@ -110,9 +110,23 @@ function tennisCands(rows, players, w) {
       else if (k.startsWith("h2:")) o = spr.find((t) => t.who === 2 && t.line === n);
       if (o?.odd) { x.odd = o.odd; x.book = m.odds.totals?.book || m.odds.spreads?.book || m.odds.book; x.data = "modele+cote"; }
     }
+    // OddsPapi : toutes les cotes du match chez 300+ bookmakers → meilleure cote française + consensus du marché (marge retirée, Pinnacle ×3)
+    const pm = m.papi?.markets;
+    if (pm) for (const x of out) {
+      if (x.fid !== base.fid) continue;
+      const q = pm[x.key];
+      if (!q) continue;
+      const model = x.key === "t1" ? m.prob : x.key === "t2" ? (m.prob != null ? 100 - m.prob : null) : x.prob;
+      if (q.odd) { x.odd = q.odd; x.book = q.book; x.data = "modele+cote"; }
+      if (q.cons != null && q.n >= 3 && model != null) {
+        x.market_pct = Math.round(q.cons); x.nbooks = q.n; x.papi = true;
+        if (Math.abs(model - q.cons) > 25) { x.bad = true; continue; } // nos chiffres et le marché trop éloignés : donnée suspecte, écartée
+        x.pexact = 0.5 * model + 0.5 * q.cons; x.prob = Math.round(x.pexact);
+      }
+    }
     // Jeux et handicaps : nos chances = moitié modèle, moitié cote du marché (marge retirée avec le pari opposé)
     const pairOf = (k) => { const [t, l] = k.split(":"); return t === "go" ? `gu:${l}` : t === "gu" ? `go:${l}` : t === "h1" ? `h2:${l.startsWith("-") ? "+" + l.slice(1) : "-" + l.slice(1)}` : t === "h2" ? `h1:${l.startsWith("-") ? "+" + l.slice(1) : "-" + l.slice(1)}` : null; };
-    const mine = out.filter((x) => x.fid === base.fid && x.odd && /^(go|gu|h1|h2):/.test(x.key));
+    const mine = out.filter((x) => x.fid === base.fid && x.odd && !x.papi && /^(go|gu|h1|h2):/.test(x.key));
     const oddOf = Object.fromEntries(mine.map((x) => [x.key, x.odd]));
     for (const x of mine) {
       const po = oddOf[pairOf(x.key)];
@@ -129,7 +143,7 @@ function tennisCands(rows, players, w) {
       for (const k of [3, 4, 5, 6, 7, 8, 9, 10, 12, 14]) add(`ace${s}:${k}`, `${name} : ${k} aces ou plus`, Math.min(0.85, nbTail(lam, k)), "aces", { info: `${fmt(sv.acesPerMatch)} aces par match en moyenne (${sv.matches} matchs)` });
     }
   }
-  return out;
+  return out.filter((x) => !x.bad);
 }
 
 const VERIFY = `Tu es l'analyste en chef de Jeu Décisif. On te soumet un pari (simple ou combiné de 2 ou 3 sélections) et toutes les données statistiques de chaque match.
@@ -266,6 +280,7 @@ async function legData(l, cards, atpRows, byId, slimCard) {
       selection: l.market, nos_chances_pct: l.prob, tournoi: m ? `${m.t} · ${m.r} · ${m.s}` : null,
       projection: m?.model ? { victoire_pct: { [m.n1]: m.prob, [m.n2]: m.prob != null ? 100 - m.prob : null }, elo_pct: m.model.elo, point_par_point_pct: m.model.point, jeux_attendus: m.model.proj?.expectedGames, tie_break_pct: m.model.proj?.tiebreak, points_au_service_pct: { [m.n1]: m.model.proj?.pointA, [m.n2]: m.model.proj?.pointB } } : null,
       fatigue: m?.fatigue || null, cotes: m?.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : null, aces: l.info || undefined,
+      cote_de_la_selection: l.odd ? { cote: l.odd, bookmaker: l.book || null, consensus_marche_pct: l.market_pct ?? null, nb_bookmakers: l.nbooks ?? null } : null,
       joueurs: [pa, pb].filter(Boolean).map((p) => pickPlayer(p, m?.s)),
       analyse_du_match: a?.text?.slice(0, 2000) || null,
     };
