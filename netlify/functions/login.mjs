@@ -33,6 +33,14 @@ export default async (req) => {
   if (!rec || rec.revoked) return json({ error: "Code invalide." }, 401);
   if (rec.expires && rec.expires < Date.now()) return json({ error: "Code expiré. Renouvelle ton accès sur Telegram." }, 401);
 
+  // Code admin personnel (créé depuis la page Admin) : accès admin complet, utilisable sur plusieurs appareils.
+  if (rec.role === "admin") {
+    await store.setJSON(c, { ...rec, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
+    return json({ ok: true, role: "admin" }, 200, {
+      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }),
+    });
+  }
+
   // Un code = un appareil : une nouvelle connexion déconnecte l'appareil précédent.
   const sid = newId();
   await store.setJSON(c, { ...rec, sid, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });

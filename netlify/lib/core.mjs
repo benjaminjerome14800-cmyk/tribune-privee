@@ -69,7 +69,12 @@ export function adminCodes() {
 export async function getUser(req) {
   const s = readSession(req);
   if (!s) return null;
-  if (s.role === "admin") return s;
+  if (s.role === "admin") {
+    if (!s.ac) return s; // admin principal (code du site ou ADMIN_CODES)
+    // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.
+    const rec = await getStore("codes").get(s.ac, { type: "json" });
+    return rec && rec.role === "admin" && !rec.revoked ? s : null;
+  }
   if (s.role === "member") return s.v === siteCode().length + ":" + siteCode().slice(-2) ? s : null; // invalidé si le code du site change
   const rec = await getStore("codes").get(s.code, { type: "json" });
   if (!rec || rec.revoked) return null;

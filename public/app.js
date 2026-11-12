@@ -1232,9 +1232,10 @@ function vAdmin() {
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
   <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Pour plus tard : l'espace payant s'active avec la variable ACCESS_MODE=vip.</p>
-  <form class="grid" id="f-code"><label for="c-label">Abonné (pseudo Telegram)<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <p class="muted" style="font-size:.85rem">Un code admin donne le même accès que toi (paris, codes, agent communication), sans date d'expiration et sur plusieurs appareils. « Révoquer » le coupe immédiatement.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
-  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.label)}</td><td class="mono">${fmtDay(c.expires)}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
+  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -1377,7 +1378,7 @@ document.addEventListener("submit", async (e) => {
       S.tennis = {}; S.tPlayer = {}; f.reset(); $("#msg-tennis").textContent = "Joueur enregistré.";
     }
     if (f.id === "f-code") {
-      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ label: v("c-label"), days: v("c-days") }) });
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ role: v("c-role"), label: v("c-label"), days: v("c-days") }) });
       S.codes = null; await loadCodes(); $("#msg-code").textContent = `Code créé : ${r.code.code}`;
     }
   } catch (err) { flash(err.message); }

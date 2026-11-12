@@ -25,13 +25,17 @@ export default async (req) => {
   if (req.method === "POST") {
     const b = await readBody(req);
     const days = Math.min(Math.max(Number(b.days) || 30, 1), 366);
-    let code = makeCode();
-    while (await store.get(code)) code = makeCode();
+    const admin = b.role === "admin"; // code admin personnel (associé) : sans date d'expiration, révocable
+    if (admin && !clip(b.label, 60)) return json({ error: "Indique le nom de l'admin." }, 400);
+    const mk = () => (admin ? "AD" + makeCode().slice(2) : makeCode());
+    let code = mk();
+    while (await store.get(code)) code = mk();
     const rec = {
       code,
-      label: clip(b.label, 60), // pseudo Telegram de l'abonné, pour savoir à qui il a été envoyé
+      ...(admin ? { role: "admin" } : {}),
+      label: clip(b.label, 60), // pseudo Telegram de l'abonné (ou nom de l'admin), pour savoir à qui il a été envoyé
       createdAt: Date.now(),
-      expires: Date.now() + days * 864e5,
+      expires: admin ? null : Date.now() + days * 864e5,
       revoked: false,
       logins: 0,
     };
