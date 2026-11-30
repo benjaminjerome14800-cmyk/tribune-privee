@@ -7,7 +7,7 @@ import { meta } from "../lib/football.mjs";
 export default async () => {
   if (bdlKey()) {
     // ATP complet : matchs, stats de match, cotes (BALLDONTLIE) ; signale s'il y a des matchs en direct
-    // Toutes les 5 minutes s'il y a du direct, sinon toutes les 15 minutes
+    // Toutes les 15 minutes (le direct affiché aux visiteurs est rafraîchi à part)
     const prev = await meta().get("atpLive", { type: "json" });
     if (!prev?.live && prev?.t && Date.now() - prev.t < 14 * 60e3) return;
     const st = await syncAtp(7000).catch(() => null);
@@ -20,4 +20,4 @@ export default async () => {
   for (const t of ["atp", "wta"]) await tennisOdds(t).catch(() => {});
 };
 
-export const config = { schedule: "*/10 6-23 * * *" };
+export const config = { schedule: "*/15 6-23 * * *" }; // toutes les 15 minutes (crédits Netlify)
