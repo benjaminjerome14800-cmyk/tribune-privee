@@ -13,7 +13,7 @@ import { getProposes, proposesSummary } from "./proposes.mjs";
    - Vérifie les comptes chaque jour (abonnés Telegram et X) et garde l'historique. */
 
 const store = () => getStore("com");
-const SITE = () => process.env.SITE_URL || process.env.URL || "https://exquisite-granita-1a818d.netlify.app";
+const SITE = () => process.env.SITE_URL || process.env.URL || "https://jeudecisif.com";
 export const PREVENTION = "18+ · Jouer comporte des risques : endettement, dépendance… Appelez le 09 74 75 13 13 (appel non surtaxé).";
 const PREV_SHORT = "18+ · Jouer comporte des risques. 09 74 75 13 13";
 const parisNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));

@@ -1130,15 +1130,15 @@ function vRisques() {
   <p>Chaque utilisateur décide seul de ses paris et des montants engagés. Les pertes liées aux paris restent à la charge du parieur. Les résultats passés affichés sur ce site ne préjugent pas des résultats futurs. Les jeux d'argent sont interdits aux mineurs.</p></section>`;
 }
 function vLegal() {
-  // Les champs entre crochets sont à compléter dès l'immatriculation de la SAS (ne rien inventer).
+  // Les champs entre crochets sont à compléter dès l'immatriculation de la micro-entreprise (ne rien inventer).
   return `<section class="prose"><span class="eyebrow">Obligatoire</span><h1>Mentions légales</h1>
-  <h2>Éditeur</h2><p>Jeu Décisif, société par actions simplifiée (SAS) au capital de [montant] € · siège social : [adresse], Caen · RCS Caen [numéro SIREN] · TVA intracommunautaire [numéro] · contact : <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a></p>
-  <h2>Directeur de la publication</h2><p>[Prénom et nom], président de la SAS Jeu Décisif</p>
+  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI, micro-entreprise), nom commercial Jeu Décisif · adresse : [adresse], Caen · SIRET [numéro SIRET] · TVA non applicable, article 293 B du CGI · contact : <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a></p>
+  <h2>Directeur de la publication</h2><p>[Prénom et nom], entrepreneur individuel</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · 101 2nd Street, San Francisco, CA 94105, États-Unis · www.netlify.com</p>
   <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari, n'est pas un opérateur de jeux et n'est lié à aucun bookmaker (aucune affiliation, aucune rémunération sur les mises). Les analyses sont des opinions fondées sur des statistiques : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
   <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE et ESPN. Cotes : API-Football, The Odds API et OddsPapi. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
   <h2>Données personnelles et cookies</h2>
-  <p>Responsable du traitement : la SAS Jeu Décisif (contact ci-dessus).</p>
+  <p>Responsable du traitement : [Prénom et nom] EI, Jeu Décisif (contact ci-dessus).</p>
   <ul><li><b>Visiteurs :</b> aucun outil de mesure d'audience ni de publicité. Les polices sont hébergées sur le site (aucun appel à Google).</li>
   <li><b>Membres :</b> le code d'accès, la date et le nombre de connexions, et un identifiant d'appareil (un code ne fonctionne que sur un appareil à la fois). Un cookie de session strictement nécessaire est déposé à la connexion ; il s'efface à la fermeture du navigateur et au plus tard après 12 heures. Un second cookie, envoyé seulement à la connexion, reconnaît ton appareil pendant un an pour qu'un retour sur le même téléphone ne compte pas comme un partage.</li>
   <li><b>Sécurité :</b> l'adresse IP est conservée 15 minutes en cas d'erreurs de code répétées, pour bloquer les essais en rafale.</li>
@@ -1147,7 +1147,7 @@ function vLegal() {
   <p>Durée de conservation des données des membres : [durée, par exemple 3 ans après la fin de l'accès]. Tu peux demander l'accès, la rectification ou la suppression de tes données à l'adresse de contact, et saisir la CNIL (www.cnil.fr).</p>
   <h2 id="cgv">Conditions générales de vente de l'accès membre</h2>
   <p><b>[Texte définitif à faire valider par un avocat avant la première vente.]</b></p>
-  <ul><li><b>Vendeur :</b> SAS Jeu Décisif (coordonnées ci-dessus).</li>
+  <ul><li><b>Vendeur :</b> [Prénom et nom] EI, nom commercial Jeu Décisif (coordonnées ci-dessus).</li>
   <li><b>Service :</b> accès personnel de [durée] jours à l'espace membres (paris proposés, analyses, notifications). Un code = une personne et un appareil à la fois.</li>
   <li><b>Prix :</b> [prix] € TTC, payé une fois. Aucun renouvellement automatique.</li>
   <li><b>Accès immédiat et rétractation :</b> l'accès commence dès le paiement. En le demandant, tu renonces expressément à ton droit de rétractation de 14 jours (article L221-28 13° du Code de la consommation).</li>
