@@ -178,15 +178,20 @@ const LADDER_STAKES = [1, 0.4, 0.2];
    - un seul pari par match (jamais 2 ou 3 paris sur la même rencontre) ;
    - simples « value » (≥ 50 %, cote 1,30 à 3,20) ou « sûrs » (≥ 70 %), combinés de 2-3 sélections à 72 % ou plus. */
 export const MAX_PUB = Number(process.env.PROPOSES_MAX || 10);
-/* Stratégie « cote proche du marché » (30/11/2026, après 268 paris à -1,6 %) :
+/* Méthode retenue le 30/11/2026 (banc d'essai de 2 700 méthodes sur les 268 premiers paris, classées sur la période
+   10-21/11 puis vérifiées sur la période 22-29/11) : « cote ≥ consensus −6 % · confiance moyenne seule », cote de 1,30 à 2,80.
+   Apprentissage : 32 paris, +18,5 % ; test : 69 paris, 71 % de réussite, +14,5 % ; ensemble : 101 paris, +15,8 % (mise plate).
    - une vraie cote française ET un consensus des bookmakers (marge retirée) connus, sinon pas de pari ;
-   - la cote française ne doit pas être plus de 2 % sous la cote juste du consensus (VALUE_MKT = 0,98) : on évite de payer
-     toute la marge du bookmaker. Le test sur l'historique montre qu'une exigence de +2 % au-dessus du consensus ne laisse
-     presque aucun pari (2 sur 268) : les cotes françaises sont presque toujours sous le consensus ;
-   - nos propres chances doivent aussi être payées (espérance ≥ 1) ;
-   - cote de 1,40 à 2,20 (sous 1,40 la marge pèse trop, au-dessus nos chances sont les moins fiables). */
-export const VALUE_MKT = Number(process.env.VALUE_MKT || 0.98);
-const ODD_MIN = Number(process.env.ODD_MIN || 1.4), ODD_MAX = Number(process.env.ODD_MAX || 2.2);
+   - la cote française au plus 6 % sous la cote juste du consensus (VALUE_MKT = 0,94) ;
+   - la vérification IA doit publier avec une confiance « moyenne » (CONF_ONLY) : sur l'historique, « élevée » perdait -10,5 %
+     et les paris publiés sans vérification ou en « avis partagé » perdaient aussi ; sans IA disponible, pas de pari ;
+   - nos propres chances ne filtrent plus (EV_MIN = 0) : sur l'historique, l'espérance annoncée ne prédisait rien.
+   Tous les seuils se règlent par variables d'environnement. Résultat à confirmer sur les paris à venir. */
+export const VALUE_MKT = Number(process.env.VALUE_MKT || 0.94);
+const ODD_MIN = Number(process.env.ODD_MIN || 1.3), ODD_MAX = Number(process.env.ODD_MAX || 2.8);
+const EV_MIN = Number(process.env.EV_MIN || 0);
+const CONF_ONLY = process.env.CONF_ONLY ?? "moyenne"; // vide = toute confiance sauf « faible »
+const confOk = (v) => (CONF_ONLY ? v?.confiance === CONF_ONLY : v?.confiance !== "faible");
 export const mktEv = (x) => (x.odd && x.market_pct > 1 && x.market_pct < 100 ? (x.market_pct / 100) * x.odd : null);
 const mktOk = (x) => (mktEv(x) ?? 0) >= VALUE_MKT;
 const LEG_MIN = 72, SINGLE_MIN = 70, VALUE_MIN = 50;
@@ -227,7 +232,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   // Simples : « sûr » (≥ 70 %, bien payé) ou « value » (≥ 55 %, la cote paie au moins 3 % de plus que nos chances)
   for (const l of raw) {
     const o = l.odd || l.fair;
-    if (!mktOk(l) || evOf(l) < 1) continue; // la cote doit battre le marché ET nos propres chances
+    if (!mktOk(l) || evOf(l) < EV_MIN) continue; // cote proche du consensus du marché
     if (l.odd && frBook(l.book) && o >= ODD_MIN && o <= ODD_MAX && l.prob >= VALUE_MIN && evOf(l) <= 1.3) props.push(make([l]));
   }
   // Combinés : la marge du bookmaker se multiplie à chaque sélection ; désactivés sauf COMBOS=1 (et alors chaque sélection doit battre le marché)
@@ -291,7 +296,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     for (const x of raw) {
       const o = x.odd;
       // Seulement une vraie cote française proche du consensus du marché (marge retirée) et qui paie nos propres chances
-      if (!o || !frBook(x.book) || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < 1) continue; // bookmaker français agréé obligatoire
+      if (!o || !frBook(x.book) || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < EV_MIN) continue; // bookmaker français agréé obligatoire
       (byMatch[x.mk] ||= []).push(x);
     }
     const rank = (x) => x.mev;
@@ -306,12 +311,12 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
       const fresh = list.filter((l) => !day.rejected.includes(sig([l])));
       if ((day.refM[mk] || 0) >= 2 || !fresh.length) continue; // refusé deux fois par la vérification : on ne publie pas (avant : publié en « avis partagé »)
       const p = one(fresh[0]);
-      if (aiDown || soon(fresh[0].kickoff)) { publish(p, autoVerdict(p)); continue; }
+      if (aiDown || soon(fresh[0].kickoff)) { if (!CONF_ONLY) publish(p, autoVerdict(p)); continue; } // sans vérification : pas de pari avec la méthode retenue
       if (tries >= 5 || left() < 6000) continue; // vérification au prochain passage (20 min)
       tries++;
       let v = null;
-      try { v = await verify(p); } catch { aiDown = true; publish(p, autoVerdict(p)); continue; }
-      if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) publish(p, v);
+      try { v = await verify(p); } catch { aiDown = true; if (!CONF_ONLY) publish(p, autoVerdict(p)); continue; }
+      if (v?.verdict === "publier" && confOk(v) && v.analyse) publish(p, v);
       else { refuse(p, v); day.refM[mk] = (day.refM[mk] || 0) + 1; }
     }
   }
@@ -320,11 +325,11 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     if (p.legs.some((l) => usedM.has(l.mk))) continue;
     const pub = (v) => publish(p, v);
     // IA indisponible (budget du mois atteint, panne) : seuls les paris aux chiffres les plus nets sont publiés, avec l'explication chiffrée
-    if (aiDown) { if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; }
+    if (aiDown) { if (!CONF_ONLY && p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; }
     tries++;
     let v = null;
-    try { v = await verify(p); } catch { aiDown = true; if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
-    if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) pub(v);
+    try { v = await verify(p); } catch { aiDown = true; if (!CONF_ONLY && p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
+    if (v?.verdict === "publier" && confOk(v) && v.analyse) pub(v);
     else refuse(p, v);
   }
   day.rejected = day.rejected.slice(-300);

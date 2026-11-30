@@ -32,7 +32,7 @@ test("ignore les jours avant le départ des statistiques et produit des constats
 test("le test rétroactif ne garde que les simples à cote proche du consensus", () => {
   const list = [
     bet({ status: "won", odd: 1.8, prob: 60, mkt: 58 }), // 0,58 × 1,8 = 1,044 → gardé
-    bet({ status: "lost", odd: 1.5, prob: 70, mkt: 62 }), // 0,62 × 1,5 = 0,93 → écarté
+    bet({ status: "lost", odd: 1.5, prob: 70, mkt: 60 }), // 0,60 × 1,5 = 0,90 → écarté
     { ...bet({ status: "lost", odd: 1.9, prob: 60, mkt: 56 }), confiance: "prudence" }, // avis partagé → écarté
     bet({ status: "won", odd: 1.6, prob: 70, mkt: 1 }), // consensus invalide → écarté
   ];
@@ -40,7 +40,7 @@ test("le test rétroactif ne garde que les simples à cote proche du consensus",
   const kept = r.test_retroactif.lignes[1];
   assert.equal(kept.n, 1);
   assert.equal(kept.rendement, 80);
-  assert.equal(r.test_retroactif.lignes[6].n, 3);
+  assert.equal(r.test_retroactif.lignes.at(-1).n, 3);
 });
 
 test("banc d'essai : centaines de méthodes, classées sur l'apprentissage et vérifiées sur le test", async () => {

@@ -160,9 +160,9 @@ const label = (cut) => ({ sport: "sport", competition: "compétition", marche: "
    On garde, parmi les paris DÉJÀ publiés, ceux que la nouvelle règle aurait aussi publiés, et on les compte à mise plate (1 %).
    Limites : on ne voit pas les paris que la nouvelle règle aurait choisis à la place (ils n'ont pas été enregistrés),
    et choisir le seuil en regardant ces mêmes paris risque de flatter le résultat (sur-ajustement). Ce n'est PAS un résultat réel. */
-// Règle appliquée dans proposes.mjs (révisée le 30/11/2026) : vraie cote + consensus connus, cote ≥ consensus × seuil,
-// espérance selon nos chances ≥ 1, cote de 1,40 à 2,20, simples seulement, pas d'« avis partagé ».
-export const newRule = (b, seuil = 0.98, oMin = 1.4, oMax = 2.2) => b.single && !b.ladder && b.mev != null && b.mev >= seuil && (b.ev ?? 0) >= 1 && b.odd >= oMin && b.odd <= oMax && b.prob >= 0.55 && b.prob <= 0.88 && b.confiance !== "prudence";
+// Règle appliquée dans proposes.mjs (méthode retenue le 30/11/2026) : simple avec vraie cote + consensus,
+// cote ≥ consensus −6 %, cote 1,30-2,80, chances 55-88 %, vérification IA en confiance « moyenne ».
+export const newRule = (b, seuil = 0.94, oMin = 1.3, oMax = 2.8) => b.single && !b.ladder && b.mev != null && b.mev >= seuil && b.odd >= oMin && b.odd <= oMax && b.prob >= 0.55 && b.prob <= 0.88 && b.confiance === "moyenne";
 // Filtres de principe seulement (sans seuil de value) : vraie cote + consensus, simple, pas d'avis partagé, cote 1,40-2,20.
 const basics = (b) => b.single && !b.ladder && b.mev != null && b.confiance !== "prudence" && b.odd >= 1.4 && b.odd <= 2.2;
 
@@ -173,12 +173,13 @@ export function backtest(bets) {
   const known = bets.filter((b) => b.mev != null);
   const lignes = [
     row("Tous les paris publiés (mise plate 1 %)", bets),
-    row("Règle retenue : cote ≥ consensus −2 %, espérance ≥ 1, cote 1,40-2,20", bets.filter((b) => newRule(b))),
+    row("Méthode retenue : cote ≥ consensus −6 %, confiance moyenne, cote 1,30-2,80", bets.filter((b) => newRule(b))),
     row("Filtres de principe seuls (vraie cote + consensus, pas d'avis partagé, cote 1,40-2,20)", bets.filter(basics)),
     row("Variante : cote ≥ consensus −4 %", bets.filter((b) => newRule(b, 0.96))),
+    row("Variante : cote ≥ consensus −2 %", bets.filter((b) => newRule(b, 0.98))),
     row("Variante : cote ≥ consensus", bets.filter((b) => newRule(b, 1.0))),
-    row("Variante : cote ≥ consensus +2 % (première version)", bets.filter((b) => newRule(b, 1.02, 1.3, 2.8))),
-    row("Paris écartés par la règle retenue", bets.filter((b) => !newRule(b))),
+    
+    row("Paris écartés par la méthode retenue", bets.filter((b) => !newRule(b))),
   ];
   const note = `Sur ${bets.length} paris, ${known.length} ont un consensus du marché enregistré : seuls ceux-là peuvent passer la règle. `
     + "Test sur des paris déjà publiés, pas un résultat réel : il ne voit pas les paris que la règle aurait choisis à la place, et un seuil choisi après coup flatte le résultat. "
