@@ -42,3 +42,22 @@ test("le test rétroactif ne garde que les simples à cote proche du consensus",
   assert.equal(kept.rendement, 80);
   assert.equal(r.test_retroactif.lignes[6].n, 3);
 });
+
+test("banc d'essai : centaines de méthodes, classées sur l'apprentissage et vérifiées sur le test", async () => {
+  const { methodSearch, searchText, methods } = await import("../netlify/lib/audit.mjs");
+  assert.ok(methods().length >= 500);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const days = [];
+  for (let d = 10; d < 30; d++) {
+    const list = [];
+    for (let i = 0; i < 13; i++) {
+      const odd = Math.round((1.3 + rnd() * 1.2) * 100) / 100, mkt = Math.round(100 / odd * 0.95), prob = mkt + Math.round(rnd() * 6);
+      list.push(bet({ status: rnd() < mkt / 100 ? "won" : "lost", odd, prob, mkt }));
+    }
+    days.push({ date: `2026-11-${String(d).padStart(2, "0")}`, list });
+  }
+  const s = methodSearch(flatten(days));
+  assert.ok(s.top10.length > 0 && s.top10.every((m) => m.app.n >= 30));
+  assert.ok(s.periode.paris_apprentissage > s.periode.paris_test);
+  assert.ok(searchText(s).includes("TOP 10"));
+});

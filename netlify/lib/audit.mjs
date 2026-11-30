@@ -131,7 +131,8 @@ export function audit(days, since = "") {
   }
   const constats = findings(bets, global, tables);
   const test_retroactif = backtest(bets);
-  return { t: Date.now(), since, global, constats, test_retroactif, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
+  const methodes = methodSearch(bets);
+  return { t: Date.now(), since, global, constats, test_retroactif, methodes, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
 }
 
 /** Constats en français simple, triés du plus important au moins important. */
@@ -191,9 +192,93 @@ export function asText(r) {
   for (const c of r.constats) L.push("- " + c);
   L.push("", "TEST RÉTROACTIF (pas un résultat réel)", r.test_retroactif.note);
   for (const x of r.test_retroactif.lignes) L.push(`- ${x.regle} : ${x.n || 0} paris (${x.paris_par_jour}/jour)${x.n ? `, réussite ${x.reussite} % pour ${x.seuil} % nécessaires, cote moyenne ${f2(x.cote_moyenne)}, rendement ${x.rendement} %, bilan ${f2(x.bilan_1u)} unités` : ""}`);
+  if (r.methodes) L.push(searchText(r.methodes));
   for (const [cut, rows] of Object.entries(r.tables)) {
     L.push("", cut.toUpperCase().replace(/_/g, " "));
     for (const x of rows) L.push(`- ${x.segment} : ${x.n} paris, réussite ${x.reussite} % (annoncée ${x.annoncee} %, nécessaire ${x.seuil} %), rendement ${x.rendement} %`);
   }
+  return L.join("\n");
+}
+
+/* ---------- Banc d'essai de méthodes (30/11/2026) ----------
+   Des centaines de règles de sélection, construites en croisant des filtres simples et explicables
+   (tranche de cote, value contre le marché, value selon nos chances, chances annoncées, confiance, source de la cote, marchés).
+   Aucun filtre par championnat ou par jour : trop peu de paris, ce serait du hasard déguisé en méthode.
+   Pour ne pas se tromper soi-même :
+   - les paris sont coupés en deux périodes : APPRENTISSAGE (les plus anciens, ~60 %) et TEST (les plus récents) ;
+   - les méthodes sont classées sur l'apprentissage seulement, puis on regarde ce qu'elles donnent sur le test, qu'elles n'ont jamais vu ;
+   - classement par « rendement prudent » = rendement moins un écart-type (une méthode à 30 paris et +20 % pèse moins qu'une à 120 paris et +6 %) ;
+   - au moins MIN_TRAIN paris sur l'apprentissage. */
+const MIN_TRAIN = 30;
+const FILTERS = {
+  cote: [[1.3, 2.8, "cote 1,30-2,80"], [1.4, 2.2, "cote 1,40-2,20"], [1.5, 2.1, "cote 1,50-2,10"], [1.4, 1.8, "cote 1,40-1,80"], [1.3, 1.6, "cote 1,30-1,60"]],
+  marche: [[null, "value marché : tout"], [0.94, "cote ≥ consensus −6 %"], [0.96, "cote ≥ consensus −4 %"], [0.98, "cote ≥ consensus −2 %"], [1.0, "cote ≥ consensus"]],
+  nous: [[null, "nos chances : tout"], [0.98, "espérance ≥ 0,98"], [1.0, "espérance ≥ 1"], [1.03, "espérance ≥ 1,03"]],
+  chances: [[0, 1, "chances : tout"], [0.55, 0.7, "chances 55-70 %"], [0.6, 0.8, "chances 60-80 %"]],
+  confiance: [["tout", "confiance : tout"], ["sans_prudence", "sans avis partagé"], ["moyenne", "confiance moyenne seule"]],
+  marches: [["tout", "tous marchés"], ["avec_reference", "sans aces ni buteurs"], ["foot", "foot seul"]],
+};
+const famOk = (b, m) => (m === "tout" ? true : m === "foot" ? b.sport === "Foot" && b.family !== "Foot · buteur" : !/aces|buteur/.test(b.family));
+const confOk = (b, c) => (c === "tout" ? true : c === "sans_prudence" ? b.confiance !== "prudence" : b.confiance === "moyenne");
+
+/** Toutes les méthodes : chacune est une liste de filtres et une fonction qui dit si un pari passe. */
+export function methods() {
+  const out = [];
+  for (const [oMin, oMax, lc] of FILTERS.cote) for (const [mk, lm] of FILTERS.marche) for (const [ev, ln] of FILTERS.nous)
+    for (const [pMin, pMax, lp] of FILTERS.chances) for (const [cf, lcf] of FILTERS.confiance) for (const [fam, lf] of FILTERS.marches) {
+      out.push({
+        nom: [lc, lm, ln, lp, lcf, lf].filter((x) => !/: tout|tous marchés/.test(x)).join(" · ") || "tous les paris",
+        ok: (b) => b.single !== false && !b.ladder && b.odd >= oMin && b.odd <= oMax && (mk == null || (b.mev != null && b.mev >= mk)) && (ev == null || (b.ev != null && b.ev >= ev)) && b.prob >= pMin && b.prob <= pMax && confOk(b, cf) && famOk(b, fam),
+      });
+    }
+  return out;
+}
+
+const flatStats = (l) => {
+  const n = l.length;
+  if (!n) return { n: 0, reussite: 0, rendement: 0, prudent: -100 };
+  const r = l.map((b) => (b.won ? b.odd - 1 : -1)), m = r.reduce((s, x) => s + x, 0) / n;
+  const sd = Math.sqrt(r.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, n - 1));
+  return { n, reussite: pc(l.filter((b) => b.won).length / n), cote: Math.round((l.reduce((s, b) => s + b.odd, 0) / n) * 100) / 100, rendement: pc(m), unites: Math.round(r.reduce((s, x) => s + x, 0) * 100) / 100, prudent: pc(m - sd / Math.sqrt(n)) };
+};
+
+/** Teste toutes les méthodes : classement sur l'apprentissage, vérification sur le test. */
+export function methodSearch(bets, share = 0.6) {
+  const days = [...new Set(bets.map((b) => b.date))].sort();
+  const cut = days[Math.max(0, Math.floor(days.length * share) - 1)] || "";
+  const train = bets.filter((b) => b.date <= cut), test = bets.filter((b) => b.date > cut);
+  const all = methods().map((m) => ({ nom: m.nom, app: flatStats(train.filter(m.ok)), test: flatStats(test.filter(m.ok)), tout: flatStats(bets.filter(m.ok)) }));
+  // Doublons (filtres différents, mêmes paris) : on garde le nom le plus court
+  const seen = new Map();
+  for (const m of all) { const k = `${m.tout.n}|${m.tout.unites}|${m.app.n}`; if (!seen.has(k) || seen.get(k).nom.length > m.nom.length) seen.set(k, m); }
+  const uniq = [...seen.values()];
+  const eligible = uniq.filter((m) => m.app.n >= MIN_TRAIN);
+  const byPrudent = [...eligible].sort((a, b) => b.app.prudent - a.app.prudent);
+  const byRaw = [...uniq].filter((m) => m.tout.n >= 10).sort((a, b) => b.tout.rendement - a.tout.rendement);
+  const top = byPrudent.slice(0, 10);
+  const positifs = eligible.filter((m) => m.app.rendement > 0);
+  const confirmes = top.filter((m) => m.test.n >= 15 && m.test.rendement > 0);
+  return {
+    periode: { apprentissage: `${days[0] || "?"} → ${cut}`, test: `${days.find((d) => d > cut) || "?"} → ${days[days.length - 1] || "?"}`, paris_apprentissage: train.length, paris_test: test.length },
+    nb_methodes_testees: all.length, nb_methodes_distinctes: uniq.length, nb_eligibles: eligible.length,
+    reference: { nom: "tous les paris publiés (mise plate)", app: flatStats(train), test: flatStats(test), tout: flatStats(bets) },
+    top10: top,
+    meilleur_chiffre_brut: byRaw[0] || null,
+    verdict: !top.length ? "Pas assez de paris pour classer les méthodes."
+      : confirmes.length ? `${confirmes.length} des 10 meilleures méthodes sur l'apprentissage restent positives sur la période de test (au moins 15 paris). La première d'entre elles est la candidate à suivre, à confirmer sur les paris à venir.`
+      : `Aucune des 10 meilleures méthodes sur l'apprentissage ne reste positive sur la période de test avec au moins 15 paris : les bons chiffres venaient surtout du hasard. ${positifs.length} méthodes sur ${eligible.length} étaient positives à l'apprentissage.`,
+  };
+}
+
+export function searchText(s) {
+  const f = (x) => (x.n ? `${x.n} paris, ${x.reussite} %, cote ${f2(x.cote)}, rendement ${x.rendement > 0 ? "+" : ""}${x.rendement} %` : "0 pari");
+  const L = ["", "BANC D'ESSAI DES MÉTHODES (mise plate 1 unité, pas des résultats réels)",
+    `${s.nb_methodes_testees} méthodes testées (${s.nb_methodes_distinctes} distinctes, ${s.nb_eligibles} avec au moins ${MIN_TRAIN} paris en apprentissage).`,
+    `Apprentissage : ${s.periode.apprentissage} (${s.periode.paris_apprentissage} paris). Test : ${s.periode.test} (${s.periode.paris_test} paris).`,
+    `Référence (tous les paris) — apprentissage : ${f(s.reference.app)} | test : ${f(s.reference.test)}`, "",
+    "TOP 10 (classées sur l'apprentissage par rendement prudent, puis vérifiées sur le test) :"];
+  s.top10.forEach((m, i) => L.push(`${i + 1}. ${m.nom}\n   apprentissage : ${f(m.app)} (prudent ${m.app.prudent} %)\n   TEST : ${f(m.test)}\n   ensemble : ${f(m.tout)}`));
+  if (s.meilleur_chiffre_brut) L.push("", `Meilleur chiffre brut sur les ${s.reference.tout.n} paris (au moins 10 paris) : ${s.meilleur_chiffre_brut.nom} — ${f(s.meilleur_chiffre_brut.tout)} ; sur le test : ${f(s.meilleur_chiffre_brut.test)}`);
+  L.push("", "VERDICT : " + s.verdict);
   return L.join("\n");
 }
