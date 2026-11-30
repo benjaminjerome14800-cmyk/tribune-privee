@@ -6,6 +6,7 @@ import { pushAll } from "../lib/push.mjs";
 import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
 import { attachPapi } from "../lib/oddspapi.mjs";
+import { attachFrOdds } from "../lib/fr-odds.mjs";
 
 /* « Nos paris proposés » : toutes les 10 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
    (simples et combinés), les fait vérifier par l'IA avec toutes les données, et publie ceux qu'elle valide. */
@@ -14,6 +15,9 @@ export default async () => {
   const before = (await getProposes(date)).list.filter((p) => p.legs).length;
   if (before >= MAX_PUB) return;
   const cards = await buildCards(date, { maxOddsFetch: 0 }); // cotes déjà relevées par l'autre tâche
+  // Seules les cotes réellement jouables chez les bookmakers français agréés (Betclic, Winamax, Unibet, PMU, NetBet) comptent.
+  // Sans clé ODDS_API_KEY, aucun pari foot n'est proposé (FR_ONLY=0 pour revenir à l'ancien comportement).
+  if (process.env.FR_ONLY !== "0") { try { await attachFrOdds(cards, { budgetMs: 5000 }); } catch { for (const c of cards) if (c.odds) { c.odds.best = {}; c.odds.frOnly = true; } } }
   let atpRows = [], players = [];
   const t0 = Date.now();
   try { const t = await combined("atp"); if (t?.engine) { atpRows = t.today || []; players = t.players || []; } } catch {}

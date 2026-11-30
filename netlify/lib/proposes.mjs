@@ -7,6 +7,7 @@ import { playOdd } from "./odds.mjs";
 import { analyse, aiEnabled } from "./ai.mjs";
 import { matchAi, pickPlayer } from "./tennis-ai.mjs";
 import { statsStart } from "./core.mjs";
+import { resultsPage } from "./audit.mjs";
 
 /* « Nos paris proposés » : des paris qui passent sur le papier, en simple ou en combiné de 2 ou 3 sélections.
    - Sélections cherchées dans tous les marchés calculés : foot (résultat, double chance, buts, les deux marquent, clean sheet, victoire large,
@@ -131,8 +132,8 @@ function tennisCands(rows, players, w) {
     for (const x of mine) {
       const po = oddOf[pairOf(x.key)];
       if (!po) continue;
-      const fair = (100 / x.odd) / (1 / x.odd + 1 / po) / 100;
-      x.market_pct = Math.round(fair); x.prob = Math.round(0.5 * x.prob + 0.5 * fair);
+      const fair = ((1 / x.odd) / (1 / x.odd + 1 / po)) * 100; // en % (avant : une fraction 0-1, qui divisait nos chances par deux)
+      x.market_pct = Math.round(fair); x.pexact = 0.5 * x.prob + 0.5 * fair; x.prob = Math.round(x.pexact);
     }
     // Aces : moyenne par match (12 mois) × durée attendue du match (environ 23 jeux en 2 sets gagnants)
     const ref = m.bestOf === 5 ? 36 : 23;
@@ -157,7 +158,8 @@ Pour une ÉCHELLE (plusieurs paliers sur le même joueur ou le même match, chac
 const FR_BOOKS = /betclic|winamax|unibet|pmu|parions|zebet|bwin|pokerstars|genybet|netbet|feelingbet|vbet|olybet|barri/i;
 export const frBook = (b) => (b && FR_BOOKS.test(b) ? b : null);
 /* Mise conseillée (% de la bankroll) selon nos chances */
-const stakeFor = (prob, ev = 1) => (prob >= 80 ? 1.5 : prob >= 70 ? 1 : prob >= 60 || ev >= 1.06 ? 0.75 : 0.5);
+// Stratégie du 30/11/2026 : mise plate de 1 % (avant : mise croissante avec la probabilité, donc les plus grosses mises sur les plus petites cotes)
+const stakeFor = () => 1;
 const pct = (x) => Math.round(x);
 /** Explication chiffrée, quand l'IA n'est pas disponible. */
 function autoVerdict(p, conf = "chiffres") {
@@ -176,7 +178,23 @@ const LADDER_STAKES = [1, 0.4, 0.2];
    - la cote doit payer nos chances : value ≥ +2 %, sélection sûre ≥ 98 % de sa valeur, combiné ≥ 95 % (les combinés mal payés perdent à long terme) ;
    - un seul pari par match (jamais 2 ou 3 paris sur la même rencontre) ;
    - simples « value » (≥ 50 %, cote 1,30 à 3,20) ou « sûrs » (≥ 70 %), combinés de 2-3 sélections à 72 % ou plus. */
-export const MAX_PUB = Number(process.env.PROPOSES_MAX || 40);
+export const MAX_PUB = Number(process.env.PROPOSES_MAX || 10);
+/* Méthode retenue le 30/11/2026 (banc d'essai de 2 700 méthodes sur les 268 premiers paris, classées sur la période
+   10-21/11 puis vérifiées sur la période 22-29/11) : « cote ≥ consensus −6 % · confiance moyenne seule », cote de 1,30 à 2,80.
+   Apprentissage : 32 paris, +18,5 % ; test : 69 paris, 71 % de réussite, +14,5 % ; ensemble : 101 paris, +15,8 % (mise plate).
+   - une vraie cote française ET un consensus des bookmakers (marge retirée) connus, sinon pas de pari ;
+   - la cote française au plus 6 % sous la cote juste du consensus (VALUE_MKT = 0,94) ;
+   - la vérification IA doit publier avec une confiance « moyenne » (CONF_ONLY) : sur l'historique, « élevée » perdait -10,5 %
+     et les paris publiés sans vérification ou en « avis partagé » perdaient aussi ; sans IA disponible, pas de pari ;
+   - nos propres chances ne filtrent plus (EV_MIN = 0) : sur l'historique, l'espérance annoncée ne prédisait rien.
+   Tous les seuils se règlent par variables d'environnement. Résultat à confirmer sur les paris à venir. */
+export const VALUE_MKT = Number(process.env.VALUE_MKT || 0.94);
+const ODD_MIN = Number(process.env.ODD_MIN || 1.3), ODD_MAX = Number(process.env.ODD_MAX || 2.8);
+const EV_MIN = Number(process.env.EV_MIN || 0);
+const CONF_ONLY = process.env.CONF_ONLY ?? "moyenne"; // vide = toute confiance sauf « faible »
+const confOk = (v) => (CONF_ONLY ? v?.confiance === CONF_ONLY : v?.confiance !== "faible");
+export const mktEv = (x) => (x.odd && x.market_pct > 1 && x.market_pct < 100 ? (x.market_pct / 100) * x.odd : null);
+const mktOk = (x) => (mktEv(x) ?? 0) >= VALUE_MKT;
 const LEG_MIN = 72, SINGLE_MIN = 70, VALUE_MIN = 50;
 // Espérance mini : les bookmakers français prennent 4 à 7 % de marge ; une sélection sûre payée à 98 % de sa valeur reste acceptable,
 // une « value » doit battre nos chances d'au moins 2 %, un combiné garder au moins 95 %.
@@ -201,7 +219,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   if (published.length >= MAX_PUB) { if (dirty) await store().setJSON(date, day); return day.list.length; }
   const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 20 * 60e3;
   const all = [...footCands(cards, w), ...tennisCands(atpRows, players, w)]
-    .map((x) => ({ ...x, fair: r2(100 / x.prob), ev: x.odd ? Math.round(((x.pexact ?? x.prob) / 100) * x.odd * 1000) / 1000 : null, mk: matchKey(x) }))
+    .map((x) => ({ ...x, fair: r2(100 / x.prob), ev: x.odd ? Math.round(((x.pexact ?? x.prob) / 100) * x.odd * 1000) / 1000 : null, mev: mktEv(x), mk: matchKey(x) }))
     .filter((x) => okTime(x.kickoff) && x.prob < 97);
   const raw = all.filter((x) => x.odd || !NEED_ODDS);
   const evOf = (x) => x.ev ?? 1; // sans cote réelle (ALLOW_FAIR=1) : cote juste, espérance neutre
@@ -215,11 +233,14 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   // Simples : « sûr » (≥ 70 %, bien payé) ou « value » (≥ 55 %, la cote paie au moins 3 % de plus que nos chances)
   for (const l of raw) {
     const o = l.odd || l.fair;
-    if ((l.prob >= SINGLE_MIN && evOf(l) >= LEG_EV && o >= 1.3) || (l.prob >= VALUE_MIN && evOf(l) >= VALUE_EV && evOf(l) <= 1.3 && o >= 1.3 && o <= 3.2)) props.push(make([l]));
+    if (!mktOk(l) || evOf(l) < EV_MIN) continue; // cote proche du consensus du marché
+    if (l.odd && frBook(l.book) && o >= ODD_MIN && o <= ODD_MAX && l.prob >= VALUE_MIN && evOf(l) <= 1.3) props.push(make([l]));
   }
-  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+  // Combinés : la marge du bookmaker se multiplie à chaque sélection ; désactivés sauf COMBOS=1 (et alors chaque sélection doit battre le marché)
+  if (process.env.COMBOS === "1") for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
+    if (!mktOk(pool[i]) || !mktOk(pool[j])) continue;
     props.push(make([pool[i], pool[j]]));
-    for (let k = j + 1; k < pool.length; k++) props.push(make([pool[i], pool[j], pool[k]]));
+    for (let k = j + 1; k < pool.length; k++) if (mktOk(pool[k])) props.push(make([pool[i], pool[j], pool[k]]));
   }
   // Échelles : aces d'un joueur, ou total de jeux d'un match — 1er palier sûr, puis paliers plus risqués à petite mise
   const groups = {};
@@ -268,15 +289,18 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
      - sinon le marché le plus probable d'après nos statistiques, affiché avec sa « cote mini » à exiger ;
      - 55 à 88 % de chances, cote de 1,30 à 2,80 ;
      - vérifié par l'IA ; refusé → on essaie le marché suivant du même match ; après 2 refus, publié en « avis partagé » à petite mise ;
-     - match dans moins de 90 minutes ou IA indisponible : publié sur les chiffres. */
+     - match dans moins de 90 minutes ou IA indisponible : publié sur les chiffres.
+     Depuis le 30/11/2026 : plus de pari « obligatoire » par match. Seuls les marchés avec vraie cote française proche du consensus
+     (VALUE_MKT) sont candidats ; un refus de la vérification n'est plus publié ensuite. */
   if (process.env.PER_MATCH !== "0") {
     const byMatch = {};
-    for (const x of all) {
-      const o = x.odd || x.fair;
-      if (x.prob < 55 || x.prob > 88 || o < 1.3 || o > 2.8 || (x.odd && x.ev < 0.96)) continue;
+    for (const x of raw) {
+      const o = x.odd;
+      // Seulement une vraie cote française proche du consensus du marché (marge retirée) et qui paie nos propres chances
+      if (!o || !frBook(x.book) || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < EV_MIN) continue; // bookmaker français agréé obligatoire
       (byMatch[x.mk] ||= []).push(x);
     }
-    const rank = (x) => (x.odd ? 10 + x.ev : x.prob / 100);
+    const rank = (x) => x.mev;
     const soon = (k) => !!k && /T\d{2}:/.test(String(k)) && new Date(k).getTime() - Date.now() < 90 * 60e3;
     const order = Object.entries(byMatch).sort((a, b) => String(a[1][0].kickoff || "9").localeCompare(String(b[1][0].kickoff || "9")));
     day.refM ||= {};
@@ -286,14 +310,14 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
       list.sort((a, b) => rank(b) - rank(a));
       const one = (l) => ({ legs: [l], prob: (l.pexact ?? l.prob) / 100, odd: l.odd || null, fair: l.odd || l.fair, ev: l.ev ?? 1 });
       const fresh = list.filter((l) => !day.rejected.includes(sig([l])));
-      if ((day.refM[mk] || 0) >= 2 || !fresh.length) { publish(one(fresh[0] || list[0]), autoVerdict(one(fresh[0] || list[0]), "prudence")); continue; }
+      if ((day.refM[mk] || 0) >= 2 || !fresh.length) continue; // refusé deux fois par la vérification : on ne publie pas (avant : publié en « avis partagé »)
       const p = one(fresh[0]);
-      if (aiDown || soon(fresh[0].kickoff)) { publish(p, autoVerdict(p)); continue; }
+      if (aiDown || soon(fresh[0].kickoff)) { if (!CONF_ONLY) publish(p, autoVerdict(p)); continue; } // sans vérification : pas de pari avec la méthode retenue
       if (tries >= 5 || left() < 6000) continue; // vérification au prochain passage (20 min)
       tries++;
       let v = null;
-      try { v = await verify(p); } catch { aiDown = true; publish(p, autoVerdict(p)); continue; }
-      if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) publish(p, v);
+      try { v = await verify(p); } catch { aiDown = true; if (!CONF_ONLY) publish(p, autoVerdict(p)); continue; }
+      if (v?.verdict === "publier" && confOk(v) && v.analyse) publish(p, v);
       else { refuse(p, v); day.refM[mk] = (day.refM[mk] || 0) + 1; }
     }
   }
@@ -302,11 +326,11 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     if (p.legs.some((l) => usedM.has(l.mk))) continue;
     const pub = (v) => publish(p, v);
     // IA indisponible (budget du mois atteint, panne) : seuls les paris aux chiffres les plus nets sont publiés, avec l'explication chiffrée
-    if (aiDown) { if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; }
+    if (aiDown) { if (!CONF_ONLY && p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; }
     tries++;
     let v = null;
-    try { v = await verify(p); } catch { aiDown = true; if (p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
-    if (v?.verdict === "publier" && v.confiance !== "faible" && v.analyse) pub(v);
+    try { v = await verify(p); } catch { aiDown = true; if (!CONF_ONLY && p.ev >= 1 && p.legs.every((l) => l.odd)) pub(autoVerdict(p)); continue; } // budget IA atteint ou réponse illisible
+    if (v?.verdict === "publier" && confOk(v) && v.analyse) pub(v);
     else refuse(p, v);
   }
   day.rejected = day.rejected.slice(-300);
@@ -426,10 +450,11 @@ export async function refreshProposesSummary() {
   const { blobs } = await store().list();
   // Chaque pari compte avec sa mise conseillée (% de bankroll) ; les paliers d'une échelle comptent comme des paris séparés.
   let n = 0, w = 0, staked = 0, profit = 0, oddSum = 0;
-  const hist = [];
+  const hist = [], days = [];
   for (const { key } of blobs) {
     if (key === "summary" || key < statsStart()) continue;
     const day = await store().get(key, { type: "json" });
+    if (day) days.push({ ...day, date: day.date || key });
     for (const p of day?.list || []) {
       if (!p.legs) continue;
       const bets = p.ladder ? p.legs.map((l) => ({ st: l.status, odd: l.odd || l.fair, stake: l.stake || 0.5, label: l.market, match: l.match })) : [{ st: p.status, odd: p.odd || p.fair, stake: p.stake || 1, label: p.legs.map((l) => l.market).join(" + "), match: p.legs.map((l) => l.match).join(" + ") }];
@@ -442,6 +467,6 @@ export async function refreshProposesSummary() {
     }
   }
   hist.sort((a, b) => b.date.localeCompare(a.date));
-  await store().setJSON("summary", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist.slice(0, 30) });
+  await store().setJSON("summary", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist.slice(0, 30), ...resultsPage(days, statsStart()) });
 }
 export async function proposesSummary() { return (await store().get("summary", { type: "json" })) || null; }

@@ -1,4 +1,4 @@
-import { getProposes, proposesSummary } from "../lib/proposes.mjs";
+import { getProposes, proposesSummary, refreshProposesSummary } from "../lib/proposes.mjs";
 import { json, guard } from "../lib/core.mjs";
 import { liveDetail, liveOdds } from "../lib/live.mjs";
 import { loadCalib, calibReport } from "../lib/calibration.mjs";
@@ -190,7 +190,11 @@ export default async (req) => {
       };
     }
     else if (r === "calib") out = calibReport(await loadCalib());
-    else if (r === "bilan") out = { summary: await proposesSummary() }; // bilan public : uniquement des paris déjà réglés
+    else if (r === "bilan") { // bilan public : uniquement des paris déjà réglés
+      let sm = await proposesSummary();
+      if (sm && !sm.simulation) { await refreshProposesSummary(); sm = await proposesSummary(); } // ancien format : recalcul unique (période de simulation)
+      out = { summary: sm };
+    }
     else if (r === "proposes") { const d = parisDate(); out = { today: await getProposes(d), yesterday: await getProposes(addDays(d, -1)), summary: await proposesSummary() }; }
     else if (r === "matchpicks") { const d = parisDate(); out = { today: await getMatchPicks(d), yesterday: await getMatchPicks(addDays(d, -1)), summary: await matchPicksSummary(), values: await valueSummary().catch(() => null) }; }
     else if (r === "alerts") out = { alerts: await getAlerts(parisDate()) };
