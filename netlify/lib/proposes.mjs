@@ -228,7 +228,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   for (const l of raw) {
     const o = l.odd || l.fair;
     if (!mktOk(l) || evOf(l) < 1) continue; // la cote doit battre le marché ET nos propres chances
-    if (l.odd && o >= ODD_MIN && o <= ODD_MAX && l.prob >= VALUE_MIN && evOf(l) <= 1.3) props.push(make([l]));
+    if (l.odd && frBook(l.book) && o >= ODD_MIN && o <= ODD_MAX && l.prob >= VALUE_MIN && evOf(l) <= 1.3) props.push(make([l]));
   }
   // Combinés : la marge du bookmaker se multiplie à chaque sélection ; désactivés sauf COMBOS=1 (et alors chaque sélection doit battre le marché)
   if (process.env.COMBOS === "1") for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
@@ -291,7 +291,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
     for (const x of raw) {
       const o = x.odd;
       // Seulement une vraie cote française proche du consensus du marché (marge retirée) et qui paie nos propres chances
-      if (!o || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < 1) continue;
+      if (!o || !frBook(x.book) || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < 1) continue; // bookmaker français agréé obligatoire
       (byMatch[x.mk] ||= []).push(x);
     }
     const rank = (x) => x.mev;

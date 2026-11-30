@@ -57,8 +57,9 @@ function parse(entry) {
   for (const { name, o } of all) if (FR_BOOKS.test(name)) for (const k of KEYS) if (o[k] > 1 && (!best[k] || o[k] > best[k].odd)) best[k] = { odd: o[k], book: name };
   return { bookmaker: book.name, updated: entry.update || null, ...bookOdds(book), scorers: scorers.slice(0, 40), cons: consensus(all), best, books: books.length };
 }
-/** Cote à jouer : la meilleure cote française si on l'a, sinon celle du bookmaker de référence. */
-export const playOdd = (o, k) => (o?.best?.[k]?.odd ? { odd: o.best[k].odd, book: o.best[k].book } : o?.[k] ? { odd: o[k], book: o.bookmaker } : null);
+/** Cote à jouer : la meilleure cote française si on l'a, sinon celle du bookmaker de référence.
+    Avec o.frOnly (paris proposés, cotes relevées chez les bookmakers français agréés) : pas de cote française = pas de cote à jouer. */
+export const playOdd = (o, k) => (o?.best?.[k]?.odd ? { odd: o.best[k].odd, book: o.best[k].book } : o?.frOnly ? null : o?.[k] ? { odd: o[k], book: o.bookmaker } : null);
 
 /** Cotes de tous les matchs d'un jour en quelques requêtes (10 matchs par page), toutes les 30 minutes au plus. */
 export async function fetchDayOdds(date, ids, budgetMs = 8000) {
