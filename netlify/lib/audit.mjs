@@ -23,7 +23,8 @@ export function flatten(days, since = "") {
         if (it.st !== "won" && it.st !== "lost") continue;
         const l0 = it.legs[0];
         const realOdd = it.legs.every((l) => l.odd);
-        const mkt = it.legs.length === 1 && l0.market_pct != null ? l0.market_pct / 100 : null;
+        // consensus du marché connu et valable (certains anciens paris tennis ont un consensus enregistré à 0 ou 1 % par erreur)
+        const mkt = it.legs.length === 1 && l0.market_pct > 1 && l0.market_pct < 100 ? l0.market_pct / 100 : null;
         const ko = l0.kickoff && /T\d{2}:/.test(String(l0.kickoff)) ? new Date(l0.kickoff).getTime() : null;
         out.push({
           date: day.date, won: it.st === "won", odd: it.odd, stake: it.stake, prob: it.prob,
@@ -35,6 +36,8 @@ export function flatten(days, since = "") {
           confiance: it.p.confiance || "?",
           ev: realOdd ? it.prob * it.odd : null,
           mkt, gap: mkt != null ? it.prob - mkt : null,
+          mev: realOdd && mkt != null ? mkt * it.odd : null, // ce que la cote paie par rapport au consensus du marché
+          single: !it.p.ladder && it.legs.length === 1, ladder: !!it.p.ladder,
           leadMin: ko && it.p.at ? Math.round((ko - it.p.at) / 60e3) : null,
           match: it.legs.map((l) => l.match).join(" + "), market: it.legs.map((l) => l.market).join(" + "),
         });
@@ -127,7 +130,8 @@ export function audit(days, since = "") {
     tables[name] = Object.entries(g).map(([k, l]) => ({ segment: k, ...stats(l) })).sort((a, b) => b.n - a.n);
   }
   const constats = findings(bets, global, tables);
-  return { t: Date.now(), since, global, constats, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
+  const test_retroactif = backtest(bets);
+  return { t: Date.now(), since, global, constats, test_retroactif, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
 }
 
 /** Constats en français simple, triés du plus important au moins important. */
@@ -150,3 +154,39 @@ export function findings(bets, g, tables) {
   return out;
 }
 const label = (cut) => ({ sport: "sport", competition: "compétition", marche: "marché", cote: "cote", chances_annoncees: "chances annoncées", value_annoncee: "espérance annoncée", ecart_avec_le_marche: "écart avec le marché", source_de_la_cote: "source de la cote", bookmaker: "bookmaker", confiance: "confiance", mise: "mise", delai_avant_match: "publication", jour_de_la_semaine: "jour" }[cut] || cut);
+
+/* ---------- Test rétroactif de la stratégie « value contre le marché » (30/11/2026) ----------
+   On garde, parmi les paris DÉJÀ publiés, ceux que la nouvelle règle aurait aussi publiés, et on les compte à mise plate (1 %).
+   Limites : on ne voit pas les paris que la nouvelle règle aurait choisis à la place (ils n'ont pas été enregistrés),
+   et choisir le seuil en regardant ces mêmes paris risque de flatter le résultat (sur-ajustement). Ce n'est PAS un résultat réel. */
+export const newRule = (b, seuil = 1.02) => b.single && !b.ladder && b.mev != null && b.mev >= seuil && (b.ev ?? 0) >= 1 && b.odd >= 1.3 && b.odd <= 2.8 && b.prob >= 0.55 && b.prob <= 0.88 && b.confiance !== "prudence";
+
+export function backtest(bets) {
+  const flat = (l) => l.map((b) => ({ ...b, stake: 1 }));
+  const days = new Set(bets.map((b) => b.date)).size || 1;
+  const row = (nom, l) => ({ regle: nom, ...stats(flat(l)), paris_par_jour: r1(l.length / days) });
+  const known = bets.filter((b) => b.mev != null);
+  const lignes = [
+    row("Tous les paris publiés (mise plate 1 %)", bets),
+    row("Nouvelle règle : cote ≥ consensus +2 % (retenue)", bets.filter((b) => newRule(b, 1.02))),
+    row("Variante : cote ≥ consensus +0 %", bets.filter((b) => newRule(b, 1.0))),
+    row("Variante : cote ≥ consensus +5 %", bets.filter((b) => newRule(b, 1.05))),
+    row("Paris écartés par la nouvelle règle", bets.filter((b) => !newRule(b, 1.02))),
+  ];
+  const note = `Sur ${bets.length} paris, ${known.length} ont un consensus du marché enregistré : seuls ceux-là peuvent passer la nouvelle règle. `
+    + "Test sur des paris déjà publiés, pas un résultat réel : il ne voit pas les paris que la nouvelle règle aurait choisis à la place, et un seuil choisi après coup flatte le résultat.";
+  return { note, lignes };
+}
+
+/** Rapport en texte simple, pour le lire ou le copier sans outil. */
+export function asText(r) {
+  const L = [`Analyse des paris proposés depuis le ${r.since || "début"} (calculée le ${new Date(r.t).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })})`, ""];
+  for (const c of r.constats) L.push("- " + c);
+  L.push("", "TEST RÉTROACTIF (pas un résultat réel)", r.test_retroactif.note);
+  for (const x of r.test_retroactif.lignes) L.push(`- ${x.regle} : ${x.n || 0} paris (${x.paris_par_jour}/jour)${x.n ? `, réussite ${x.reussite} % pour ${x.seuil} % nécessaires, cote moyenne ${f2(x.cote_moyenne)}, rendement ${x.rendement} %, bilan ${f2(x.bilan_1u)} unités` : ""}`);
+  for (const [cut, rows] of Object.entries(r.tables)) {
+    L.push("", cut.toUpperCase().replace(/_/g, " "));
+    for (const x of rows) L.push(`- ${x.segment} : ${x.n} paris, réussite ${x.reussite} % (annoncée ${x.annoncee} %, nécessaire ${x.seuil} %), rendement ${x.rendement} %`);
+  }
+  return L.join("\n");
+}
