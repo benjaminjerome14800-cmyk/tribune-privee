@@ -84,3 +84,16 @@ test("post public d'un pari en attente : ni sélection, ni cote, ni bookmaker", 
   assert.ok(!betPost(p, false).x.includes("Victoire A"));
   delete process.env.TELEGRAM_VIP;
 });
+
+test("revenir sur le même appareil ne compte pas comme un partage", () => {
+  let rec = { dev: "aaaaaaaaaaaaaaaa", switches: [] };
+  for (let i = 0; i < 10; i++) rec = { ...rec, switches: core.deviceSwitches(rec, "aaaaaaaaaaaaaaaa") };
+  assert.equal(rec.switches.length, 0);
+  const first = core.deviceSwitches({ switches: [] }, "aaaaaaaaaaaaaaaa");
+  assert.equal(first.length, 0); // première connexion
+  let r2 = { dev: "aaaaaaaaaaaaaaaa", switches: [] };
+  for (const d of ["bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa"]) r2 = { dev: d, switches: core.deviceSwitches(r2, d) };
+  assert.equal(r2.switches.length, 4); // 4 vrais changements : signalé (> 3)
+  const old = core.deviceSwitches({ dev: "a", switches: [Date.now() - 8 * 864e5] }, "a");
+  assert.equal(old.length, 0); // plus de 7 jours : oublié
+});

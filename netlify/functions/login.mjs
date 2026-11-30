@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, readBody, normCode, adminCodes, sessionCookie, clearCookie, newId, siteCode, codeTag, clientIp } from "../lib/core.mjs";
+import { json, readBody, normCode, adminCodes, sessionCookie, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 
 /* Limite d'essais : 10 codes faux par IP sur 15 minutes, puis blocage jusqu'à la fin de la fenêtre. */
 const MAX_FAILS = 10;
@@ -58,14 +58,18 @@ export default async (req) => {
   }
 
   // Un code = un appareil : une nouvelle connexion déconnecte l'appareil précédent.
-  // Les changements d'appareil sont comptés : au-delà de 3 en 7 jours, le code est signalé dans la page Admin.
+  // L'appareil est reconnu par un identifiant persistant (cookie d'un an, distinct de la session qui s'efface
+  // à la fermeture du navigateur) : revenir sur le même téléphone ne compte pas comme un changement.
+  // Au-delà de 3 changements d'appareil réels en 7 jours, le code est signalé « partage ? » dans la page Admin.
+  const known = (req.headers.get("cookie") || "").match(/(?:^|;\s*)tp_dev=([a-f0-9]{16})(?:;|$)/);
+  const dev = known ? known[1] : newId();
   const sid = newId();
-  const week = Date.now() - 7 * 864e5;
-  const switches = [...(rec.switches || []).filter((t) => t > week), ...(rec.sid ? [Date.now()] : [])].slice(-20);
-  await store.setJSON(c, { ...rec, sid, switches, shared: switches.length > 3, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
-  return json({ ok: true, role: "vip" }, 200, {
-    "set-cookie": sessionCookie({ role: "vip", code: c, sid }),
-  });
+  const switches = deviceSwitches(rec, dev);
+  await store.setJSON(c, { ...rec, sid, dev, switches, shared: switches.length > 3, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
+  const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
+  headers.append("set-cookie", sessionCookie({ role: "vip", code: c, sid }));
+  headers.append("set-cookie", `tp_dev=${dev}; Path=/api/login; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000`);
+  return new Response(JSON.stringify({ ok: true, role: "vip" }), { status: 200, headers });
 };
 
 export const config = { path: "/api/login" };

@@ -106,6 +106,14 @@ export async function guard(req, role = "vip") {
 
 export const newId = () => crypto.randomBytes(8).toString("hex");
 
+/** Changements d'appareil des 7 derniers jours, en ajoutant cette connexion si elle vient d'un autre appareil
+    que la précédente. Revenir sur le même appareil (même identifiant persistant) ne compte pas. */
+export function deviceSwitches(rec, dev, now = Date.now()) {
+  const week = now - 7 * 864e5;
+  const changed = !!rec.dev && rec.dev !== dev;
+  return [...(rec.switches || []).filter((t) => t > week), ...(changed ? [now] : [])].slice(-20);
+}
+
 export async function listAll(storeName) {
   const store = getStore(storeName);
   const { blobs } = await store.list();

@@ -1140,7 +1140,7 @@ function vLegal() {
   <h2>Données personnelles et cookies</h2>
   <p>Responsable du traitement : la SAS Jeu Décisif (contact ci-dessus).</p>
   <ul><li><b>Visiteurs :</b> aucun outil de mesure d'audience ni de publicité. Les polices sont hébergées sur le site (aucun appel à Google).</li>
-  <li><b>Membres :</b> le code d'accès, la date et le nombre de connexions, et un identifiant d'appareil (un code ne fonctionne que sur un appareil à la fois). Un cookie de session strictement nécessaire est déposé à la connexion ; il s'efface à la fermeture du navigateur et au plus tard après 12 heures.</li>
+  <li><b>Membres :</b> le code d'accès, la date et le nombre de connexions, et un identifiant d'appareil (un code ne fonctionne que sur un appareil à la fois). Un cookie de session strictement nécessaire est déposé à la connexion ; il s'efface à la fermeture du navigateur et au plus tard après 12 heures. Un second cookie, envoyé seulement à la connexion, reconnaît ton appareil pendant un an pour qu'un retour sur le même téléphone ne compte pas comme un partage.</li>
   <li><b>Sécurité :</b> l'adresse IP est conservée 15 minutes en cas d'erreurs de code répétées, pour bloquer les essais en rafale.</li>
   <li><b>Notifications :</b> si tu les actives, l'adresse technique de ton navigateur est gardée jusqu'à la désactivation ou la fin de ton accès.</li>
   <li><b>Paiement :</b> traité par le prestataire de paiement [nom], qui ne transmet pas tes coordonnées bancaires au site.</li></ul>
