@@ -17,7 +17,11 @@ export default async (req) => {
   const store = getStore("codes");
 
   if (req.method === "GET") {
-    const codes = (await listAll("codes")).map(({ sid, ...c }) => ({ ...c, active: !c.revoked && (!c.expires || c.expires > Date.now()) }));
+    const week = Date.now() - 7 * 864e5;
+    const codes = (await listAll("codes")).map(({ sid, switches, ...c }) => {
+      const n = (switches || []).filter((t) => t > week).length;
+      return { ...c, switches: n, shared: n > 3, active: !c.revoked && (!c.expires || c.expires > Date.now()) };
+    });
     codes.sort((a, b) => b.createdAt - a.createdAt);
     return json({ codes });
   }

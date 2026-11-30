@@ -10,13 +10,12 @@ export const json = (data, status = 200, headers = {}) =>
     headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
   });
 
+/** Clé de signature des sessions : SESSION_SECRET est obligatoire (32 caractères minimum).
+    Sans elle, personne ne peut se connecter (aucune clé de secours devinable). */
 function secret() {
   const s = process.env.SESSION_SECRET;
   if (s && s.length >= 32) return s;
-  // Sans SESSION_SECRET, on dérive une clé à partir des clés privées déjà configurées (jamais visibles côté visiteur).
-  const base = (process.env.API_FOOTBALL_KEY || "") + "|" + (process.env.FOOTBALL_DATA_KEY || "") + "|tribune-privee";
-  if (base.length < 30) throw new Error("Configuration incomplète : ajoute SESSION_SECRET dans Netlify.");
-  return crypto.createHash("sha256").update(base).digest("hex");
+  throw new Error("Configuration incomplète : ajoute SESSION_SECRET (32 caractères minimum) dans Netlify.");
 }
 
 export function sign(payload) {
@@ -53,7 +52,7 @@ export const clearCookie = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Stric
 function readSession(req) {
   const c = req.headers.get("cookie") || "";
   const m = c.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
-  return verify(m && m[1]);
+  try { return verify(m && m[1]); } catch { return null; } // sans SESSION_SECRET : partie publique seulement
 }
 
 export const normCode = (c) => String(c || "").trim().toUpperCase();
@@ -62,20 +61,27 @@ export function adminCodes() {
   return (process.env.ADMIN_CODES || "")
     .split(",")
     .map(normCode)
-    .filter(Boolean);
+    .filter((c) => c.length >= 12); // un code admin trop court se devine : il est ignoré
 }
+
+/** Empreinte courte d'un code, gardée dans la session : si le code change dans Netlify, la session tombe. */
+export const codeTag = (c) => crypto.createHmac("sha256", secret()).update("tag|" + c).digest("base64url").slice(0, 16);
+
+/** IP du visiteur, fournie par Netlify (non falsifiable, contrairement à x-forwarded-for). */
+export const clientIp = (req) => req.headers.get("x-nf-client-connection-ip") || "anon";
 
 /** Session valide : admin, ou abonné dont le code est actif et lié à cet appareil. */
 export async function getUser(req) {
   const s = readSession(req);
   if (!s) return null;
   if (s.role === "admin") {
-    if (!s.ac) return s; // admin principal (code du site ou ADMIN_CODES)
+    // Admin principal (ADMIN_CODES) : la session n'est valable que si son code est toujours dans ADMIN_CODES.
+    if (!s.ac) return s.at && adminCodes().some((c) => codeTag(c) === s.at) ? s : null;
     // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.
     const rec = await getStore("codes").get(s.ac, { type: "json" });
     return rec && rec.role === "admin" && !rec.revoked ? s : null;
   }
-  if (s.role === "member") return s.v === siteCode().length + ":" + siteCode().slice(-2) ? s : null; // invalidé si le code du site change
+  if (s.role === "member") return siteCode() && s.at === codeTag(siteCode()) ? s : null; // invalidé si le code du site change ou est retiré
   const rec = await getStore("codes").get(s.code, { type: "json" });
   if (!rec || rec.revoked) return null;
   if (rec.expires && rec.expires < Date.now()) return null;
@@ -85,8 +91,9 @@ export async function getUser(req) {
 
 /** Partie publique ouverte à tous (scores, classements, résultats). Le reste demande une connexion. */
 export const accessOpen = () => true;
-/** Code d'accès commun du site. Modifiable avec la variable SITE_CODE dans Netlify. */
-export const siteCode = () => normCode(process.env.SITE_CODE || "bistoufadams24");
+/** Code d'accès commun (facultatif, variable SITE_CODE dans Netlify). Vide par défaut : seuls les codes personnels
+    (un code = un appareil, filigrane nominatif) donnent accès à l'espace membres. Jamais d'accès admin. */
+export const siteCode = () => { const c = normCode(process.env.SITE_CODE); return c.length >= 12 ? c : ""; };
 
 /** role "public" : tout le monde (visiteur non connecté = rôle public). "vip" : connecté (VIP, membre ou admin). "admin" : admins. */
 export async function guard(req, role = "vip") {
