@@ -61,3 +61,16 @@ test("banc d'essai : centaines de méthodes, classées sur l'apprentissage et v�
   assert.ok(s.periode.paris_apprentissage > s.periode.paris_test);
   assert.ok(searchText(s).includes("TOP 10"));
 });
+
+test("page résultats : simulation avant la mise en service, compteur réel après, rien de mélangé", async () => {
+  const { resultsPage } = await import("../netlify/lib/audit.mjs");
+  process.env.METHOD_START = "2026-12-01";
+  const ok = { ...bet({ status: "won", odd: 1.6, prob: 65, mkt: 62 }), confiance: "moyenne" };
+  const ko = { ...bet({ status: "lost", odd: 1.6, prob: 65, mkt: 62 }), confiance: "élevée" };
+  const r = resultsPage([{ date: "2026-11-20", list: [ok, ko] }, { date: "2026-12-02", list: [ko] }]);
+  assert.equal(r.simulation.publies, 2);
+  assert.equal(r.simulation.paris, 1);
+  assert.equal(r.simulation.du, "2026-11-20");
+  assert.equal(r.methode.paris, 1); // le réel compte tous les paris publiés depuis la mise en service, même perdus
+  assert.equal(r.methode.rendement, -100);
+});

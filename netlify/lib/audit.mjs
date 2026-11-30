@@ -283,3 +283,21 @@ export function searchText(s) {
   L.push("", "VERDICT : " + s.verdict);
   return L.join("\n");
 }
+
+/* ---------- Page « Nos résultats » : période de simulation et compteur réel de la méthode ----------
+   SIMULATION : parmi les paris réellement publiés avant la mise en service de la méthode (METHOD_START), ceux que la méthode
+   aurait gardés, comptés à mise plate de 1 %. Choisie après coup sur ces mêmes paris : présentée comme telle, jamais mêlée au réel.
+   RÉEL : tous les paris publiés depuis la mise en service (ils suivent la méthode), à mise plate. */
+export const methodStart = () => (/^\d{4}-\d{2}-\d{2}$/.test(process.env.METHOD_START || "") ? process.env.METHOD_START : "2026-12-01");
+const pub = (l) => { const s = stats(l.map((b) => ({ ...b, stake: 1 }))); return { paris: s.n || 0, gagnes: s.gagnes || 0, reussite: s.reussite || 0, rendement: s.rendement || 0, unites: s.bilan_1u || 0, cote_moyenne: s.cote_moyenne || 0 }; };
+const line = (b) => ({ date: b.date, match: b.match, market: b.market, odd: b.odd, book: b.book && !/aucun|combiné/i.test(b.book) ? b.book : null, status: b.won ? "won" : "lost" });
+export function resultsPage(days, since = "") {
+  const start = methodStart(), bets = flatten(days, since);
+  const before = bets.filter((b) => b.date < start), after = bets.filter((b) => b.date >= start);
+  const sim = before.filter((b) => newRule(b));
+  const dates = before.map((b) => b.date).sort();
+  return {
+    simulation: { du: dates[0] || null, au: dates[dates.length - 1] || null, publies: before.length, ...pub(sim), paris_liste: sim.sort((a, b) => b.date.localeCompare(a.date)).map(line) },
+    methode: { depuis: start, ...pub(after), derniers: after.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(line) },
+  };
+}

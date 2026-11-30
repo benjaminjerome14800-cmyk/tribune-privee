@@ -1070,13 +1070,23 @@ function liveHtml(list) {
 }
 const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
 function vResultats() {
-  const b = S.bilan, last = b?.derniers || [];
+  const b = S.bilan, last = b?.derniers || [], sim = b?.simulation, met = b?.methode;
   const pc = (x) => (x > 0 ? "+" : "") + String(x).replace(".", ",") + " %";
-  return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">Tous nos paris proposés, gagnés comme perdus. Rien n'est retiré.</p></div></div>
+  const u = (x) => (x > 0 ? "+" : "") + String(x).replace(".", ",") + " u.";
+  const row = (x, stake = true) => `<article class="ptip ${x.status}"><div class="ptip-top"><span class="dim">${fmtLong(x.date)}</span><span class="pill ${x.status === "won" ? "safe" : "fun"}">${x.status === "won" ? "Gagné" : "Perdu"}</span></div><div class="ptip-match">${esc(x.match)}</div><ul class="plines"><li>${esc(x.market)} · cote ${Number(x.odd).toFixed(2)}${x.book ? ` (${esc(x.book)})` : ""}${stake && x.stake != null ? ` <b>(${pct(x.stake)})</b>` : ""}</li></ul></article>`;
+  const methode = !met ? "" : `<section class="card"><div class="card-head"><h2>Résultats réels de la méthode</h2><span class="muted" style="font-size:.8rem">depuis le ${fmtLong(met.depuis)}</span></div>
+  ${met.paris ? `<div class="kpis">${kpi(met.paris, "paris réglés", true)}${kpi(String(met.reussite).replace(".", ",") + " %", "réussite")}${kpi(pc(met.rendement), "rendement (mise fixe)")}${kpi(u(met.unites), "bilan en unités")}</div><div class="tips">${met.derniers.map((x) => row(x, false)).join("")}</div>`
+    : `<p class="muted">La méthode actuelle est en service depuis le ${fmtLong(met.depuis)}. Ses premiers résultats réels s'afficheront ici dès qu'un pari sera réglé.</p>`}</section>`;
+  const simulation = !sim?.paris ? "" : `<section class="card"><div class="notice"><div><b>PÉRIODE DE SIMULATION — du ${fmtLong(sim.du)} au ${fmtLong(sim.au)}</b><br>Ces chiffres ne sont pas des résultats réels. Ce sont les paris que nous avons réellement publiés pendant cette période et que notre méthode actuelle aurait gardés (${sim.paris} sur ${sim.publies}), comptés à mise fixe. La méthode a été choisie le 30/11/2026, après coup, en testant des centaines de réglages sur ces mêmes paris : ce calcul est donc forcément plus flatteur que la réalité. Seuls les résultats réels ci-dessus font foi.</div></div>
+  <div class="kpis">${kpi(sim.paris, "paris simulés", true)}${kpi(String(sim.reussite).replace(".", ",") + " %", "réussite simulée")}${kpi(pc(sim.rendement), "rendement simulé")}${kpi(String(sim.cote_moyenne).replace(".", ","), "cote moyenne")}</div>
+  <details><summary>Voir les ${sim.paris} paris de la simulation</summary><div class="tips">${sim.paris_liste.map((x) => row(x, false)).join("")}</div></details></section>`;
+  return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">Les résultats réels de notre méthode, la simulation qui a servi à la choisir, et l'historique complet de tous nos paris publiés, gagnés comme perdus. Rien n'est retiré.</p></div></div>
   ${errBox("bilan")}
-  ${!b ? skel(3) : !b.paris ? empty("Aucun pari réglé pour l'instant.", "Les paris proposés apparaissent ici dès que leur match est terminé.") : `<div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises conseillées")}${kpi(pc(b.bankroll), "bankroll depuis le départ")}</div>
-  <section><h2>Derniers paris réglés</h2><div class="tips">${last.map((x) => `<article class="ptip ${x.status}"><div class="ptip-top"><span class="dim">${fmtLong(x.date)}</span><span class="pill ${x.status === "won" ? "safe" : "fun"}">${x.status === "won" ? "Gagné" : "Perdu"}</span></div><div class="ptip-match">${esc(x.match)}</div><ul class="plines"><li>${esc(x.market)} · cote ${Number(x.odd).toFixed(2)} <b>(${pct(x.stake)})</b></li></ul></article>`).join("")}</div></section>`}
-  <p class="dim" style="font-size:.8rem">Quand la cote d'un bookmaker n'est pas connue au moment de la publication, le rendement est calculé avec la cote minimum indiquée sur le pari. Les résultats passés ne préjugent pas des résultats futurs. Aucun pari ne garantit un gain.</p>`;
+  ${!b ? skel(3) : `${methode}${simulation}
+  <section class="card"><div class="card-head"><h2>Historique complet des paris publiés</h2><span class="muted" style="font-size:.8rem">résultats réels, depuis le ${fmtLong(b.since)}</span></div>
+  ${!b.paris ? `<p class="muted">Aucun pari réglé pour l'instant.</p>` : `<p class="muted" style="font-size:.85rem">Tous les paris réellement proposés, avec les méthodes successives et les mises conseillées de l'époque.</p><div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises conseillées")}${kpi(pc(b.bankroll), "bilan cumulé (en % de bankroll)")}</div>
+  <h3>Derniers paris réglés</h3><div class="tips">${last.map((x) => row(x)).join("")}</div>`}</section>`}
+  <p class="dim" style="font-size:.8rem">Avant le ${met ? fmtLong(met.depuis) : "changement de méthode"}, quand la cote d'un bookmaker n'était pas connue au moment de la publication, le rendement était calculé avec la cote minimum indiquée sur le pari. Les résultats passés, réels ou simulés, ne préjugent pas des résultats futurs. Aucun pari ne garantit un gain. Jouer comporte des risques : endettement, isolement, dépendance. Pour être aidé, appelez le 09 74 75 13 13 (appel non surtaxé).</p>`;
 }
 
 function valuesTrackHtml(v) {

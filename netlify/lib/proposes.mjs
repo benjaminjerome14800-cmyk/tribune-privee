@@ -7,6 +7,7 @@ import { playOdd } from "./odds.mjs";
 import { analyse, aiEnabled } from "./ai.mjs";
 import { matchAi, pickPlayer } from "./tennis-ai.mjs";
 import { statsStart } from "./core.mjs";
+import { resultsPage } from "./audit.mjs";
 
 /* « Nos paris proposés » : des paris qui passent sur le papier, en simple ou en combiné de 2 ou 3 sélections.
    - Sélections cherchées dans tous les marchés calculés : foot (résultat, double chance, buts, les deux marquent, clean sheet, victoire large,
@@ -449,10 +450,11 @@ export async function refreshProposesSummary() {
   const { blobs } = await store().list();
   // Chaque pari compte avec sa mise conseillée (% de bankroll) ; les paliers d'une échelle comptent comme des paris séparés.
   let n = 0, w = 0, staked = 0, profit = 0, oddSum = 0;
-  const hist = [];
+  const hist = [], days = [];
   for (const { key } of blobs) {
     if (key === "summary" || key < statsStart()) continue;
     const day = await store().get(key, { type: "json" });
+    if (day) days.push({ ...day, date: day.date || key });
     for (const p of day?.list || []) {
       if (!p.legs) continue;
       const bets = p.ladder ? p.legs.map((l) => ({ st: l.status, odd: l.odd || l.fair, stake: l.stake || 0.5, label: l.market, match: l.match })) : [{ st: p.status, odd: p.odd || p.fair, stake: p.stake || 1, label: p.legs.map((l) => l.market).join(" + "), match: p.legs.map((l) => l.match).join(" + ") }];
@@ -465,6 +467,6 @@ export async function refreshProposesSummary() {
     }
   }
   hist.sort((a, b) => b.date.localeCompare(a.date));
-  await store().setJSON("summary", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist.slice(0, 30) });
+  await store().setJSON("summary", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist.slice(0, 30), ...resultsPage(days, statsStart()) });
 }
 export async function proposesSummary() { return (await store().get("summary", { type: "json" })) || null; }
