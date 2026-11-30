@@ -25,7 +25,7 @@ export async function vapidKeys() {
 function vapidHeader(endpoint, keys) {
   const aud = new URL(endpoint).origin;
   const head = b64u(JSON.stringify({ typ: "JWT", alg: "ES256" }));
-  const body = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.URL || "https://exquisite-granita-1a818d.netlify.app" }));
+  const body = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.URL || "https://jeudecisif.com" }));
   const key = crypto.createPrivateKey({ key: keys.priv, format: "jwk" });
   const sig = crypto.sign("sha256", Buffer.from(`${head}.${body}`), { key, dsaEncoding: "ieee-p1363" });
   return `vapid t=${head}.${body}.${b64u(sig)}, k=${keys.pub}`;
