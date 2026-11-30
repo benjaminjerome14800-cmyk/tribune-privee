@@ -178,10 +178,15 @@ const LADDER_STAKES = [1, 0.4, 0.2];
    - un seul pari par match (jamais 2 ou 3 paris sur la même rencontre) ;
    - simples « value » (≥ 50 %, cote 1,30 à 3,20) ou « sûrs » (≥ 70 %), combinés de 2-3 sélections à 72 % ou plus. */
 export const MAX_PUB = Number(process.env.PROPOSES_MAX || 10);
-/* Stratégie « value contre le marché » (30/11/2026, après 268 paris à -1,6 %) :
-   un pari n'est publié que si la meilleure cote française paie au moins 2 % de plus que la probabilité du consensus
-   des bookmakers (marge retirée). Nos propres chances servent à choisir, plus à justifier la value. */
-export const VALUE_MKT = Number(process.env.VALUE_MKT || 1.02);
+/* Stratégie « cote proche du marché » (30/11/2026, après 268 paris à -1,6 %) :
+   - une vraie cote française ET un consensus des bookmakers (marge retirée) connus, sinon pas de pari ;
+   - la cote française ne doit pas être plus de 2 % sous la cote juste du consensus (VALUE_MKT = 0,98) : on évite de payer
+     toute la marge du bookmaker. Le test sur l'historique montre qu'une exigence de +2 % au-dessus du consensus ne laisse
+     presque aucun pari (2 sur 268) : les cotes françaises sont presque toujours sous le consensus ;
+   - nos propres chances doivent aussi être payées (espérance ≥ 1) ;
+   - cote de 1,40 à 2,20 (sous 1,40 la marge pèse trop, au-dessus nos chances sont les moins fiables). */
+export const VALUE_MKT = Number(process.env.VALUE_MKT || 0.98);
+const ODD_MIN = Number(process.env.ODD_MIN || 1.4), ODD_MAX = Number(process.env.ODD_MAX || 2.2);
 export const mktEv = (x) => (x.odd && x.market_pct > 1 && x.market_pct < 100 ? (x.market_pct / 100) * x.odd : null);
 const mktOk = (x) => (mktEv(x) ?? 0) >= VALUE_MKT;
 const LEG_MIN = 72, SINGLE_MIN = 70, VALUE_MIN = 50;
@@ -223,7 +228,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
   for (const l of raw) {
     const o = l.odd || l.fair;
     if (!mktOk(l) || evOf(l) < 1) continue; // la cote doit battre le marché ET nos propres chances
-    if ((l.prob >= SINGLE_MIN && o >= 1.3) || (l.prob >= VALUE_MIN && evOf(l) <= 1.3 && o >= 1.3 && o <= 3.2)) props.push(make([l]));
+    if (l.odd && o >= ODD_MIN && o <= ODD_MAX && l.prob >= VALUE_MIN && evOf(l) <= 1.3) props.push(make([l]));
   }
   // Combinés : la marge du bookmaker se multiplie à chaque sélection ; désactivés sauf COMBOS=1 (et alors chaque sélection doit battre le marché)
   if (process.env.COMBOS === "1") for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) {
@@ -279,14 +284,14 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, slimCard =
      - 55 à 88 % de chances, cote de 1,30 à 2,80 ;
      - vérifié par l'IA ; refusé → on essaie le marché suivant du même match ; après 2 refus, publié en « avis partagé » à petite mise ;
      - match dans moins de 90 minutes ou IA indisponible : publié sur les chiffres.
-     Depuis le 30/11/2026 : plus de pari « obligatoire » par match. Seuls les matchs où une vraie cote française bat le consensus
-     du marché d'au moins 2 % sont candidats ; un refus de la vérification n'est plus publié ensuite. */
+     Depuis le 30/11/2026 : plus de pari « obligatoire » par match. Seuls les marchés avec vraie cote française proche du consensus
+     (VALUE_MKT) sont candidats ; un refus de la vérification n'est plus publié ensuite. */
   if (process.env.PER_MATCH !== "0") {
     const byMatch = {};
     for (const x of raw) {
       const o = x.odd;
-      // Seulement une vraie cote française qui bat le consensus du marché (marge retirée) et nos propres chances
-      if (!o || x.prob < 55 || x.prob > 88 || o < 1.3 || o > 2.8 || !mktOk(x) || x.ev < 1) continue;
+      // Seulement une vraie cote française proche du consensus du marché (marge retirée) et qui paie nos propres chances
+      if (!o || x.prob < 55 || x.prob > 88 || o < ODD_MIN || o > ODD_MAX || !mktOk(x) || x.ev < 1) continue;
       (byMatch[x.mk] ||= []).push(x);
     }
     const rank = (x) => x.mev;
