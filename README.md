@@ -48,6 +48,17 @@ Avant la première mise en ligne publique, régler les variables ci-dessous dans
 
 Les autres variables du code (`LIVE_ALERTS`, `AUTO_PICKS`, `MATCH_PICKS`, `REPORT_AI`, `LADDERS`…) réactivent d'anciennes fonctions retirées : les laisser vides.
 
+## Paiement (Stripe)
+
+Aucun coût fixe : Stripe prend une commission par paiement, rien d'autre. Pas de clé secrète Stripe sur le site.
+
+- Le bouton « S'abonner » ouvre le lien de paiement Stripe (`STRIPE_PAYMENT_LINK`, https://buy.stripe.com/...).
+- Après paiement, Stripe renvoie l'acheteur sur `/?paiement={CHECKOUT_SESSION_ID}` : la page « Merci » affiche son code d'accès personnel et le connecte.
+- Le webhook `/api/stripe-webhook` (clé `STRIPE_WEBHOOK_SECRET`, whsec_...) reçoit `checkout.session.completed` (code créé), `invoice.paid` (code prolongé jusqu'à la fin du mois payé + 2 jours) et `customer.subscription.deleted` (code arrêté).
+- `STRIPE_PORTAL_URL` (https://billing.stripe.com/p/login/...) : lien « Gérer ou résilier mon abonnement ».
+- `STRIPE_PAIEMENT_UNIQUE=1` si le lien Stripe est un achat unique de 30 jours au lieu d'un abonnement (textes et CGV s'adaptent).
+- Sans `STRIPE_PAYMENT_LINK`, le site garde l'ancien parcours (code envoyé à la main, Telegram).
+
 ## Tâches planifiées
 
 | Tâche | Rythme |

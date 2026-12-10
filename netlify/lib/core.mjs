@@ -104,6 +104,15 @@ export async function guard(req, role = "vip") {
   return { user: u };
 }
 
+// Lettres et chiffres sans ambiguïté (pas de O/0, I/1)
+const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/** Code d'accès personnel, ex. TP-7KQM-X3RD. */
+export function makeCode() {
+  const bytes = crypto.randomBytes(8);
+  const chars = [...bytes].map((b) => ALPHA[b % ALPHA.length]).join("");
+  return `TP-${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
 export const newId = () => crypto.randomBytes(8).toString("hex");
 
 /** Changements d'appareil des 7 derniers jours, en ajoutant cette connexion si elle vient d'un autre appareil

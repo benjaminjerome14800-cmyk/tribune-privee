@@ -128,7 +128,7 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
@@ -143,7 +143,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { accueil: "tennis", vip: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
 const ART = {
   tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
@@ -323,6 +323,7 @@ const loadBilan = () => { if (!S.bilan) load("bilan", async () => { S.bilan = (a
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
+  merci: () => pollPayment(),
   direct: () => loadLive(),
   rapport: () => { if (!S.report) loadReport(); loadExtras(); if (!S.push) pushState().then(render); },
   hier: () => { if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1); if (!S.day || S.day.date !== S.dayDate) loadDay(); },
@@ -1155,18 +1156,21 @@ function vLegal() {
   <li><b>Membres :</b> le code d'accès, la date et le nombre de connexions, et un identifiant d'appareil (un code ne fonctionne que sur un appareil à la fois). Un cookie de session strictement nécessaire est déposé à la connexion ; il s'efface à la fermeture du navigateur et au plus tard après 12 heures. Un second cookie, envoyé seulement à la connexion, reconnaît ton appareil pendant un an pour qu'un retour sur le même téléphone ne compte pas comme un partage.</li>
   <li><b>Sécurité :</b> l'adresse IP est conservée 15 minutes en cas d'erreurs de code répétées, pour bloquer les essais en rafale.</li>
   <li><b>Notifications :</b> si tu les actives, l'adresse technique de ton navigateur est gardée jusqu'à la désactivation ou la fin de ton accès.</li>
-  <li><b>Paiement :</b> traité par le prestataire de paiement [nom], qui ne transmet pas tes coordonnées bancaires au site.</li></ul>
+  <li><b>Paiement :</b> traité par Stripe (Stripe Payments Europe, Ltd., Irlande), qui ne transmet jamais tes coordonnées bancaires au site. Le site garde seulement l'adresse e-mail du paiement et les références Stripe de ton abonnement, pour activer, prolonger ou arrêter ton code.</li></ul>
   <p>Durée de conservation des données des membres : [durée, par exemple 3 ans après la fin de l'accès]. Tu peux demander l'accès, la rectification ou la suppression de tes données à l'adresse de contact, et saisir la CNIL (www.cnil.fr).</p>
-  <h2 id="cgv">Conditions générales de vente de l'accès membre</h2>
+  <h2 id="cgv">Conditions générales de vente de l'abonnement</h2>
   <p><b>[Texte définitif à faire valider par un avocat avant la première vente.]</b></p>
   <ul><li><b>Vendeur :</b> [Prénom et nom] EI, nom commercial Jeu Décisif (coordonnées ci-dessus).</li>
-  <li><b>Service :</b> accès personnel de [durée] jours à l'espace membres (paris proposés, analyses, notifications). Un code = une personne et un appareil à la fois.</li>
-  <li><b>Prix :</b> [prix] € TTC, payé une fois. Aucun renouvellement automatique.</li>
-  <li><b>Accès immédiat et rétractation :</b> l'accès commence dès le paiement. En le demandant, tu renonces expressément à ton droit de rétractation de 14 jours (article L221-28 13° du Code de la consommation).</li>
+  <li><b>Service :</b> abonnement à un contenu numérique d'analyse sportive : accès personnel à l'espace membres (paris proposés, analyses, notifications). Un code = une personne et un appareil à la fois. Le service ne prend aucun pari et ne promet aucun gain.</li>
+  ${subMode() ? `<li><b>Prix et durée :</b> ${S.me?.price ? esc(S.me.price) : "[prix] €"} TTC par mois, payé par carte via Stripe à la souscription puis chaque mois à la même date. L'abonnement est sans engagement et se renouvelle chaque mois jusqu'à sa résiliation. TVA non applicable, article 293 B du CGI.</li>
+  <li><b>Résiliation :</b> à tout moment, en ligne, en quelques clics, depuis le lien « Gérer ou résilier mon abonnement » (sur la page Accès membres et dans l'e-mail de reçu Stripe), ou en écrivant à l'adresse de contact. L'accès reste ouvert jusqu'à la fin du mois déjà payé ; aucun nouveau prélèvement n'a lieu ensuite. Le mois commencé n'est pas remboursé.</li>`
+  : `<li><b>Prix et durée :</b> ${S.me?.price ? esc(S.me.price) : "[prix] €"} TTC pour 30 jours d'accès, payé une fois par carte via Stripe. Aucun renouvellement automatique. TVA non applicable, article 293 B du CGI.</li>`}
+  <li><b>Accès immédiat et rétractation :</b> le code d'accès est remis dès le paiement. Avant de payer, tu demandes expressément l'accès immédiat et tu reconnais perdre ton droit de rétractation de 14 jours (article L221-28 13° du Code de la consommation). Une confirmation t'est envoyée par e-mail avec le reçu.</li>
   <li><b>Aucune garantie de résultat :</b> les analyses sont des opinions ; elles n'augmentent pas les chances de gagner. Les pertes liées aux paris restent à la charge du parieur.</li>
   <li><b>Partage interdit :</b> le contenu est filigrané avec ton code. Un code partagé ou revendu est coupé sans remboursement.</li>
-  <li><b>Remboursement :</b> [conditions, par exemple en cas d'indisponibilité du service de plus de X jours].</li>
-  <li><b>Réservé aux majeurs.</b> Litiges : [médiateur de la consommation à désigner], puis tribunaux compétents.</li></ul></section>`;
+  <li><b>Remboursement :</b> si le service est indisponible plus de 3 jours d'affilée par notre faute, le mois en cours est remboursé sur simple demande. [Proposition à confirmer.]</li>
+  <li><b>Réservé aux majeurs.</b></li>
+  <li><b>Réclamation et médiation :</b> écris d'abord à l'adresse de contact. Si le désaccord persiste, tu peux saisir gratuitement le médiateur de la consommation : [nom du médiateur, adresse et site internet, après adhésion]. À défaut d'accord, les tribunaux compétents.</li></ul></section>`;
 }
 const KIND = { matin: "Programme du jour", soir: "Bilan du soir", semaine: "Bilan de la semaine" };
 const pubState = (p, on) => !on ? '<span class="dim">non branché</span>' : !p ? '<span class="dim">pas encore</span>' : p.ok ? '<span class="st-won">publié ✓</span>' : `<span class="st-lost">échec : ${esc(p.err || "")}</span>`;
@@ -1223,21 +1227,59 @@ function vAdmin() {
     <label for="t-notes" class="wide">Analyse<textarea id="t-notes"></textarea></label>
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
-  <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Pour plus tard : l'espace payant s'active avec la variable ACCESS_MODE=vip.</p>
+  <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Les abonnés qui paient par Stripe reçoivent leur code tout seuls (marqués « Stripe », avec leur e-mail) : il se prolonge à chaque mois payé et s'arrête à la résiliation. Ici, tu crées les codes à la main (offerts, associés, dépannage).</p>
   <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
   <p class="muted" style="font-size:.85rem">Un code admin donne le même accès que toi (paris, codes, agent communication), sans date d'expiration et sur plusieurs appareils. « Révoquer » le coupe immédiatement.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
-  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
+  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}${c.source === "stripe" ? ` <span class="pill">${c.sub ? "abonnement Stripe" : "Stripe"}</span>` : ""}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+/* Bouton d'abonnement : lien de paiement Stripe (variable STRIPE_PAYMENT_LINK). Sans lien, l'ancien parcours Telegram reste. */
+const subMode = () => S.me?.abonnement !== false;
+function payBtn(cls = "go", label = "S'abonner") {
+  return S.me?.pay ? `<a class="${cls}" href="${esc(S.me.pay)}" rel="noopener">${label}</a>` : "";
+}
 function offerBox() {
-  const tg = S.me?.telegram;
-  return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">pour 30 jours</span></div>` : ""}
-  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>Un seul paiement, aucun renouvellement automatique</li></ul>
-  <p class="dim" style="font-size:.8rem">Des analyses statistiques, pas une garantie : elles n'augmentent pas tes chances de gagner. <a href="#legal">Conditions de vente</a></p>
-  ${tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
-  <button type="button" class="${tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button></div>`;
+  const tg = S.me?.telegram, pay = S.me?.pay, sub = subMode();
+  return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">${pay && sub ? "par mois" : "pour 30 jours"}</span></div>` : ""}
+  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>${pay && sub ? "Sans engagement : tu résilies en ligne quand tu veux" : "Un seul paiement, aucun renouvellement automatique"}</li></ul>
+  <p class="dim" style="font-size:.8rem">Un abonnement à des analyses sportives, pas une garantie : elles n'augmentent pas tes chances de gagner. <a href="#legal">Conditions de vente</a></p>
+  ${pay ? `${payBtn()}<small>Paiement sécurisé par Stripe. Ton code d'accès personnel s'affiche juste après le paiement. Réservé aux plus de 18 ans.</small>`
+    : tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
+  <button type="button" class="${pay || tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button>
+  ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>`;
+}
+/* Page « Merci » : attend que Stripe confirme le paiement au site (webhook), puis affiche le code. */
+async function pollPayment() {
+  const p = S.pay;
+  if (!p || p.state !== "pending" || p.busy) return;
+  p.busy = true;
+  try {
+    const r = await fetch("/api/paiement?session=" + encodeURIComponent(p.session), { credentials: "same-origin" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { p.state = "error"; p.err = j.error || "Impossible de retrouver le paiement."; }
+    else if (j.status === "ok") { p.state = "ok"; p.code = j.code; p.expires = j.expires; p.sub = j.abonnement; }
+    else if (++p.tries >= 30) { p.state = "slow"; }
+  } catch { if (++p.tries >= 30) p.state = "slow"; }
+  p.busy = false;
+  if (S.view === "merci") { render(); if (p.state === "pending") setTimeout(pollPayment, 2000); }
+}
+function vMerci() {
+  const p = S.pay;
+  if (!p) return `<div class="lp"><section class="lp-sec"><h1>Merci</h1><p>Si tu viens de payer, ouvre le lien de retour envoyé par Stripe, ou écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p></section></div>`;
+  const body = p.state === "ok" ? `<h1>Bienvenue chez les membres</h1>
+    <p>Voici ton code d'accès personnel. <b>Garde-le précieusement</b> (capture d'écran ou note) : il te servira à te reconnecter.</p>
+    <div class="lp-offer"><div class="mono" style="font-size:1.6rem;font-weight:800;text-align:center;letter-spacing:.04em">${esc(p.code)}</div>
+    <button class="btn" type="button" data-paylogin="${esc(p.code)}">Me connecter maintenant</button>
+    <button class="btn ghost" type="button" data-copy="${esc(p.code)}">Copier le code</button>
+    <small>${p.sub ? "Ton accès se prolonge tout seul chaque mois tant que l'abonnement est actif." : `Accès valable jusqu'au ${fmtDay(p.expires)}.`} Un code = un appareil à la fois.</small>
+    ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>
+    <p class="muted" id="paylogin-err" aria-live="polite"></p>`
+    : p.state === "error" ? `<h1>Paiement introuvable</h1><p>${esc(p.err)}</p><p>Écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail utilisée pour le paiement : on t'envoie ton code.</p>`
+    : p.state === "slow" ? `<h1>Paiement reçu, code en préparation</h1><p>La confirmation de Stripe prend plus de temps que prévu. <button class="linkish" type="button" data-payretry>Réessayer</button></p><p class="muted">Si rien ne change d'ici quelques minutes, écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p>`
+    : `<h1>Merci pour ton abonnement</h1><p>On prépare ton code d'accès personnel… (quelques secondes)</p>${skel(1)}`;
+  return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Paiement</span>${body}</section></div>`;
 }
 function vAccueil() {
   const d = S.tennis.atp, list = d?.today || [];
@@ -1248,7 +1290,7 @@ function vAccueil() {
   <section class="lp-hero"><span class="eyebrow">Tennis ATP et football</span>
     <h1>Un pari n'est proposé que si la cote dépasse notre estimation.</h1>
     <p>Pour chaque match, on estime les chances de chaque joueur à partir des statistiques et on les compare à la cote. Si la cote est plus haute que notre estimation, on propose le pari. Sinon, rien. Ce sont des opinions : aucune analyse ne rend un pari gagnant à coup sûr.</p>
-    <div class="lp-cta">${tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
+    <div class="lp-cta">${S.me?.pay ? payBtn("btn") : tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
   </section>
   <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport f" href="#direct"><b>Football</b><span>Scores en direct et classements</span></a></div>
   <section class="lp-sec"><h2>En ce moment sur le circuit</h2>
@@ -1263,7 +1305,7 @@ function vAccueil() {
     ${sm && sm.paris ? `<div class="kpis">${kpi(sm.paris, "paris réglés", true)}${kpi(sm.reussite + " %", "de réussite")}${kpi((sm.roi > 0 ? "+" : "") + String(sm.roi).replace(".", ",") + " %", "rendement sur les mises")}</div>` : `<p class="muted">${sm?.since ? `Nouveau départ des statistiques le ${fmtDay(sm.since)}. ` : ""}Les premiers résultats s'affichent ici dès qu'un pari est réglé.</p>`}
     <a class="linkish" href="#resultats" style="color:var(--ink);font-weight:700">Voir tous les résultats →</a>
   </section>
-  <section class="lp-sec"><h2>Un mois d'accès. Un seul paiement.</h2>${offerBox()}</section></div>`;
+  <section class="lp-sec"><h2>${S.me?.pay && subMode() ? "Un abonnement mensuel. Sans engagement." : "Un mois d'accès. Un seul paiement."}</h2>${offerBox()}</section></div>`;
 }
 function vVip() {
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
@@ -1271,7 +1313,7 @@ function vVip() {
   ${offerBox()}
   <p class="dim" style="font-size:.85rem">Aucune analyse ne garantit un gain. Réservé aux plus de 18 ans.</p></section></div>`;
 }
-const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, matchs: vMatchs, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, matchs: vMatchs, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
@@ -1288,6 +1330,13 @@ document.addEventListener("click", async (e) => {
   const d = el.dataset;
   try {
     if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login" || el.dataset.login != null) return showGate("", true);
+    if (d.payretry != null) { S.pay.state = "pending"; S.pay.tries = 0; render(); return pollPayment(); }
+    if (d.paylogin) {
+      const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: d.paylogin }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $("#paylogin-err").textContent = j.error || "Connexion impossible : utilise « J'ai déjà un code »."; return; }
+      S.pay = null; S.bets = null; S.tennis = {}; S.live = null; location.hash = "proposes"; await boot(); return;
+    }
     if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
@@ -1387,6 +1436,11 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S.
 document.addEventListener("contextmenu", (e) => { if (subscriber()) e.preventDefault(); });
 document.addEventListener("copy", (e) => { if (subscriber() && !e.target.closest?.("input,textarea")) e.preventDefault(); });
 
+/* Retour de Stripe après paiement : /?paiement=cs_... → page « Merci » qui affiche le code d'accès. */
+{
+  const ps = new URLSearchParams(location.search).get("paiement");
+  if (ps && /^cs_(test|live)_[A-Za-z0-9]+$/.test(ps)) { S.pay = { session: ps, state: "pending", tries: 0 }; history.replaceState(null, "", "/#merci"); }
+}
 boot();
 
 /* Photo de joueur introuvable : on affiche ses initiales à la place */
