@@ -1,16 +1,19 @@
 import { getStore as getStoreCom0 } from "@netlify/blobs";
 const getStoreCom = () => getStoreCom0("com");
-import { json } from "../lib/core.mjs";
+import { json, guard, siteCode, adminCodes } from "../lib/core.mjs";
 import { fdEnabled, fdLeague } from "../lib/fd.mjs";
 import { quota, LEAGUES, meta } from "../lib/football.mjs";
 import { loadIndex, syncStatus } from "../lib/sync.mjs";
 import { oddsQuota } from "../lib/tennis-odds.mjs";
 import { loadSeason, progress } from "../lib/espn-tennis.mjs";
 
-/* Diagnostic public : indique quelles clés sont configurées et si chaque source répond. Aucune valeur secrète n'est renvoyée. */
-export const VERSION = "2026-11-11-d";
+/* Diagnostic réservé aux admins : indique quelles clés sont configurées et si chaque source répond.
+   Aucune valeur secrète n'est renvoyée. Réservé car chaque appel interroge des services payants ou limités. */
+export const VERSION = "2026-11-30-a";
 
-export default async () => {
+export default async (req) => {
+  const { error } = await guard(req, "admin");
+  if (error) return error;
   const keys = {
     API_FOOTBALL_KEY: !!process.env.API_FOOTBALL_KEY,
     FOOTBALL_DATA_KEY: fdEnabled(),
@@ -19,9 +22,9 @@ export default async () => {
     ODDS_API_KEY: !!(process.env.ODDS_API_KEY || "").trim(),
     ODDSPAPI_KEY: !!(process.env.ODDSPAPI_KEY || "").trim(),
     ANTHROPIC_API_KEY: !!(process.env.ANTHROPIC_API_KEY || "").trim(),
-    SESSION_SECRET: !!process.env.SESSION_SECRET,
-    SITE_CODE_personnalise: !!process.env.SITE_CODE,
-    ADMIN_CODES: !!(process.env.ADMIN_CODES || "").trim(),
+    SESSION_SECRET: (process.env.SESSION_SECRET || "").length >= 32,
+    SITE_CODE_commun_actif: !!siteCode(),
+    ADMIN_CODES: adminCodes().length,
   };
   const out = { version: VERSION, keys, sources: {} };
   if (fdEnabled()) {
