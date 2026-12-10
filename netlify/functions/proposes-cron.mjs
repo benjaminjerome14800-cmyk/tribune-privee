@@ -8,7 +8,7 @@ import { combined } from "./tennis.mjs";
 import { attachPapi } from "../lib/oddspapi.mjs";
 import { attachFrOdds } from "../lib/fr-odds.mjs";
 
-/* « Nos paris proposés » : toutes les 10 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
+/* « Nos paris proposés » : toutes les 30 minutes de 8 h à 23 h, l'agent cherche les paris qui passent sur le papier
    (simples et combinés), les fait vérifier par l'IA avec toutes les données, et publie ceux qu'elle valide. */
 export default async () => {
   const date = parisDate();
@@ -24,8 +24,8 @@ export default async () => {
   try { await attachPapi(atpRows, 9000); } catch {} // toutes les cotes tennis (OddsPapi), si la clé est réglée
   const n = await generateProposes(date, cards, atpRows, await modelWeight(), slim, Math.max(9000, 22000 - (Date.now() - t0)), players);
   await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
-  if (n > before) await postBets([date]).catch(() => {}); // publié tout de suite sur Telegram / X
+  if (n > before) await postBets([date]).catch(() => {}); // annoncé sur Telegram (accroche seulement si le canal est public)
   if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} publié${n - before > 1 ? "s" : ""} · un pari par match`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
 };
 
-export const config = { schedule: "*/20 7-22 * * *" };
+export const config = { schedule: "*/30 7-22 * * *" };

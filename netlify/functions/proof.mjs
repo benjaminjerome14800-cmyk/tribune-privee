@@ -9,9 +9,6 @@ const MAX = 4 * 1024 * 1024;
 
 export default async (req) => {
   const url = new URL(req.url);
-  const h = url.searchParams.get("h");
-  // Les captures gagnantes d'avant le lancement ont été retirées : un historique sélectif est une pratique trompeuse.
-  if (h) return json({ error: "Capture retirée" }, 410);
   const id = (url.searchParams.get("id") || "").replace(/[^a-f0-9]/gi, "");
   if (!id) return json({ error: "id manquant" }, 400);
   const proofs = getStore("proofs");

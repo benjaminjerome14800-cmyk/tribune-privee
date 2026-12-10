@@ -1,14 +1,5 @@
-import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
-import { json, guard, readBody, listAll, normCode, clip } from "../lib/core.mjs";
-
-// Lettres et chiffres sans ambiguïté (pas de O/0, I/1)
-const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function makeCode() {
-  const bytes = crypto.randomBytes(8);
-  const chars = [...bytes].map((b) => ALPHA[b % ALPHA.length]).join("");
-  return `TP-${chars.slice(0, 4)}-${chars.slice(4)}`;
-}
+import { json, guard, readBody, listAll, normCode, clip, makeCode } from "../lib/core.mjs";
 
 /** Gestion des codes VIP, réservée aux admins. */
 export default async (req) => {
@@ -17,7 +8,11 @@ export default async (req) => {
   const store = getStore("codes");
 
   if (req.method === "GET") {
-    const codes = (await listAll("codes")).map(({ sid, ...c }) => ({ ...c, active: !c.revoked && (!c.expires || c.expires > Date.now()) }));
+    const week = Date.now() - 7 * 864e5;
+    const codes = (await listAll("codes")).map(({ sid, switches, ...c }) => {
+      const n = (switches || []).filter((t) => t > week).length;
+      return { ...c, switches: n, shared: n > 3, active: !c.revoked && (!c.expires || c.expires > Date.now()) };
+    });
     codes.sort((a, b) => b.createdAt - a.createdAt);
     return json({ codes });
   }
