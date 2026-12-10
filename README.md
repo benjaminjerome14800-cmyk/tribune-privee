@@ -33,7 +33,7 @@ Avant la première mise en ligne publique, régler les variables ci-dessous dans
 | Variable | Rôle |
 |---|---|
 | `SITE_CODE` | code commun facultatif qui donne l'accès membre sans limite d'appareil. **Vide par défaut, à laisser vide en production** (12 caractères minimum s'il est utilisé). Ne donne jamais l'accès admin |
-| `SITE_URL` | adresse publique du site (nom de domaine), utilisée dans les publications Telegram et X |
+| `SITE_URL` | adresse publique du site, `https://jeudecisif.com`, utilisée dans les publications Telegram et X |
 | `TELEGRAM_URL` | lien affiché sur « Obtenir mon code » |
 | `VIP_PRICE` | prix affiché sur l'offre, par exemple `14,90 €` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | publication automatique sur un canal Telegram |
