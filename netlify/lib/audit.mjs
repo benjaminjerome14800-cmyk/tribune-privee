@@ -230,6 +230,10 @@ export function methods() {
 const flatStats = (l) => {
   const n = l.length;
   if (!n) return { n: 0, reussite: 0, rendement: 0, prudent: -100 };
+     const suivi = monitor(bets);
+  if (suivi.flags.length) out.push(`${suivi.flags.length} répétition${suivi.flags.length > 1 ? "s" : ""} exacte${suivi.flags.length > 1 ? "s" : ""} du même marché dans les 24 heures : elles doivent être vérifiées avant de servir de référence au modèle.`);
+  if (suivi.matchFlags.length) out.push(`${suivi.matchFlags.length} rencontre${suivi.matchFlags.length > 1 ? "s" : ""} comporte${suivi.matchFlags.length > 1 ? "nt" : ""} plusieurs marchés rapprochés. Une seule sélection par rencontre est maintenant imposée à la publication.`);
+  if (g.n < 200) out.push(`Échantillon encore court (${g.n} paris) : le rendement observé ne permet pas de conclure à une rentabilité durable. La règle doit être testée sur une période définie à l'avance.`);
   const r = l.map((b) => (b.won ? b.odd - 1 : -1)), m = r.reduce((s, x) => s + x, 0) / n;
   const sd = Math.sqrt(r.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, n - 1));
   return { n, reussite: pc(l.filter((b) => b.won).length / n), cote: Math.round((l.reduce((s, b) => s + b.odd, 0) / n) * 100) / 100, rendement: pc(m), unites: Math.round(r.reduce((s, x) => s + x, 0) * 100) / 100, prudent: pc(m - sd / Math.sqrt(n)) };
