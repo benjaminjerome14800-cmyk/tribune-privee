@@ -279,6 +279,18 @@ const LOADERS = {
   admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
+function nbaQuickRead(g, teams) {
+  const h = teams?.find(t => t.name === g.home), a = teams?.find(t => t.name === g.away);
+  if (!h || !a) return "Lecture rapide indisponible : classement en cours de chargement.";
+  const hp = h.pf != null && a.pa != null ? Math.round((h.pf + a.pa) / 2) : null;
+  const ap = a.pf != null && h.pa != null ? Math.round((a.pf + h.pa) / 2) : null;
+  return `${esc(h.name)} ${h.wins ?? "–"}-${h.losses ?? "–"} · ${esc(a.name)} ${a.wins ?? "–"}-${a.losses ?? "–"}${hp != null ? ` · projection indicative ${hp}-${ap}` : ""}`;
+}
+function nbaDetailHtml(d) {
+  if (!d || d.error) return `<div class="empty">${esc(d?.error || "Détails indisponibles pour ce match.")}</div>`;
+  const rows = (d.players || []).sort((a,b) => Number(b.points||0)-Number(a.points||0));
+  return `<div class="nba-detail"><div class="card-head"><h2>Fiche joueurs</h2><span class="dim">${esc(d.source || "Source")}</span></div>${rows.length ? `<table><thead><tr><th>Joueur</th><th>Min</th><th>Pts</th><th>Reb</th><th>Passes</th><th>Tir</th></tr></thead><tbody>${rows.map(p => `<tr><td>${esc(p.name)}${p.starter ? " ⭐" : ""}<br><span class="dim">${esc(p.team)}</span></td><td>${esc(p.minutes ?? "–")}</td><td><b>${esc(p.points ?? "–")}</b></td><td>${esc(p.rebounds ?? "–")}</td><td>${esc(p.assists ?? "–")}</td><td>${esc(p.fg ?? "–")}</td></tr>`).join("")}</tbody></table>` : empty("La feuille de statistiques n'est pas encore publiée.")}</div>`;
+}
 function vDirect() {
   const d = S.live;
   const tabs = ["Hier", "Aujourd’hui", "Demain"].map((label,i) =>
@@ -294,8 +306,8 @@ function vDirect() {
     const analysis = S.aiCache[JSON.stringify(payload)];
     const duo=[g.home,g.away].map(n=>S.standings?.teams?.find(t=>t.name===n));
     const duel=duo.every(Boolean)?`<details style="margin-top:12px"><summary>Comparer les équipes</summary>${duo.map(t=>`<p style="margin-top:8px"><b>${esc(t.name)}</b> · ${esc(t.wins)} V / ${esc(t.losses)} D${Number.isFinite(t.pf)&&Number.isFinite(t.pa)?` · ${t.pf.toFixed(1)} points marqués et ${t.pa.toFixed(1)} encaissés par match`:""}</p>`).join("")}</details>`:"";
-    return `<section class="card"><div class="card-head"><h2>${esc(g.home)} – ${esc(g.away)}</h2><b>${score}</b></div>${duel}
-      ${isPublic() ? "" : `<div id="nba-${i}">${analysis ? aiBox(md(analysis)) : `<button type="button" class="btn ghost" data-nba="${i}">Analyse IA</button>`}</div>`}</section>`;
+    return `<section class="card nba-card"><button type="button" class="game-title" data-nbadetail="${i}"><span><h2>${esc(g.home)} – ${esc(g.away)}</h2><span class="dim">Voir la fiche du match et les joueurs</span></span><b>${score}</b></button><p class="quick-read"><b>Lecture rapide</b> · ${nbaQuickRead(g, S.standings?.teams)}</p>${duel}<div id="nba-detail-${i}" class="nba-inline-detail" hidden></div>
+      ${isPublic() ? `<p class="dim">Aperçu gratuit : scores, classement et lecture statistique. Les détails joueurs et l'analyse automatique sont réservés aux membres.</p>` : `<div id="nba-${i}">${analysis ? aiBox(md(analysis)) : `<div class="ai-wait">L'analyse automatique sera générée à l'ouverture de la fiche.</div>`}</div>`}</section>`;
   }).join("") : d.message ? "" : empty("Aucun match NBA ce jour.")) +
     (d.at ? `<p class="dim">${esc(d.source)} · Relevé à ${fmtTime(d.at)}</p>` : "");
 }
@@ -945,8 +957,15 @@ const armed = new WeakSet();
 const confirmClick = (b) => { if (armed.has(b)) return true; armed.add(b); b.textContent = "Confirmer"; return false; };
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-copy],button,[data-tplayer],[data-proof]");
-  if (!el || !S.me) return;
+  if (!el) return;
   const d = el.dataset;
+  if (d.nbadetail != null && !S.me) {
+    const g = S.live?.games?.[d.nbadetail]; if (!g) return;
+    const target = document.querySelector(`#nba-detail-${d.nbadetail}`);
+    if (target?.hidden) { target.hidden = false; target.innerHTML = `<div class="skel"></div>`; try { target.innerHTML = nbaDetailHtml(await api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`)); } catch (err) { target.innerHTML = `<div class="errbox">${esc(err.message)}</div>`; } }
+    return;
+  }
+  if (!S.me) return;
   try {
     if (d.buy != null) {
       const plan = jdPlans.find(([m]) => String(m) === String(d.buy));
@@ -966,6 +985,13 @@ document.addEventListener("click", async (e) => {
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
     if (d.offset != null) { S.offset = Number(d.offset); S.live = null; return loadLive(); }
+    if (d.nbadetail != null) {
+      const g = S.live?.games?.[d.nbadetail]; if (!g) return;
+      const target = document.querySelector(`#nba-detail-${d.nbadetail}`);
+      if (target?.hidden) { target.hidden = false; target.innerHTML = `<div class="skel"></div>`; try { const detail = await api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`); target.innerHTML = nbaDetailHtml(detail); } catch (err) { target.innerHTML = `<div class="errbox">${esc(err.message)}</div>`; } }
+      if (!isPublic()) return aiRun({mode:"nba",id:g.id,date:S.live.date}, `#nba-${d.nbadetail}`);
+      return;
+    }
     if (d.nba != null) return aiRun({mode:"nba",id:S.live.games[d.nba].id,date:S.live.date}, "#nba-"+d.nba);
     if (d.aiplayer) { const p = S.tPlayer[d.aiplayer]; if (!p) return; return aiRun({ mode: "tplayer", data: { nom: p.name, classement: p.rank, elo: p.elo, elo_par_surface: p.eloS, bilan_2026: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service_retour: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined, derniers_matchs: (p.recent || []).slice(0, 10).map((m) => `${m.won ? "V" : "D"} ${m.sc} contre ${m.oppName} (${m.t}, ${m.s})`) } }, "#ai-player"); }
     if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, meilleur_des_sets: h.bestOf || 3, modele: h.model || null, face_a_face_carriere: h.career || null, probabilite_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
