@@ -1,6 +1,6 @@
 import { bdlKey } from "../lib/bdl-atp.mjs";
 import { json, guard } from "../lib/core.mjs";
-import { nbaDay, standings } from "../lib/nba.mjs";
+import { nbaDay, standings, nbaDetail } from "../lib/nba.mjs";
 import { parisDate, addDays } from "../lib/dates.mjs";
 import { getProposes, activeBet, proposesSummary } from "../lib/proposes.mjs";
 import { goatEnabled } from "../lib/nba-goat.mjs";
@@ -13,6 +13,7 @@ export default async req => {
   try {
     const date = parisDate();
     if (r === "standings") return json(await standings());
+    if (r === "detail") return json(await nbaDetail(params.get("id")));
     if (r === "day") {
       const offset = Number(params.get("offset"));
       if ([-1,0,1].includes(offset)) return json(await nbaDay(addDays(date, offset)));
