@@ -204,6 +204,8 @@ async function boot() {
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   route();
+  const reset = new URLSearchParams(location.search).get("reset");
+  if (reset) openModal(`<form id="reset-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Sécurité du compte</span><h2>Nouveau mot de passe</h2><p>Choisis un nouveau mot de passe d’au moins 8 caractères.</p><label for="reset-password">Nouveau mot de passe</label><input id="reset-password" type="password" minlength="8" required autocomplete="new-password"><label for="reset-password2">Confirmer</label><input id="reset-password2" type="password" minlength="8" required autocomplete="new-password"><button class="btn" type="submit">Enregistrer le mot de passe</button><div class="err" id="reset-err" aria-live="polite"></div></form>`);
 }
 let lastLive = 0, lastTennis = Date.now(), lastTLive = 0, tLiveBusy = false;
 /* Tennis en direct : on ne récupère que l'état et le score des matchs (réponse légère), et on ne redessine que si quelque chose a changé. */
@@ -212,6 +214,15 @@ async function pollTennisLive() {
   if (tLiveBusy || !d?.today) return;
   tLiveBusy = true;
   try {
+    if (f.id === "reset-form") {
+      const p = $("#reset-password").value, p2 = $("#reset-password2").value;
+      if (p.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
+      if (p !== p2) throw new Error("Les mots de passe ne correspondent pas.");
+      const token = new URLSearchParams(location.search).get("reset");
+      const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-password", token, password: p }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Lien invalide ou expiré.");
+      closeModal(); history.replaceState({}, "", location.pathname); showGate("Mot de passe modifié. Connecte-toi avec ton nouvel accès.", true); return;
+    }
     const r = await api("/api/tennis?live=1");
     const by = Object.fromEntries((r.matches || []).map((m) => [String(m.id), m]));
     let changed = false, reload = false;
