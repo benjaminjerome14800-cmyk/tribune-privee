@@ -1,5 +1,6 @@
 import { parisDate, meta } from "../lib/dates.mjs";
-import { nbaDay, standings, nbaCards } from "../lib/nba.mjs";
+import { nbaDay, standings } from "../lib/nba.mjs";
+import { analysisCards, goatEnabled } from "../lib/nba-goat.mjs";
 import { cachedOdds } from "../lib/tennis-odds.mjs";
 import { activeBet, generateProposes, getProposes, MAX_PUB } from "../lib/proposes.mjs";
 import { pushAll } from "../lib/push.mjs";
@@ -12,8 +13,8 @@ export default async () => {
   if (before >= MAX_PUB) return;
   const t0 = Date.now();
   const odds = await cachedOdds("nba").catch(() => null);
-  const [day, table] = odds?.events?.length ? await Promise.all([nbaDay(date), standings()]).catch(() => []) : [];
-  const cards = day?.message || table?.message ? [] : nbaCards(day?.games || [], table?.teams || [], odds?.events || []);
+  const [day, table] = goatEnabled() || odds?.events?.length ? await Promise.all([nbaDay(date), standings()]).catch(() => []) : [];
+  const cards = day?.message || (table?.message && !goatEnabled()) ? [] : await analysisCards((day?.games || []).filter(g=>g.status==="scheduled"), table?.message ? [] : table?.teams || [], odds?.events || []);
   let atpRows = [], players = [];
   try { const t = await combined("atp"); if (t?.today) { atpRows = t.today || []; players = t.players || []; } } catch {}
   try { await attachPapi(atpRows, 9000); } catch {} // toutes les cotes tennis (OddsPapi), si la clé est réglée

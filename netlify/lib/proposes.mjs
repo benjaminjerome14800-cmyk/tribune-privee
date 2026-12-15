@@ -106,6 +106,7 @@ function tennisCands(rows, players, w) {
 }
 
 const VERIFY = `Tu es l'analyste en chef de Jeu Décisif. On te soumet un pari (simple ou combiné de 2 ou 3 sélections) et toutes les données statistiques de chaque match.
+En NBA, distingue cinq probable et confirmé, examine les absences, le repos et les ratings récents. Les props sont des lignes de marché, pas des résultats.
 Vérifie chaque sélection une par une : les chiffres la soutiennent-ils nettement ? Cherche activement ce qui pourrait la faire perdre : forme récente, échantillon trop petit, absences, styles de jeu, fatigue, confrontations, données manquantes ou contradictoires.
 Refuse si les données CONTREDISENT une sélection (forme, niveau, échantillon trop petit, données manquantes sur le point clé) : un seul point faible net suffit à refuser. En revanche, le simple aléa normal du sport n'est pas une raison de refuser : tous les paris en ont. Juge si, sur le papier, la sélection a nettement plus de chances de passer que d'échouer. N'invente aucune donnée.
 Réponds UNIQUEMENT avec un objet JSON : {"verdict":"publier" ou "refuser","confiance":"élevée" ou "moyenne" ou "faible","analyse":"en français, 100 à 180 mots : une puce '- ' par sélection avec les chiffres décisifs, puis une ligne '**Risque :** …'","pourquoi":"2 ou 3 phrases simples, sans jargon, qui disent pourquoi ce pari est cohérent avec les chiffres, sans jamais promettre qu'il passera ni parler de gain","raison_refus":"une phrase si refus"}
@@ -175,7 +176,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, budgetMs =
   const published = day.list.filter(activeBet);
   if (published.length >= MAX_PUB) { if (dirty) await store().setJSON(date, day); return published.length; }
   const okTime = (k) => !k || !/T\d{2}:/.test(String(k)) || new Date(k).getTime() - Date.now() > 20 * 60e3;
-  const all = [...nbaCandidates(cards), ...tennisCands(atpRows, players, w)]
+  const all = [...nbaCandidates(cards, frBook), ...tennisCands(atpRows, players, w)]
     .map((x) => ({ ...x, fair: r2(100 / x.prob), ev: x.odd ? Math.round(((x.pexact ?? x.prob) / 100) * x.odd * 1000) / 1000 : null, mev: mktEv(x), mk: matchKey(x) }))
     .filter((x) => okTime(x.kickoff) && x.prob < 97);
   const raw = all.filter((x) => x.odd || !NEED_ODDS);
@@ -311,7 +312,7 @@ async function legData(l, cards, atpRows, byId) {
   }
   const card = cards.find(c => "nba-" + c.game.id === l.fid);
   return { selection: l.market, cote: l.odd, bookmaker: l.book, consensus_pct: l.market_pct,
-    projection: card?.projected, domicile: card?.home, exterieur: card?.away, match: card?.game };
+    projection: card?.projected, goat: card?.goat, domicile: card?.home, exterieur: card?.away, match: card?.game };
 }
 
 /* ---------- Règlement ---------- */

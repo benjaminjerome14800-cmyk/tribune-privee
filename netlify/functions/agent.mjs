@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { json, guard, readBody, clientIp } from "../lib/core.mjs";
 import { parisDate, addDays } from "../lib/dates.mjs";
-import { nbaDay, standings, nbaCards } from "../lib/nba.mjs";
+import { nbaDay, standings } from "../lib/nba.mjs";
+import { analysisCards, goatEnabled } from "../lib/nba-goat.mjs";
 import { aiEnabled, analyse, allowDaily, isCached } from "../lib/ai.mjs";
 
 /* Agent IA : construit un dossier de statistiques compact, puis demande l'analyse au modèle. */
@@ -20,7 +21,9 @@ export default async (req) => {
       const g = (await nbaDay(date)).games.find(x => x.id === b.id);
       if (g) {
         const teams = (await standings()).teams || [];
-        d = { key: "nba:" + g.id + ":" + g.status + ":" + g.hs + ":" + g.as, data: nbaCards([g], teams, [])[0], ask: "Analyse ce match NBA, le bilan et les points marqués et encaissés par équipe. Présente les limites des projections et les risques. Ne suppose aucune absence ni cote." };
+        const [card] = await analysisCards([g], teams, []);
+        const version = goatEnabled() ? ":" + crypto.createHash("sha256").update(JSON.stringify(card)).digest("hex").slice(0,16) : "";
+        d = { key: "nba:" + g.id + ":" + g.status + ":" + g.hs + ":" + g.as + version, data: card, ask: "Analyse ce match NBA, le bilan et les points marqués et encaissés par équipe. Présente les limites des projections et les risques. Ne suppose aucune absence ni cote." + (card.goat ? " Explique la projection, le rythme, les ratings récents, le repos et les absences. Distingue cinq probable et confirmé. Compare aux marchés disponibles, sans présenter les props comme des prévisions." : "") };
       }
     }
     else if (b.mode === "tennis" || b.mode === "tplayer") {

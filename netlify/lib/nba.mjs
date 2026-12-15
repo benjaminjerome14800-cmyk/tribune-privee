@@ -100,7 +100,7 @@ function margin(type, side, line, h, a) {
   return (side === "home" ? h - a : a - h) + line;
 }
 
-export function nbaCandidates(cards) {
+export function nbaCandidates(cards, eligible = () => true) {
   const out = [];
   for (const {game:g, projected, odds} of cards) {
     if (g.status !== "scheduled" || !odds || !projected) continue;
@@ -121,11 +121,12 @@ export function nbaCandidates(cards) {
         const group = groups.get(key) || { key, market, sum: 0, nbooks: 0, odd: 0, delta: margin(type,side,line,...projected) };
         group.sum += 100 / o.price / (1/x.price + 1/y.price);
         group.nbooks++;
-        if (o.price > group.odd) Object.assign(group, { odd: o.price, book: book.title });
+        if (o.price > group.odd && eligible(book.title)) Object.assign(group, { odd: o.price, book: book.title });
         groups.set(key, group);
       }
     }
     for (const {sum, delta, ...p} of groups.values()) {
+      if (!p.odd) continue;
       const market_pct = sum / p.nbooks;
       // Approximation logistique non calibrée, échelles en points (total, écart).
       const model = 100 / (1 + Math.exp(-delta / (p.key.startsWith("totals") ? 11 : 8)));
