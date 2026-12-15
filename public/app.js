@@ -962,7 +962,21 @@ document.addEventListener('change',e=>{let i=e.target.dataset.jdplayer;if(i==nul
 const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
-function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
+async function submitResetForm(e) {
+  e.preventDefault(); e.stopPropagation();
+  const f = e.currentTarget, btn = f.querySelector('button[type="submit"]'), err = $("#reset-err");
+  btn.disabled = true; if (err) err.textContent = "";
+  try {
+    const p = $("#reset-password").value, p2 = $("#reset-password2").value;
+    if (p.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
+    if (p !== p2) throw new Error("Les mots de passe ne correspondent pas.");
+    const token = new URLSearchParams(location.search).get("reset");
+    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-password", token, password: p }) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Lien invalide ou expiré.");
+    closeModal(); history.replaceState({}, "", location.pathname); showGate("Mot de passe modifié. Connecte-toi avec ton nouvel accès.", true);
+  } catch (x) { if (err) err.textContent = x.message; btn.disabled = false; }
+}
+function openModal(html) { $("#modal-body").innerHTML = html; const reset = $("#reset-form"); if (reset) reset.addEventListener("submit", submitResetForm); $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
 function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
