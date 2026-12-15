@@ -87,14 +87,14 @@ const NAV = [
   ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table],
   ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
-  ["Suivi"], ["stats", "Statistiques", I.chart], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
+  ["Suivi"], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
 ];
 function renderNav() {
   const liveCount = S.live?.games.filter(g => g.status === "live").length;
   const top = S.view.split("-")[0];
   const cur = top;
   const navList = isPublic()
-    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["stats", "Statistiques", I.chart], ["risques", "Jeu responsable", I.heart]]
+    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["risques", "Jeu responsable", I.heart]]
     : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
   const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /nba/i.test(g) ? "g-nba" : "g-values");
   const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
@@ -113,7 +113,7 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "stats", "risques", "legal", "vip", "merci"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
@@ -128,7 +128,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", direct: "nba", classements: "nba", proposes: "values", paris: "values", stats: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", direct: "nba", classements: "nba", proposes: "values", paris: "values" };
 const ART = {
   tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
@@ -156,7 +156,7 @@ function render() {
   if (!S.me) return;
   renderNav();
   // On garde ouverts les blocs « Analyse complète » que le lecteur a ouverts (mise à jour automatique)
-  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",stats:"Statistiques",vip:"Espace membres",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
+  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",vip:"Espace membres",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
   const open = S.view === lastView ? [...document.querySelectorAll("#view details")].map((d) => d.open) : [];
   $("#view").innerHTML = VIEWS[S.view]();
   if (open.length) document.querySelectorAll("#view details").forEach((d, i) => { if (open[i]) d.open = true; });
@@ -175,16 +175,16 @@ async function load(key, fn, quiet) {
 function showGate(msg, closable = false) {
   document.body.classList.add("locked"); $("#gate").hidden = false; $("#gate-close").hidden = !closable;
   $("#gate-err").textContent = msg || "";
-  setTimeout(() => $("#code").focus(), 50);
+  setTimeout(() => $("#email").focus(), 50);
 }
 $("#gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
+  const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
   try {
-    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: $("#code").value }) });
+    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    $("#password").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
@@ -276,7 +276,6 @@ const LOADERS = {
   },
   proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }); if (!S.push) pushState().then(render); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
-  stats: () => { loadBilan(); },
   admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
@@ -861,7 +860,7 @@ async function pollPayment() {
     const r = await fetch("/api/paiement?session=" + encodeURIComponent(p.session), { credentials: "same-origin" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { p.state = "error"; p.err = j.error || "Impossible de retrouver le paiement."; }
-    else if (j.status === "ok") { p.state = "ok"; p.code = j.code; p.expires = j.expires; p.sub = j.abonnement; }
+    else if (j.status === "ok") { p.state = "ok"; p.email = j.email; p.expires = j.expires; p.sub = j.abonnement; }
     else if (++p.tries >= 30) { p.state = "slow"; }
   } catch { if (++p.tries >= 30) p.state = "slow"; }
   p.busy = false;
@@ -870,26 +869,23 @@ async function pollPayment() {
 function vMerci() {
   const p = S.pay;
   if (!p) return `<div class="lp"><section class="lp-sec"><h1>Merci</h1><p>Si tu viens de payer, ouvre le lien de retour envoyé par Stripe, ou écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p></section></div>`;
-  const body = p.state === "ok" ? `<h1>Bienvenue chez les membres</h1>
-    <p>Voici ton code d'accès personnel. <b>Garde-le précieusement</b> (capture d'écran ou note) : il te servira à te reconnecter.</p>
-    <div class="lp-offer"><div class="mono" style="font-size:1.6rem;font-weight:800;text-align:center;letter-spacing:.04em">${esc(p.code)}</div>
-    <button class="btn" type="button" data-paylogin="${esc(p.code)}">Me connecter maintenant</button>
-    <button class="btn ghost" type="button" data-copy="${esc(p.code)}">Copier le code</button>
-    <small>${p.sub ? "Ton accès se prolonge tout seul chaque mois tant que l'abonnement est actif." : `Accès valable jusqu'au ${fmtDay(p.expires)}.`} Un code = un appareil à la fois.</small>
-    ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>
-    <p class="muted" id="paylogin-err" aria-live="polite"></p>`
+  const body = p.state === "ok" ? `<h1>Compte Premium activé</h1>
+    <p>Ton compte <b>${esc(p.email || "e-mail")}</b> est maintenant Premium. Connecte-toi avec ton e-mail et ton mot de passe.</p>
+    <div class="lp-offer"><button class="btn" type="button" data-login>Se connecter</button>
+    <small>${p.sub ? "Ton accès se prolonge automatiquement tant que l'abonnement reste actif." : `Accès valable jusqu'au ${fmtDay(p.expires)}.`}</small>
+    ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>`
     : p.state === "error" ? `<h1>Paiement introuvable</h1><p>${esc(p.err)}</p><p>Écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail utilisée pour le paiement : on t'envoie ton code.</p>`
     : p.state === "slow" ? `<h1>Paiement reçu, code en préparation</h1><p>La confirmation de Stripe prend plus de temps que prévu. <button class="linkish" type="button" data-payretry>Réessayer</button></p><p class="muted">Si rien ne change d'ici quelques minutes, écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p>`
-    : `<h1>Merci pour ton abonnement</h1><p>On prépare ton code d'accès personnel… (quelques secondes)</p>${skel(1)}`;
+    : `<h1>Paiement reçu</h1><p>On active ton compte Premium… (quelques secondes)</p>${skel(1)}`;
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Paiement</span>${body}</section></div>`;
 }
 const jdPlans = [[1,1399],[3,3999],[6,7499],[12,13999]];
 const eurosJD = cents => (cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 function plansJD(){
- return `<section class="jd-panel"><span class="eyebrow">Préouverture · 18+</span><h2>Choisis ta durée</h2><p>Tarifs envisagés, ventes fermées. Un seul paiement pour toute la période, sans renouvellement automatique.</p>
- <div class="jd-plans">${jdPlans.map(([m,c])=>`<article><strong>${m===12?'1 an':m+' mois'}</strong><b>${eurosJD(c)}</b><span>${eurosJD(c/m)} / mois</span><small>${m===1?'Tarif de référence':'Économie de '+eurosJD(jdPlans[0][1]*m-c)}</small></article>`).join('')}</div>
- <p>Les économies sont calculées par rapport à des pass mensuels successifs. Les équivalents mensuels sont arrondis au centime.</p>
- <div class="jd-actions"><button class="btn" type="button" data-login>J’ai un code</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
+ return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Choisis ta durée, indique ton e-mail, puis règle ton pass via Stripe. Ton code personnel est créé automatiquement après confirmation du paiement.</p>
+ <div class="jd-plans">${jdPlans.map(([m,c])=>`<article><strong>${m===12?'1 an':m+' mois'}</strong><b>${eurosJD(c)}</b><span>${eurosJD(c/m)} / mois</span><small>${m===1?'Tarif de référence':'Économie de '+eurosJD(jdPlans[0][1]*m-c)}</small><button class="btn" type="button" data-buy="${m}" ${S.me?.pay?'':'disabled'}>${S.me?.pay?'Choisir cette durée':'Ouverture prochaine'}</button></article>`).join('')}</div>
+ <p>Un paiement couvre toute la période sélectionnée. Les abonnements récurrents restent gérables depuis le portail Stripe lorsqu’ils sont activés.</p>
+ <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un code</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
 }
 function faqJD(){return `<section class="jd-panel"><h2>Questions fréquentes</h2>${[
 ['Que peut-on consulter gratuitement ?','Les calendriers, scores, classements et le suivi des simulations sont accessibles sans code. Les analyses détaillées sont réservées aux membres.'],
@@ -898,18 +894,23 @@ function faqJD(){return `<section class="jd-panel"><h2>Questions fréquentes</h2
 ['Comment rejoindre le test ?','Les ventes ne sont pas ouvertes. Si vous avez déjà reçu un code, utilisez le bouton de connexion. En cas de problème, contactez-nous sans communiquer votre code.'],
 ['Les résultats sont-ils garantis ?','Non. Les analyses sont des opinions. Jouer peut entraîner des pertes et une dépendance. Le site est réservé aux majeurs.']
 ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`}
+function productJD(){return `<section class="jd-panel jd-product"><span class="eyebrow">Notre méthode</span><h2>Les informations utiles, au même endroit</h2><p>Jeu Décisif rassemble les éléments qui aident à comprendre une rencontre avant de prendre une décision : forme, contexte, opposition et données disponibles.</p><div class="jd-feature-grid"><article><span class="eyebrow">NBA</span><h3>Matchup et rotation</h3><p>Calendrier, absences, rythme, temps de jeu et comparaison des profils pour lire la soirée avec plus de contexte.</p><a href="#direct">Explorer la NBA ↗</a></article><article><span class="eyebrow">Tennis ATP</span><h3>Surface et duel</h3><p>Classement, forme récente, historique face-à-face et repères par surface pour comparer les joueurs.</p><a href="#tennis">Explorer le tennis ↗</a></article><article><span class="eyebrow">Suivi</span><h3>Une lecture transparente</h3><p>Les analyses, hypothèses et limites sont séparées clairement. Une absence de signal reste une information.</p><a href="#risques">Lire notre cadre ↗</a></article></div></section>`}
+function howJD(){return `<section class="jd-panel jd-how"><span class="eyebrow">Comment ça marche</span><h2>Trois étapes avant de décider</h2><div class="jd-feature-grid"><article><b>01</b><h3>Choisis ton sport</h3><p>Ouvre le programme NBA ou la page Tennis ATP, puis sélectionne la rencontre qui t’intéresse.</p></article><article><b>02</b><h3>Compare les éléments</h3><p>Lis les données disponibles dans leur contexte : forme, opposition, surface, absences et rythme.</p></article><article><b>03</b><h3>Garde ton jugement</h3><p>Jeu Décisif fournit une analyse, jamais une promesse. Tu restes seul décisionnaire de tes mises.</p></article></div></section>`}
+function statsJD(){return `<section class="jd-kpis"><div class="kpi"><b>2</b><small>sports suivis</small></div><div class="kpi"><b>ATP</b><small>tournois et joueurs</small></div><div class="kpi"><b>NBA</b><small>matchs et rotations</small></div><div class="kpi"><b>18+</b><small>jeu responsable</small></div></section>`}
 function vAccueil(){
  const atp=S.tennis.atp?.today, games=S.jdToday?.games;
  const topGames=games?.slice().sort((a,b)=>['live','scheduled','final','void'].indexOf(a.status)-['live','scheduled','final','void'].indexOf(b.status)).slice(0,3);
  return `<div class="lp jd-home">
  <section class="jd-cover"><div><span class="eyebrow">Jeu Décisif &nbsp; / &nbsp; Tennis ATP + NBA</span><h1>Avant le match,<br>on s’avance.<br><em>Après, on rend<br>des comptes.</em></h1>
  <p>On est deux à analyser les rencontres. Avant le match, on repère le duel à suivre. Après, on revient sur ce qui a fait basculer le jeu.</p>
- <div class="jd-actions"><a class="btn" href="#resultats">Voir le suivi</a><a href="#vip">Accès membres ↗</a></div></div>
+ <div class="jd-actions"><a class="btn" href="#direct">Voir le suivi NBA</a><a href="#vip">Accès membres ↗</a></div></div>
  <div class="jd-art">${ART.tennis}${ART.nba}</div></section>
  <div class="jd-pair">${[['tennis','Tennis ATP','Voir le circuit',atp?.length?atp.length+' rencontres au programme':atp?'Pas de match suivi aujourd’hui. Explore les tournois.':S.errors.tnatp?'Programme indisponible':'Chargement du programme…'],['direct','NBA','Matchs et scores',games?.length?games.length+' matchs au calendrier':games?'Aucun match aujourd’hui. Voir demain.':S.errors.jdtoday?'Calendrier indisponible':'Chargement du calendrier…']].map(([url,n,cta,msg])=>`<a class="jd-tile" href="#${url}"><span class="eyebrow">${n}</span><strong>${cta} ↗</strong><span>${msg}</span></a>`).join('')}</div>
+ ${statsJD()}
  ${topGames?.length?`<section class="jd-panel"><span class="eyebrow">NBA · Heure de Paris</span><h2>${fmtLong(S.jdToday.date||parisToday())}</h2>${topGames.map(g=>`<a class="jd-game" href="#direct"><span>${esc(g.home)} – ${esc(g.away)}</span><b>${g.status==='scheduled'?fmtTime(g.date):g.status==='void'?'Reporté':esc(g.hs??'–')+' : '+esc(g.as??'–')+' · '+(g.status==='live'?'Direct':'Terminé')}</b></a>`).join('')}<a href="#direct">Tout le calendrier NBA →</a></section>`:''}
  <section class="jd-panel"><span class="eyebrow">Exemple gratuit · NBA</span><h2>Quand le meneur sort, qui crée le décalage ?</h2><p>On suit le premier remplaçant qui pénètre dans la raquette. Si le défenseur du coin vient défendre sur lui, la passe vers le tireur démarqué devient possible.</p><details><summary>Ce qui ferait changer notre lecture</summary><p>Si la défense contient le porteur sans aide, le tireur reste couvert. On observe alors les écrans loin du ballon et les rebonds offensifs. Cet exemple illustre notre méthode, sans prédire un match précis.</p></details>
  <details><summary>Et sur le circuit ATP ?</summary><p>Face à un gros serveur, on observe la profondeur des retours sur seconde balle. Un retour long peut empêcher le serveur d’avancer. La surface et la qualité des adversaires comptent dans la comparaison.</p></details></section>
+ ${productJD()}${howJD()}
  <section class="jd-panel"><h2>Qui sommes-nous ?</h2><p>Deux associés derrière Jeu Décisif, un même rendez-vous avant et après les rencontres. Nous séparons les observations de terrain, les estimations statistiques et les simulations.</p><a href="https://x.com/JeuDecisifprono" target="_blank" rel="noopener">Retrouve-nous sur X · @JeuDecisifprono ↗</a></section>
  ${plansJD()}${faqJD()}</div>`;
 }
@@ -931,7 +932,7 @@ function jdCompare(d){
 }
 document.addEventListener('change',e=>{let i=e.target.dataset.jdplayer;if(i==null)return;jdPlayers[S.tour][+i]=+e.target.value;render();document.querySelector('[data-jdplayer="'+i+'"]')?.focus({preventScroll:true})});
 
-const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, stats: vStats, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
+const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
@@ -947,6 +948,12 @@ document.addEventListener("click", async (e) => {
   if (!el || !S.me) return;
   const d = el.dataset;
   try {
+    if (d.buy != null) {
+      const plan = jdPlans.find(([m]) => String(m) === String(d.buy));
+      if (!plan || !S.me?.pay) return flash("Le paiement sera bientôt disponible.");
+      openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Premium · ${plan[0] === 12 ? "1 an" : plan[0] + " mois"} · ${eurosJD(plan[1])}</span><h2>Crée ton compte et paie</h2><p>Ton compte est lié à ton e-mail. Après confirmation Stripe, l’accès Premium sera activé automatiquement.</p><form id="pay-form"><label for="pay-email">E-mail</label><input id="pay-email" name="email" type="email" autocomplete="email" placeholder="vous@email.com" required><label for="pay-password">Mot de passe</label><input id="pay-password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères minimum" required><label class="pay-consent"><input name="consent" type="checkbox" required> J’accepte de recevoir les informations liées à mon compte et de gérer mes préférences à tout moment.</label><button class="btn" type="submit">Créer mon compte et payer</button><small>🔒 Paiement sécurisé via Stripe. Aucun numéro de carte n’est conservé sur le site.</small></form></div>`);
+      return;
+    }
     if (el.id === "login-btn" || el.id === "vip-login" || el.id === "bottom-login" || el.dataset.login != null) return showGate("", true);
     if (d.payretry != null) { S.pay.state = "pending"; S.pay.tries = 0; render(); return pollPayment(); }
     if (d.paylogin) {
@@ -1002,6 +1009,23 @@ document.addEventListener("submit", async (e) => {
   const v = (id) => $("#" + id).value;
   const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
+    if (f.id === "pay-form") {
+      const email = String(v("pay-email") || "").trim();
+      const password = String(v("pay-password") || "");
+      if (!email) throw new Error("Indique ton e-mail.");
+      if (password.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
+      const account = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, action: "register" }) });
+      const accountJson = await account.json().catch(() => ({}));
+      if (!account.ok && account.status !== 409) throw new Error(accountJson.error || "Impossible de créer le compte.");
+      if (account.status === 409) {
+        const login = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, action: "login" }) });
+        if (!login.ok) throw new Error("Un compte existe déjà : vérifie ton mot de passe.");
+      }
+      const url = new URL(S.me.pay, location.origin);
+      url.searchParams.set("prefilled_email", email);
+      location.href = url.toString();
+      return;
+    }
     if (f.id === "f-h2h") {
       const a = v("h2h-a"), b = v("h2h-b"); S.h2h.s = v("h2h-s") || "Hard"; S.h2h.bo = 3;
       if (a === b) throw new Error("Choisis deux joueurs différents.");
