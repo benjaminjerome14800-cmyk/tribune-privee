@@ -14,7 +14,7 @@ export default async (req) => {
   if (Date.now() - link.t > MAX_AGE) return json({ error: "Ce lien a expiré. Écris-nous à l'adresse de contact pour retrouver ton code." }, 410);
   const rec = await getStore("codes").get(link.code, { type: "json" });
   if (!rec) return json({ error: "Code introuvable. Écris-nous à l'adresse de contact." }, 404);
-  return json({ status: "ok", code: rec.code, expires: rec.expires, abonnement: !!rec.sub });
+  return json({ status: "ok", email: rec.email || "", expires: rec.expires, abonnement: !!rec.sub });
 };
 
 export const config = { path: "/api/paiement" };
