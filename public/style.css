@@ -45,15 +45,15 @@ nav{display:flex;flex-direction:column;gap:2px}
 .nav-item:hover{background:var(--card);color:var(--ink)}
 .nav-item[aria-current="page"]{background:var(--gold-soft);color:var(--gold)}
 .nav-item .count{margin-left:auto;font:700 .7rem var(--mono);background:var(--live);color:#fff;border-radius:999px;padding:1px 7px}
-.side-foot{margin-top:auto;display:grid;gap:10px}
+.side-bottom{margin-top:auto;display:grid;gap:10px}
 .sync{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;font-size:.78rem;color:var(--muted)}
 .sync b{color:var(--ink)}
 .meter{height:6px;border-radius:6px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),color-mix(in srgb,var(--gold) 60%,#fff));border-radius:6px}
 main{min-width:0;display:flex;flex-direction:column}
 .page{width:100%;max-width:1180px;margin:0 auto;padding:30px max(20px,env(safe-area-inset-right,0px)) 40px max(20px,env(safe-area-inset-left,0px));display:grid;gap:22px;align-content:start;flex:1}
-.foot{border-top:1px solid var(--line);padding:18px max(20px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));font-size:.78rem;color:var(--dim);display:grid;gap:6px;max-width:1180px;margin:0 auto;width:100%}
-.foot b{color:var(--muted)}
+.bottom{border-top:1px solid var(--line);padding:18px max(20px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));font-size:.78rem;color:var(--dim);display:grid;gap:6px;max-width:1180px;margin:0 auto;width:100%}
+.bottom b{color:var(--muted)}
 
 .head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
 .head .lede{color:var(--muted);max-width:62ch;margin-top:8px}
@@ -204,8 +204,6 @@ tr.clickable{cursor:pointer}
 .mcard-top .t.a{justify-content:flex-end;text-align:right}
 .mcard-top .sc{font:800 1.5rem var(--mono);text-align:center}
 .mcard-top .sc small{display:block;font:600 .68rem var(--body);color:var(--dim)}
-.scorers{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;font-size:.78rem;color:var(--muted)}
-.scorers .a{text-align:right}
 
 .pick{display:grid;gap:8px;padding:12px;background:var(--card2);border:1px solid var(--line);border-radius:12px}
 .pick-head{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center}
@@ -337,7 +335,7 @@ body.away #shield{display:grid}
   .nav-group{display:none}
   .nav-item{width:auto;flex:none;padding:8px 12px;white-space:nowrap}
   .nav-item svg{display:none}
-  .side-foot{display:none}
+  .side-bottom{display:none}
   .page{padding-top:22px}
   .trow{grid-template-columns:36px minmax(0,1fr) 92px}
   .trow .surfs{grid-column:2/-1}
@@ -353,10 +351,6 @@ body.away #shield{display:grid}
 /* Accès obligatoire : rien n'est visible tant que le code n'est pas validé */
 body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):not(#shield){visibility:hidden}
 .gate{z-index:200}
-/* Têtes des buteurs */
-.avatar.head{width:64px;height:64px;border:2px solid var(--gold);object-position:top}
-.who{display:inline-flex;align-items:center;gap:10px}
-.who .avatar{width:36px;height:36px}
 
 /* ----- Tennis : duel ----- */
 .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
@@ -427,8 +421,8 @@ body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):no
 
 /* Partie publique : les outils réservés aux membres sont masqués */
 body.public [data-aimatch], body.public [data-aiteam], body.public [data-aitennis], body.public .copybet{display:none !important}
-.foot-login{margin-top:6px}
-.foot-login .linkish{font-weight:700;text-decoration:underline;color:var(--muted)}
+.bottom-login{margin-top:6px}
+.bottom-login .linkish{font-weight:700;text-decoration:underline;color:var(--muted)}
 
 /* Agent : étapes de calcul */
 .step{font-size:.8rem;color:var(--win);margin:2px 0}
@@ -529,10 +523,10 @@ td.pos{color:var(--win);font-weight:700}td.neg{color:var(--lose,#ff6b6b);font-we
 .hero-art{position:absolute;right:-10px;bottom:-6px;width:min(380px,42%);z-index:0;pointer-events:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22%);mask-image:linear-gradient(90deg,transparent 0,#000 22%)}
 .hero-art svg{display:block;width:100%;height:auto}
 .hero-tennis{background:radial-gradient(120% 140% at 100% 100%,#f6dcc9 0,#fbf3ea 55%,#fffaf3 100%)}
-.hero-foot{background:radial-gradient(120% 140% at 100% 100%,#d6ecd9 0,#f1f8ef 55%,#fbfdf8 100%)}
+.hero-nba{background:radial-gradient(120% 140% at 100% 100%,#d6ecd9 0,#f1f8ef 55%,#fbfdf8 100%)}
 .hero-values{background:radial-gradient(120% 140% at 100% 100%,#f6e7c4 0,#fbf5e6 55%,#fffdf6 100%)}
 .hero-tennis .ball{animation:bounce 2.6s cubic-bezier(.3,0,.4,1) infinite;transform-origin:268px 78px}
-.hero-foot .ball{animation:roll 5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.hero-nba .ball{animation:roll 5s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
 #view.enter .hero-values .line{stroke-dasharray:240;stroke-dashoffset:240;animation:draw 2.2s ease-out .2s forwards}
 .hero-values .spark path{animation:twinkle 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
 .hero-values .spark path:nth-child(2){animation-delay:.8s}.hero-values .spark path:nth-child(3){animation-delay:1.6s}
@@ -541,7 +535,7 @@ td.pos{color:var(--win);font-weight:700}td.neg{color:var(--lose,#ff6b6b);font-we
 @keyframes draw{to{stroke-dashoffset:0}}
 @keyframes twinkle{0%,100%{opacity:.3;transform:scale(.7)}50%{opacity:1;transform:scale(1.1)}}
 body[data-sport="tennis"] #main{background:linear-gradient(180deg,rgba(196,87,42,.05),transparent 420px)}
-body[data-sport="foot"] #main{background:linear-gradient(180deg,rgba(47,138,76,.06),transparent 420px)}
+body[data-sport="nba"] #main{background:linear-gradient(180deg,rgba(47,138,76,.06),transparent 420px)}
 body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,65,.08),transparent 420px)}
 #view .card,#view .tip,#view .tmatch,#view .catcard{transition:transform .18s ease,box-shadow .18s ease}
 @media (hover:hover){#view .tip:hover,#view .tmatch:hover,#view .catcard:hover{transform:translateY(-3px);box-shadow:0 10px 24px -14px rgba(40,30,10,.35)}}
@@ -560,7 +554,7 @@ body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,6
 .plines{list-style:none;margin:0;padding:0;display:grid;gap:4px;font:600 .98rem/1.45 var(--body)}
 .plines .combo-tot{margin-top:4px;padding-top:6px;border-top:1px dashed var(--line2)}
 .pwhy{margin:0;color:var(--ink);font-size:.92rem;line-height:1.5}
-.ptip-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
+.ptip-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:.8rem}
 .pmore summary{cursor:pointer;font-size:.82rem;color:var(--muted)}
 
 /* ---------- Tennis : fil de posts ---------- */
@@ -610,11 +604,11 @@ body[data-sport="values"] #main{background:linear-gradient(180deg,rgba(227,179,6
 
 
 /* ==================== DIRECTION COURT INDOOR (nov. 2026) ====================
-   Fond de court (bleu tennis, vert foot, nuit pour les paris), bulles blanches, accent balle jaune.
+   Fond de court (bleu tennis, orange NBA, nuit pour les paris), bulles blanches, accent balle jaune.
    Deux jeux de couleurs : « sol » (texte clair sur le fond) et « bulle » (texte foncé sur blanc). */
 :root{--display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;--body:"Instrument Sans","Segoe UI",system-ui,-apple-system,sans-serif;--card:#fff;--card2:#F3F6FD;--hover:#E8EDFB;--r:20px;--shadow:0 10px 26px -18px rgba(3,10,35,.55)}
 body{--ground:#1B3A8C;--band:#12275F;--deep:#1B3A8C;--accent:#DFF24A}
-body[data-sport="foot"]{--ground:#0E5A3A;--band:#0A4029;--deep:#0E5A3A;--accent:#FFD23F}
+body[data-sport="nba"]{--ground:#893617;--band:#572817;--deep:#893617;--accent:#FFD23F}
 body[data-sport="values"]{--ground:#0E1B3D;--band:#091330;--deep:#0E1B3D;--accent:#DFF24A}
 body,.side,.head.hero,.modal-box,.gate-box{--bg:var(--ground);--bg2:var(--band);--ink:#fff;--muted:#DDE5FB;--dim:#B9C6EC;--line:rgba(255,255,255,.2);--line2:rgba(255,255,255,.36);--gold:var(--accent);--gold-ink:#0E1B3D;--gold-soft:color-mix(in srgb,var(--accent) 16%,transparent);--clay:var(--accent);--clay-soft:color-mix(in srgb,var(--accent) 16%,transparent);--live:#FF9388;--win:#7FE6A8;--win-soft:rgba(127,230,168,.16);--loss:#FFA197;--loss-soft:rgba(255,161,151,.16);--home:#A9C1FF;--away:var(--accent);--draw:#C9D0E6}
 body{background:var(--ground);color:var(--ink);transition:background-color .35s ease}
@@ -706,8 +700,8 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
 .nav-item[aria-current="page"] svg{color:#0E1B3D}
 .nav-group{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .nav-group::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted)}
-.nav-group.g-tennis::before{background:#DFF24A}.nav-group.g-foot::before{background:#FFD23F;border-radius:2px}.nav-group.g-values::before{background:#fff}
-.foot{border-color:var(--line)}
+.nav-group.g-tennis::before{background:#DFF24A}.nav-group.g-nba::before{background:#FFD23F;border-radius:2px}.nav-group.g-values::before{background:#fff}
+.bottom{border-color:var(--line)}
 .btn{border-radius:999px;min-height:44px;padding:10px 20px}
 .btn.ghost,.btn.sm{min-height:0}
 .btn.ghost{border-radius:999px}
@@ -725,7 +719,7 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
   .sportsw::-webkit-scrollbar{display:none}
   .sportsw a{flex:none;display:flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line2);color:var(--ink);font:800 1.05rem/1 var(--display);text-transform:uppercase;letter-spacing:.03em;text-decoration:none}
   .sportsw a::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
-  .sportsw a.g-foot::before{border-radius:2px}
+  .sportsw a.g-nba::before{border-radius:2px}
   .sportsw a[aria-current="true"]{background:#fff;color:var(--deep);border-color:#fff}
   .side nav{flex:1 1 100%;order:3}
   .nav-group{display:none}
@@ -733,7 +727,7 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
   .nav-item{min-height:40px}
 }
 /* --- En-têtes de page : bande de court --- */
-.head.hero,.hero-tennis,.hero-foot,.hero-values{background:var(--band);border:0;color:var(--ink)}
+.head.hero,.hero-tennis,.hero-nba,.hero-values{background:var(--band);border:0;color:var(--ink)}
 .head.hero{border-radius:26px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.14)}
 .head .lede{color:var(--muted)}
 /* --- Bulles --- */
@@ -766,7 +760,7 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
 .lp-sport{display:grid;gap:4px;padding:16px;border-radius:22px;text-decoration:none;color:#fff;min-height:108px;align-content:end;box-shadow:inset 0 0 0 2px rgba(255,255,255,.22)}
 .lp-sport b{font:900 1.9rem/1 var(--display);text-transform:uppercase}
 .lp-sport span{font-size:.82rem;color:#E6ECFA}
-.lp-sport.t{background:#2A4FB8}.lp-sport.f{background:#0E5A3A}
+.lp-sport.t{background:#2A4FB8}.lp-sport.nba{background:#9a3f21}
 .lp-feed{display:grid;gap:14px}
 .lp-feed .tfeed{grid-template-columns:minmax(0,1fr)}
 .lp-feed .tpost{max-width:440px}
@@ -820,3 +814,4 @@ details.notice.push div{margin-top:8px;line-height:1.6}
   .lp-sec h2{max-width:none}
   .head.hero .hero-art{opacity:.55}
 }
+.nba-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:1rem 0}

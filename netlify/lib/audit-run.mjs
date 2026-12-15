@@ -1,3 +1,4 @@
+import { activeBet } from "./proposes.mjs";
 import { getStore } from "@netlify/blobs";
 import { statsStart } from "./core.mjs";
 import { audit } from "./audit.mjs";
@@ -10,7 +11,7 @@ export async function runAudit() {
   for (const { key } of blobs) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
     const d = await src.get(key, { type: "json" });
-    if (d) days.push({ ...d, date: d.date || key });
+    if (d) days.push({ ...d, list: (d.list || []).filter(activeBet), date: d.date || key });
   }
   const report = audit(days, statsStart());
   await getStore("audit").setJSON("last", report);

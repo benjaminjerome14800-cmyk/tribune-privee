@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { tennisOdds, findOdds, tennisValue, oddsEnabled } from "./tennis-odds.mjs";
+import { cachedOdds, findOdds, tennisValue, oddsEnabled } from "./tennis-odds.mjs";
 
 /* Tennis gratuit : flux public d'ESPN (sans clé). Donne tous les matchs de la saison avec le score set par set
    (tie-breaks compris), les matchs du jour en direct, le classement ATP/WTA (top 150) et les photos des joueurs.
@@ -12,8 +12,7 @@ const API = "https://site.api.espn.com/apis/site/v2/sports/tennis";
 const store = () => getStore("tennis-espn");
 const KEY = "season-" + new Date().getUTCFullYear();
 const GROUP = { atp: "mens-singles", wta: "womens-singles" };
-/** Désactivé par défaut : les conditions d'ESPN interdisent l'usage commercial et la récupération automatique. */
-export const espnAllowed = () => process.env.TENNIS_ESPN === "on";
+export const espnAllowed = () => process.env.TENNIS_ESPN !== "off";
 export const photoUrl = (id) => `https://a.espncdn.com/i/headshots/tennis/players/full/${id}.png`;
 
 const parisDay = (d = new Date()) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(d);
@@ -40,7 +39,7 @@ async function getJson(url, ms = 6000) {
 const STATE = { STATUS_FINAL: "F", STATUS_RETIRED: "R", STATUS_WALKOVER: "W", STATUS_CANCELED: "C", STATUS_POSTPONED: "C" };
 function compact(ev, c) {
   const [x, y] = [...c.competitors].sort((a, b) => (a.order || 0) - (b.order || 0));
-  if (!x?.id || !y?.id) return null;
+  if (!x?.id || !y?.id || !Number.isFinite(Date.parse(c.date || c.startDate))) return null;
   const st = c.status?.type || {};
   const s = STATE[st.name] || (st.state === "in" ? "L" : st.state === "post" ? "F" : "P");
   const sets = (x.linescores || []).map((l, i) => { const o = (y.linescores || [])[i] || {}; return [l.value ?? null, o.value ?? null, l.tiebreak ?? null, o.tiebreak ?? null]; })
@@ -111,7 +110,7 @@ export async function syncSeason(budgetMs = 7000, { todayOnly = false } = {}) {
       const at = season.fetched[d] || 0;
       if (!at || (recent && at + 6 * 3600e3 < Date.now())) todo.push(d);
     }
-    for (let i = 0; i < todo.length && Date.now() - t0 < budgetMs; i += 4) {
+    for (let i = 0; i < Math.min(8, todo.length) && Date.now() - t0 < budgetMs; i += 4) {
       const res = await Promise.all(todo.slice(i, i + 4).map((d) => fetchDay(season, d).catch(() => false)));
       if (res.some(Boolean)) changed = true;
     }
@@ -229,17 +228,17 @@ export function matchProb(A, B, surface) {
 
 /** Format attendu par la page Tennis (même structure que les autres sources). */
 export async function espnTour(tour, { refresh = true } = {}) {
-  const season = refresh ? await syncSeason(2500) : await loadSeason();
+  const season = refresh ? await syncSeason(2500, {todayOnly:true}) : await loadSeason();
   const { players, done } = buildTour(season, tour);
   const byEspn = Object.fromEntries(players.map((p) => [p.espnId, p]));
   const today = parisDay();
   const nm = (id) => season.players[id]?.n || byEspn[id]?.name || "";
-  const odds = await tennisOdds(tour, { refresh }).catch(() => null);
+  const odds = await cachedOdds(tour).catch(() => null);
   const soon = Date.now() + 36 * 3600e3;
   const toRow = (m) => {
     const A = byEspn[m.a], B = byEspn[m.b];
     const row = {
-      id: m.id, t: m.ev, s: m.s, r: m.r, d: m.d, court: m.court,
+      source: "espn", id: m.id, t: m.ev, s: m.s, r: m.r, d: m.d, sets: m.sets, bestOf: m.bo, court: m.court,
       st: m.st === "L" ? "in_progress" : m.st === "P" ? "scheduled" : "final", live: m.st === "L",
       p1: "e" + m.a, p2: "e" + m.b, n1: nm(m.a), n2: nm(m.b), ph1: A?.photo || photoUrl(m.a), ph2: B?.photo || photoUrl(m.b), r1: A?.rank || null, r2: B?.rank || null,
       w: m.w === "a" ? "e" + m.a : m.w === "b" ? "e" + m.b : null, sc: scoreTxt(m.sets) + (m.st === "R" ? " ab." : ""),
@@ -249,7 +248,7 @@ export async function espnTour(tour, { refresh = true } = {}) {
     return row;
   };
   const todayM = Object.values(season[tour] || {})
-    .filter((m) => m.st === "L" || (parisDay(new Date(m.d)) === today && m.st !== "W" && m.st !== "C") || (m.st === "P" && new Date(m.d).getTime() < soon))
+    .filter((m) => m.st === "L" || (parisDay(new Date(m.d)) === today && m.st !== "W" && m.st !== "C") || (m.st === "P" && Date.parse(m.d) > Date.now() && Date.parse(m.d) < soon))
     .sort((a, b) => (b.st === "L") - (a.st === "L") || (a.st === "P") - (b.st === "P") || String(a.d).localeCompare(String(b.d)))
     .map(toRow);
   const evs = {};

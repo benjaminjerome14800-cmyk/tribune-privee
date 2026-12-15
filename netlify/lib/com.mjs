@@ -1,9 +1,10 @@
 import { getStore } from "@netlify/blobs";
+import { nbaDay } from "./nba.mjs";
 import crypto from "node:crypto";
 import { analyse, aiEnabled } from "./ai.mjs";
 import { todayBriefs } from "./tennis-ai.mjs";
 import { combined } from "../functions/tennis.mjs";
-import { getProposes, proposesSummary } from "./proposes.mjs";
+import { activeBet, getProposes, proposesSummary } from "./proposes.mjs";
 
 /* Agent communication de Jeu Décisif.
    - Chaque jour : « programme du jour » (matin) et « bilan du soir » ; le lundi en plus, le bilan de la semaine.
@@ -19,7 +20,7 @@ const PREV_SHORT = "18+ · Jouer comporte des risques. 09 74 75 13 13";
 const parisNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
 export const parisDate = () => { const d = parisNow(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-const COM_SYSTEM = `Tu es le community manager de « Jeu Décisif », un site français d'analyses statistiques de tennis (ATP), avec un peu de football.
+const COM_SYSTEM = `Tu es le community manager de « Jeu Décisif », un site français d'analyses statistiques de tennis (ATP) et de NBA.
 Ton ton : expert, sobre, direct, un peu d'humour de passionné de tennis. Pas d'emojis en excès (3 maximum par texte). Tutoiement.
 Règles légales et d'honnêteté, absolues :
 - Tu t'appuies UNIQUEMENT sur les données JSON fournies. Aucun chiffre inventé, aucune info extérieure (blessures, rumeurs).
@@ -37,7 +38,7 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, de la forme :
 {"x":"post X de 230 caractères maximum, lien non compris","telegram":"message Telegram de 500 à 900 caractères, paragraphes courts, listes avec •","instagram":{"legende":"légende Instagram 600 caractères maximum, 5 hashtags maximum sur la dernière ligne","visuels":["texte court de la diapo 1 (couverture)","diapo 2","diapo 3","diapo 4 (lien en bio)"],"alt":"texte alternatif de la couverture, une phrase","reel":{"accroche":"phrase dite des 2 premières secondes","ecran":["texte à l'écran 1 (accroche)","texte 2","texte 3","texte 4"],"script":"script de 20 à 30 secondes, une phrase par ligne"}},"tiktok":{"accroche":"phrase des 2 premières secondes","script":"script de 30 secondes à lire face caméra, phrases courtes","legende":"légende courte avec 3 à 5 hashtags"}}`;
 
 const ASK = {
-  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et combien de paris proposés sont déjà en ligne (sans les dévoiler). S'il n'y en a aucun, dis honnêtement qu'on ne propose un pari que si la cote est supérieure à notre estimation, sans jamais présenter cela comme un moyen de gagner. Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
+  matin: "Rédige le « programme du jour » : les matchs ATP et NBA à suivre aujourd'hui, ce que disent nos probabilités, et combien de paris proposés sont déjà en ligne (sans les dévoiler). S'il n'y en a aucun, dis honnêtement qu'on ne propose un pari que si la cote est supérieure à notre estimation, sans jamais présenter cela comme un moyen de gagner. Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
   soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos paris proposés (gagnés, perdus, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucun pari, explique qu'on n'en propose que quand la cote est supérieure à notre estimation.",
   semaine: "Rédige le « bilan de la semaine » à partir du bilan des paris proposés : nombre de paris réglés, réussite, rendement sur les mises indicatives, cote moyenne, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos chances à la meilleure cote française et au consensus des bookmakers, un seul pari par match).",
 };
@@ -50,7 +51,7 @@ async function dataFor(kind) {
   if (kind === "semaine") return { periode: "depuis le " + (s?.since || "début du suivi"), bilan_paris_proposes: bilan, derniers_paris_regles: (s?.derniers || []).slice(0, 12), site: SITE() };
   const day = await getProposes(date).catch(() => ({ list: [] }));
   // Paris en attente : réservés aux membres → seulement le match et le type ; paris réglés : tout
-  const paris = (day.list || []).filter((p) => p.legs).map((p) => (p.status === "pending"
+  const paris = (day.list || []).filter(activeBet).map((p) => (p.status === "pending"
     ? { statut: "en attente (réservé aux membres, ne pas dévoiler)", type: p.legs.length > 1 ? `combiné de ${p.legs.length}` : "simple", matchs: [...new Set(p.legs.map((l) => l.match))] }
     : { statut: STATUT[p.status] || p.status, sport: [...new Set(p.legs.map((l) => l.sport))].join(" + "), matchs: [...new Set(p.legs.map((l) => l.match))], pari: p.legs.map((l) => l.market).join(" + "), cote: p.odd || p.fair, nos_chances_pct: p.prob, score: p.legs.map((l) => l.result).filter(Boolean).join(" · ") || undefined }));
   let matchs = [];
@@ -63,7 +64,8 @@ async function dataFor(kind) {
       cotes: m.odds ? { [m.n1]: m.odds.o1, [m.n2]: m.odds.o2 } : undefined, en_bref: briefs[m.id]?.brief || undefined,
     }));
   } catch {}
-  return { date, matchs_atp: matchs, paris_proposes_du_jour: paris, bilan_paris_proposes: bilan, site: SITE() };
+  const nba = await nbaDay(date).catch(() => null);
+  return { date, matchs_nba: nba?.games, matchs_atp: matchs, paris_proposes_du_jour: paris, bilan_paris_proposes: bilan, site: SITE() };
 }
 
 function parseKit(text) {
@@ -195,7 +197,7 @@ const telegramVip = () => process.env.TELEGRAM_VIP === "1";
 /* Publication pari par pari sur X : désactivée par défaut (chaque post avec lien est facturé par X). X_POST_BETS=1 pour l'activer. */
 const xBets = () => process.env.X_POST_BETS === "1";
 export function betPost(p, result) {
-  const tag = [...new Set(p.legs.map((l) => (l.sport === "Tennis" ? "#Tennis 🎾" : "#Foot ⚽")))].join(" ");
+  const tag = [...new Set(p.legs.map((l) => (l.sport === "Tennis" ? "#Tennis 🎾" : "#NBA 🏀")))].join(" ");
   const where = [...new Set(p.legs.map((l) => l.league).filter(Boolean))].slice(0, 1).join("");
   const head = `${tag}${where ? " · " + where : ""}`;
   const match = [...new Set(p.legs.map((l) => l.match))].join(" · ");
@@ -226,7 +228,7 @@ export async function postBets(dates) {
   let n = 0;
   for (const date of dates) {
     for (const p of (await getProposes(date)).list || []) {
-      if (!p.legs) continue;
+      if (!activeBet(p)) continue;
       if (!done["b:" + p.id] && p.status === "pending") { await publishPost("pari", p, betPost(p, false)); done["b:" + p.id] = Date.now(); n++; }
       if (done["b:" + p.id] && !done["r:" + p.id] && p.status !== "pending" && p.status !== "void") { await publishPost("resultat", p, betPost(p, true)); done["r:" + p.id] = Date.now(); n++; }
     }

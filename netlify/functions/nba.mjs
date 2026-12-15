@@ -1,0 +1,33 @@
+import { bdlKey } from "../lib/bdl-atp.mjs";
+import { json, guard } from "../lib/core.mjs";
+import { nbaDay, standings } from "../lib/nba.mjs";
+import { parisDate, addDays } from "../lib/dates.mjs";
+import { getProposes, activeBet, proposesSummary } from "../lib/proposes.mjs";
+import { goatEnabled } from "../lib/nba-goat.mjs";
+import { oddsEnabled, cachedOdds } from "../lib/tennis-odds.mjs";
+
+export default async req => {
+  const params = new URL(req.url).searchParams, r = params.get("r");
+  const { error } = await guard(req, r === "proposes" ? "vip" : "public");
+  if (error) return error;
+  try {
+    const date = parisDate();
+    if (r === "standings") return json(await standings());
+    if (r === "day") {
+      const offset = Number(params.get("offset"));
+      if ([-1,0,1].includes(offset)) return json(await nbaDay(addDays(date, offset)));
+    }
+    if (r === "bilan") return json({ summary: await proposesSummary() });
+    if (r === "proposes") {
+      const day = async d => ({ date: d, list: (await getProposes(d)).list.filter(activeBet) });
+      const [nba, atp] = await Promise.all([cachedOdds("nba"), cachedOdds("atp")]);
+      const message = !oddsEnabled() && !goatEnabled() ? "The Odds API est désactivée. Sans cote récente, aucun pari ne peut être proposé." :
+        [!goatEnabled() && !nba?.events?.length && "Aucune cote NBA récente.", !bdlKey() && !atp?.events?.length && "Aucune cote ATP récente chez The Odds API."].filter(Boolean).join(" ");
+      return json({ today: await day(date), yesterday: await day(addDays(date,-1)), summary: await proposesSummary(), message });
+    }
+    return json({error:"Requête inconnue"},400);
+  } catch {
+    return json({error:"Données momentanément indisponibles."},502);
+  }
+};
+export const config = { path: "/api/nba" };

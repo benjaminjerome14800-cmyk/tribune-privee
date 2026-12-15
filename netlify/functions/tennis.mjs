@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { json, guard, readBody, newId, listAll, clip } from "../lib/core.mjs";
-import { espnTour, matchProb, espnAllowed } from "../lib/espn-tennis.mjs";
+import { espnTour, matchProb, espnAllowed, loadSeason } from "../lib/espn-tennis.mjs";
 import { atpEngine, predict, tennisFairMarkets } from "../lib/tennis-model.mjs";
 import { bdlKey, headToHead, loadAtp, roundIndex, liveAtp } from "../lib/bdl-atp.mjs";
 import { matchAi, playerAi, todayBriefs } from "../lib/tennis-ai.mjs";
@@ -211,7 +211,7 @@ const cm = (m) => ({
   g1: m.player1_game_score || null, g2: m.player2_game_score || null,
 });
 async function bdlMatches(tour, tournaments) {
-  if (!process.env.BALLDONTLIE_KEY) return null;
+  if (!bdlKey()) return null;
   const store = getStore("tennis-data");
   const key = "bdlm-" + tour;
   const y = new Date().getUTCFullYear();
@@ -281,7 +281,7 @@ export async function combined(tour, { refresh = false } = {}) {
       if (e?.players?.length) return e;
     } catch {}
   }
-  if (espnAllowed()) { try { const e = await espnTour(tour, { refresh }); if (e.players.length) return e; } catch {} }
+  if (espnAllowed()) { try { const e = await espnTour(tour, { refresh }); if (e.players.length || e.today.length) return e; } catch {} }
   return combinedOld(tour);
 }
 async function combinedOld(tour) {
@@ -340,8 +340,8 @@ export default async (req) => {
   if (u.searchParams.has("tournois") || u.searchParams.has("tid")) {
     const { user, error } = await guard(req, "public");
     if (error) return error;
-    if (!bdlKey()) return json({ tours: [], error: "Tournois disponibles avec la clé BALLDONTLIE." });
-    const st = await loadAtp();
+    const free = !bdlKey();
+    const st = free ? await espnTables() : await loadAtp();
     const today = new Date().toISOString().slice(0, 10);
     const all = Object.values(st.matches || {});
     const tid = u.searchParams.get("tid");
@@ -368,7 +368,7 @@ export default async (req) => {
       const ri = roundIndex(m.round), key = /robin|group/i.test(m.round || "") ? "RR" : ["Q", "R128", "R64", "R32", "R16", "QF", "SF", "F"][ri];
       let g = rounds.find((r) => r.round === key); if (!g) rounds.push((g = { round: key, ri, list: [] }));
       const row = rowsById[String(m.id)];
-      g.list.push({ id: m.id, n1: m.na, n2: m.nb, p1: "b" + m.a, p2: "b" + m.b, st: m.st, w: m.w, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), prob: row?.prob ?? null, value: row?.value || null, odds: row?.odds ? { o1: row.odds.o1, o2: row.odds.o2 } : null, sty1: row?.sty1 || null, sty2: row?.sty2 || null });
+      g.list.push({ id: m.id, n1: m.na, n2: m.nb, p1: (free ? "e" : "b") + m.a, p2: (free ? "e" : "b") + m.b, st: m.st, w: m.w, sc: m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), prob: row?.prob ?? null, value: row?.value || null, odds: row?.odds ? { o1: row.odds.o1, o2: row.odds.o2 } : null, sty1: row?.sty1 || null, sty2: row?.sty2 || null });
     }
     return json({ tour: t ? { id: t.id, name: t.name, surface: t.surface, start: t.start, end: t.end, cat: t.cat } : null, rounds });
   }
@@ -390,7 +390,7 @@ export default async (req) => {
   const tour = u.searchParams.get("tour") === "wta" ? "wta" : "atp";
   try {
     let d = await combined(tour, { refresh: true });
-    if (!d.players.length || d.manual) { try { const s = await data(tour); if (s?.players?.length) d = s; } catch {} }
+    if (process.env.TENNIS_ARCHIVES === "1" && ((!d.players.length && !d.today?.length) || d.manual)) { try { const s = await data(tour); if (s?.players?.length) d = s; } catch {} }
     const id = u.searchParams.get("id");
     const h2h = u.searchParams.get("h2h");
     if (id) {
@@ -411,7 +411,7 @@ export default async (req) => {
         const career = await headToHead(pa.bid, pb.bid).catch(() => null);
         return json({ a: pa, b: pb, ai: await matchAi(a, b).catch(() => null), meetings: meet, lastMatch: null, surface, bestOf, prob: pr?.prob ?? null, model: pr, career: career ? { a: career[pa.bid] ?? 0, b: career[pb.bid] ?? 0 } : null });
       }
-      return json({ a: pa, b: pb, meetings: meet, lastMatch: d.lastMatch, surface, prob: matchProb(pa, pb, surface) });
+      return json({ a: pa, b: pb, ai: await matchAi(a,b).catch(() => null), meetings: meet, lastMatch: d.lastMatch, surface, prob: matchProb(pa, pb, surface) });
     }
     const briefs = pub ? {} : await todayBriefs().catch(() => ({}));
     return json({
@@ -427,3 +427,18 @@ export default async (req) => {
 };
 
 export const config = { path: "/api/tennis" };
+
+// Même tableau de tournoi pour les deux sources.
+async function espnTables() {
+  const season = await loadSeason();
+  const tours = new Map(), matches = {};
+  for (const m of Object.values(season.atp)) {
+    const date = m.d.slice(0,10);
+    const t = tours.get(m.evId) || { id:m.evId, name:m.ev, surface:m.s, start:date, end:date };
+    if (date < t.start) t.start = date;
+    if (date > t.end) t.end = date;
+    tours.set(t.id,t);
+    matches[m.id] = {...m, t, round:m.r, na:season.players[m.a]?.n, nb:season.players[m.b]?.n};
+  }
+  return { matches, tours:[...tours.values()] };
+}

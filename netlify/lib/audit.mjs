@@ -63,17 +63,8 @@ export function family(l) {
     if (k.startsWith("ace")) return "Tennis · aces";
     return "Tennis · autre";
   }
-  if (k.startsWith("sc:")) return "Foot · buteur";
-  if (["home", "away"].includes(k)) return "Foot · victoire";
-  if (k === "draw") return "Foot · nul";
-  if (k.startsWith("dc")) return "Foot · double chance";
-  if (/^over/.test(k)) return `Foot · plus de ${k.slice(4, 5)},5 buts`;
-  if (/^under/.test(k)) return `Foot · moins de ${k.slice(5, 6)},5 buts`;
-  if (k.startsWith("btts")) return "Foot · les deux marquent";
-  if (["h2p", "a2p"].includes(k)) return "Foot · victoire par 2 buts";
-  if (["csH", "csA"].includes(k)) return "Foot · clean sheet";
-  if (["ho15", "ao15"].includes(k)) return "Foot · équipe marque 2 buts";
-  return "Foot · autre";
+  if (l.sport !== "NBA") return "Archives";
+  return "NBA · " + (k.startsWith("spreads") ? "handicap" : k.startsWith("totals") ? "total" : "victoire");
 }
 
 /** Statistiques d'un groupe de paris. */
@@ -217,9 +208,9 @@ const FILTERS = {
   nous: [[null, "nos chances : tout"], [0.98, "espérance ≥ 0,98"], [1.0, "espérance ≥ 1"], [1.03, "espérance ≥ 1,03"]],
   chances: [[0, 1, "chances : tout"], [0.55, 0.7, "chances 55-70 %"], [0.6, 0.8, "chances 60-80 %"]],
   confiance: [["tout", "confiance : tout"], ["sans_prudence", "sans avis partagé"], ["moyenne", "confiance moyenne seule"]],
-  marches: [["tout", "tous marchés"], ["avec_reference", "sans aces ni buteurs"], ["foot", "foot seul"]],
+  marches: [["tout", "tous marchés"], ["avec_reference", "sans aces"], ["NBA", "NBA seul"]],
 };
-const famOk = (b, m) => (m === "tout" ? true : m === "foot" ? b.sport === "Foot" && b.family !== "Foot · buteur" : !/aces|buteur/.test(b.family));
+const famOk = (b, m) => (m === "tout" ? true : m === "NBA" ? b.sport === "NBA" : !/aces/.test(b.family));
 const confOk = (b, c) => (c === "tout" ? true : c === "sans_prudence" ? b.confiance !== "prudence" : b.confiance === "moyenne");
 
 /** Toutes les méthodes : chacune est une liste de filtres et une fonction qui dit si un pari passe. */
