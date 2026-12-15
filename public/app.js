@@ -3,9 +3,7 @@
 
 const S = {
   me: null, view: "direct", param: null,
-  league: null, live: null, day: null, dayDate: null, status: null,
-  standings: {}, standMode: "all", teams: {}, team: {}, top: {},
-  scorers: {}, scWhen: "today", year: {}, yMonth: "all", aiCache: {},
+  live: null, offset: 0, standings: null, aiCache: {},
   tour: "atp", tTab: "jour", tennis: {}, tPlayer: {}, tSearch: "", h2h: { a: "", b: "", res: null },
   bets: null, cat: "safe", codes: null, fl: "all", alFilter: "all", tours: null, tourDetail: {},
   loading: {}, errors: {},
@@ -13,11 +11,7 @@ const S = {
 const LABEL = { safe: "Safe", medium: "Fun", fun: "Ultra fun", live: "Direct" };
 const TABS = { safe: "Safe", medium: "Fun", fun: "Ultra fun", match: "Pari du match", live: "Direct" };
 const STATUS = { pending: ["En cours", "st-pending"], won: ["Gagné", "st-won"], lost: ["Perdu", "st-lost"], void: ["Remboursé", "st-void"] };
-const LIVE = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP"]);
-const OVER = new Set(["FT", "AET", "PEN"]);
-const POS = { G: "Gardien", D: "Défenseur", M: "Milieu", F: "Attaquant" };
 const SURF_FR = { Hard: "Dur", Clay: "Terre battue", Grass: "Gazon", Carpet: "Moquette" };
-const STAT_FR = [["possession", "Possession", "%"], ["xg", "Buts attendus (xG)", ""], ["shots", "Tirs", ""], ["shotsOn", "Tirs cadrés", ""], ["corners", "Corners", ""], ["fouls", "Fautes", ""], ["yellow", "Cartons jaunes", ""], ["passPct", "Passes réussies", "%"], ["saves", "Arrêts", ""]];
 
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -41,10 +35,7 @@ async function api(path, opts = {}) {
 }
 
 /* ---------- Visuels ---------- */
-const logo = (t, cls = "") => t?.logo && S.me?.showMedia
-  ? `<img class="logo ${cls}" src="${esc(t.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
-  : `<span class="mono-badge ${cls}" style="background:${hue(t?.name)};${cls === "lg" ? "width:64px;height:64px;font-size:1.3rem" : cls === "xl" ? "width:96px;height:96px;font-size:1.8rem" : ""}">${esc(initials(t?.name))}</span>`;
-const photoOf = (p) => p?.photo || (/^\d+$/.test(String(p?.id ?? "")) ? `https://media.api-sports.io/football/players/${p.id}.png` : null);
+const photoOf = p => p?.photo;
 const avatar = (p, cls = "") => photoOf(p) && S.me?.showMedia
   ? `<img class="avatar ${cls}" src="${esc(photoOf(p))}" alt="${esc(p.name || "")}" data-ini="${esc(initials(p?.name))}" data-bg="${esc(hue(p?.name))}" loading="lazy" referrerpolicy="no-referrer">`
   : `<span class="avatar avatar-fb ${cls}" style="background:${hue(p?.name)}">${esc(initials(p?.name))}</span>`;
@@ -95,30 +86,24 @@ const I = {
 const NAV = [
   ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table],
-  ["Football"], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table],
+  ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
   ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
 ];
-/* Alertes pas encore vues (mémorisées dans ce navigateur) */
-const seenAt = () => { try { return Number(localStorage.getItem("tp_alerts_seen") || 0); } catch { return 0; } };
-const markSeen = () => { try { localStorage.setItem("tp_alerts_seen", String(Date.now())); } catch {} };
-const unseen = () => (S.alerts || []).filter((a) => a.t > seenAt()).length;
 function renderNav() {
-  const liveCount = (S.live?.fixtures || []).filter((f) => LIVE.has(f.status)).length;
+  const liveCount = S.live?.games.filter(g => g.status === "live").length;
   const top = S.view.split("-")[0];
-  const map = { equipe: "equipes", joueur: "joueurs" };
-  const cur = map[top] || top;
+  const cur = top;
   const navList = isPublic()
-    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["Football"], ["direct", "Scores en direct", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart]]
+    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Nos résultats", I.chart], ["risques", "Jeu responsable", I.heart]]
     : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
-  const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /foot/i.test(g) ? "g-foot" : "g-values");
+  const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /nba/i.test(g) ? "g-nba" : "g-values");
   const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
   const curG = groups.find((g) => g.items.some((n) => n[0] === cur)) || groups[0];
   $("#nav").innerHTML = groups.map((g) => `${g.name ? `<div class="nav-group ${gcls(g.name)}">${g.name}</div>` : ""}${g.items.map((n) =>
-    `<a class="nav-item ${g === curG ? "cur-g" : ""}" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}${n[0] === "alertes" && unseen() ? `<span class="count">${unseen()}</span>` : ""}</a>`).join("")}`).join("");
+    `<a class="nav-item ${g === curG ? "cur-g" : ""}" href="#${n[0]}" ${cur === n[0] ? 'aria-current="page"' : ""}>${n[2]}<span>${n[1]}</span>${n[0] === "direct" && liveCount ? `<span class="count">${liveCount}</span>` : ""}</a>`).join("")}`).join("");
   let sw = $("#sportsw"); if (!sw) { sw = document.createElement("div"); sw.id = "sportsw"; sw.className = "sportsw"; sw.setAttribute("role", "navigation"); sw.setAttribute("aria-label", "Rubriques"); $("#nav").before(sw); }
   sw.innerHTML = groups.filter((g) => g.name && g.items.length).map((g) => `<a class="${gcls(g.name)}" href="#${g.items[0][0]}" aria-current="${g === curG}">${esc(g.name)}</a>`).join("");
-  const st = S.status?.sync;
-  $("#side-foot").innerHTML = `${S.theme?.team ? `<div class="theme-note"><i style="background:var(--gold)"></i><i style="background:var(--gold2,var(--gold))"></i><span>Aux couleurs du favori de la Ligue des champions : <b>${esc(S.theme.team.name)}</b></span></div>` : ""}${st ? `<div class="sync"><div><b>${st.limited ? "Base de stats" : `Base de stats : ${st.pct} %`}</b></div>${st.limited ? "" : `<div class="meter"><i style="width:${st.pct}%"></i></div>`}<div>${st.matches} matchs depuis le ${new Date(st.since + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} · ${st.detailed} analysés en détail</div></div>` : ""}
+  $("#side-bottom").innerHTML = `
   ${S.me?.role === "public" ? `<button class="btn ghost" id="login-btn" type="button">Connexion</button>` : S.me?.role === "member" ? `<button class="btn ghost" id="login-btn" type="button">Connexion admin</button>` : ""}${S.me && S.me.role !== "public" ? `<button class="btn ghost" id="logout" type="button">Déconnexion</button>` : ""}`;
 }
 
@@ -128,7 +113,7 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip", "merci"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "resultats", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
@@ -143,7 +128,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", direct: "nba", classements: "nba", proposes: "values", paris: "values", resultats: "values" };
 const ART = {
   tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
@@ -151,12 +136,7 @@ const ART = {
     <g><path d="M96 104 L334 104" stroke="#2b2b2b" stroke-width="3"/><path d="M96 104 L96 86 L334 86 L334 104" fill="none" stroke="#f4f1ea" stroke-width="2"/><path d="M100 88 L330 88" stroke="#000" stroke-opacity=".25" stroke-width="14" stroke-dasharray="2 4"/></g>
     <path class="traj" d="M60 150 Q170 -10 268 78" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 7" opacity=".8"/>
     <g class="ball"><circle cx="268" cy="78" r="11" fill="#d7f04b"/><path d="M259 72 Q268 80 277 72 M259 85 Q268 77 277 85" stroke="#fff" stroke-width="1.8" fill="none"/></g></svg>`,
-  foot: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a9a58"/><stop offset="1" stop-color="#257a41"/></linearGradient><clipPath id="pc"><path d="M60 196 L125 40 L305 40 L370 196 Z"/></clipPath></defs>
-    <path d="M60 196 L125 40 L305 40 L370 196 Z" fill="url(#gp)"/>
-    <g clip-path="url(#pc)" fill="#000" opacity=".07"><rect x="0" y="40" width="400" height="26"/><rect x="0" y="92" width="400" height="30"/><rect x="0" y="152" width="400" height="44"/></g>
-    <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" opacity=".95"><path d="M60 196 L125 40 L305 40 L370 196 Z"/><path d="M95 112 L335 112"/><ellipse cx="215" cy="112" rx="44" ry="16"/><path d="M176 40 L172 58 L258 58 L254 40"/><path d="M160 196 L166 166 L264 166 L270 196"/></g>
-    <circle cx="215" cy="112" r="3" fill="#fff"/>
-    <g class="ball"><circle cx="150" cy="140" r="15" fill="#fff" stroke="#1d1d1d" stroke-width="1.5"/><path d="M150 133 l6 4.5 -2.5 7 h-7 l-2.5 -7 Z" fill="#1d1d1d"/><path d="M150 125 V133 M156 137.5 l7 -2.5 M153.5 144.5 l4.5 6 M146.5 144.5 l-4.5 6 M144 137.5 l-7 -2.5" stroke="#1d1d1d" stroke-width="1.3"/></g></svg>`,
+  nba: `<svg viewBox="0 0 360 200" aria-hidden="true"><g transform="rotate(-25 225 102)" stroke="#352034" stroke-width="5"><circle cx="225" cy="102" r="78" fill="#fa853b"/><path fill="none" d="M225 24V180M147 102H303M169 48Q248 102 169 156M281 48Q202 102 281 156"/></g></svg>`,
   values: `<svg viewBox="0 0 360 200" aria-hidden="true">
     <g transform="rotate(-8 230 110)"><rect x="120" y="40" width="210" height="120" rx="14" fill="#fff" stroke="#e1d6bf" stroke-width="2"/><path d="M120 92 h210" stroke="#e1d6bf" stroke-dasharray="6 6" stroke-width="2"/><circle cx="120" cy="92" r="9" fill="var(--bg,#f5f2ea)"/><circle cx="330" cy="92" r="9" fill="var(--bg,#f5f2ea)"/>
     <rect x="140" y="56" width="90" height="10" rx="5" fill="#1f6b3a"/><rect x="140" y="72" width="60" height="8" rx="4" fill="#d2cab8"/><text x="312" y="76" text-anchor="end" font-family="Big Shoulders Display,Impact,sans-serif" font-weight="700" font-size="22" fill="#c4572a">2,35</text>
@@ -208,18 +188,8 @@ $("#gate-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
 });
 
-/* Couleurs du site : celles du favori de la Ligue des champions, choisies et mises à jour automatiquement par le serveur */
-function applyTheme(t) {
-  if (!t?.primary || !/^#[0-9a-f]{6}$/i.test(t.primary)) return;
-  const r = document.documentElement.style;
-  r.setProperty("--gold", t.primary);
-  r.setProperty("--gold-ink", /^#[0-9a-f]{6}$/i.test(t.ink || "") ? t.ink : "#14110a");
-  if (/^#[0-9a-f]{6}$/i.test(t.secondary || "")) r.setProperty("--gold2", t.secondary);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#0a0e13");
-  S.theme = t;
-}
 async function boot() {
-  try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", leagues: [], showMedia: true, liveRefresh: 1800 }; }
+  try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", showMedia: true, liveRefresh: 1800 }; }
   $("#gate").hidden = true; document.body.classList.remove("locked");
   document.body.classList.toggle("public", S.me.role === "public");
   if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
@@ -228,20 +198,9 @@ async function boot() {
     const stamp = `Jeu Décisif · ${S.me.code} · ${new Date().toLocaleDateString("fr-FR")}`;
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
-  if (!S.league) S.league = S.me.leagues[0]?.id;
-  // Nouvelle DA tennis premium : les couleurs ne changent plus selon le club favori de la LDC
   route();
-  // Fait avancer la base de stats en arrière-plan, puis rafraîchit l'état
-  pulse();
 }
-async function pulse() {
-  // La base de stats avance seule (tâche planifiée) : seul un admin la pousse en plus depuis son navigateur.
-  if (S.me?.role === "admin") try { await fetch("/api/sync", { method: "POST", credentials: "same-origin" }); } catch {}
-  try { S.status = await api("/api/football?r=status"); renderNav(); } catch {}
-}
-setInterval(() => { if (!document.hidden && S.me) pulse(); }, 15 * 60e3);
-/* Direct : rafraîchi au rythme annoncé par le serveur (30 min en gratuit, quelques dizaines de secondes en formule payante). */
-let lastLive = 0, lastTennis = Date.now(), lastSheet = 0, lastTLive = 0, tLiveBusy = false;
+let lastLive = 0, lastTennis = Date.now(), lastTLive = 0, tLiveBusy = false;
 /* Tennis en direct : on ne récupère que l'état et le score des matchs (réponse légère), et on ne redessine que si quelque chose a changé. */
 async function pollTennisLive() {
   const d = S.tennis.atp;
@@ -278,61 +237,35 @@ setInterval(() => {
     else if (S.tour === "atp" && d?.engine && Date.now() - lastTLive > (anyLive ? 20e3 : 60e3)) { lastTLive = Date.now(); pollTennisLive(); }
   }
 
-  if (S.sheet && !$("#modal").hidden && S.sheet.live && Date.now() - lastSheet > Math.max(20, S.sheet.refresh || 60) * 1000) { lastSheet = Date.now(); refreshSheet(); }
 }, 10e3);
 
 /* ---------- Chargements ---------- */
-const loadReport = () => load("report", async () => { S.report = await api("/api/football?r=report"); });
-const loadLive = (quiet) => load("live", async () => { S.live = await api("/api/football?r=live"); }, quiet);
-const loadDay = () => load("day", async () => { S.day = await api(`/api/football?r=day&date=${S.dayDate}`); });
-const loadStandings = (l) => load("st" + l, async () => { S.standings[l] = await api(`/api/football?r=standings&league=${l}`); });
-const loadTeams = (l) => load("tm" + l, async () => { S.teams[l] = (await api(`/api/football?r=teams&league=${l}`)).teams; });
-const loadTeam = (id) => load("team" + id, async () => { S.team[id] = await api(`/api/football?r=team&id=${id}`); });
-const loadScorers = (w) => load("sc" + w, async () => { S.scorers[w] = await api(`/api/football?r=scorers&when=${w}`); });
-const loadYear = (l) => load("yr" + l, async () => { S.year[l] = await api(`/api/football?r=year&league=${l}`); });
-const loadTop = (l) => load("top" + l, async () => { S.top[l] = await api(`/api/football?r=top&league=${l}`); });
+const loadLive = quiet => {
+  const offset = S.offset;
+  return load("live"+offset, async () => {
+    const day = await api("/api/nba?r=day&offset=" + offset);
+    if (offset === S.offset) S.live = day;
+  }, quiet);
+};
 const loadTennis = (t) => load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); });
 const loadTPlayer = (t, id) => load("tp" + id, async () => { S.tPlayer[id] = (await api(`/api/tennis?tour=${t}&id=${encodeURIComponent(id)}`)).player; });
-const loadExtras = () => { if (isPublic()) return; if (!S.mp) load("mp", async () => { S.mp = await api("/api/football?r=matchpicks"); }, true); if (!S.alerts) loadAlerts(); };
-/* Alertes : rechargées toutes les 2 minutes pour les membres ; notification du navigateur si elle est activée */
-async function loadAlerts() {
-  try {
-    const before = new Set((S.alerts || []).map((a) => a.t + a.match));
-    const list = (await api("/api/football?r=alerts")).alerts || [];
-    const fresh = S.alerts ? list.filter((a) => !before.has(a.t + a.match)) : [];
-    S.alerts = list; S.errors.alerts = null;
-    if (S.view === "alertes") markSeen();
-    try { if (fresh.length && "Notification" in window && Notification.permission === "granted") for (const a of fresh.slice(0, 3)) new Notification("Jeu Décisif · " + a.sport, { body: `${a.match}\n${a.event}` }); } catch {}
-  } catch (e) { S.errors.alerts = e.message; }
-  // On ne redessine que le menu (badge), sauf sur les pages qui affichent les alertes
-  if (S.view === "alertes" || (S.view === "paris" && S.cat === "live")) render(); else renderNav();
-}
-let lastAlerts = 0;
 /* Mise à jour automatique de la page affichée (scores, matchs, paris) toutes les 60 secondes, sans recharger */
 setInterval(() => {
   if (document.hidden || !S.me || document.querySelector(".modal.open, dialog[open]")) return;
   const v = S.view;
   if (v === "tournois" || (v === "tennis" && S.tTab !== "jour")) { const t = S.tour || "atp"; load("tn" + t, async () => { S.tennis[t] = await api(`/api/tennis?tour=${t}`); }, true); }
-  else if (v === "direct") load("live", async () => { S.live = await api("/api/football?r=live"); }, true);
-  else if (v === "proposes" || v === "paris") load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }, true);
+  else if (v === "proposes" || v === "paris") load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }, true);
 }, 60e3);
 
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
-const loadBilan = () => { if (!S.bilan) load("bilan", async () => { S.bilan = (await api("/api/football?r=bilan")).summary || { paris: 0, derniers: [] }; }, true); };
+const loadBilan = () => { if (!S.bilan) load("bilan", async () => { S.bilan = (await api("/api/nba?r=bilan")).summary || { paris: 0, derniers: [] }; }, true); };
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
   merci: () => pollPayment(),
   direct: () => loadLive(),
-  rapport: () => { if (!S.report) loadReport(); loadExtras(); if (!S.push) pushState().then(render); },
-  hier: () => { if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1); if (!S.day || S.day.date !== S.dayDate) loadDay(); },
-  classements: () => !S.standings[S.league] && loadStandings(S.league),
-  matchs: () => !S.year[S.league] && loadYear(S.league),
-  equipes: () => !S.teams[S.league] && loadTeams(S.league),
-  equipe: () => S.param && !S.team[S.param] && loadTeam(S.param),
-  joueurs: () => !S.top[S.league] && loadTop(S.league),
-  buteurs: () => { if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); if (!S.top[S.league]) loadTop(S.league); },
+  classements: () => load("standings", async () => { S.standings = await api("/api/nba?r=standings"); }),
   accueil: () => { if (!S.tennis.atp) loadTennis("atp"); loadBilan(); },
   tennis: () => {
     const [t, id] = (S.param || "").split("~");
@@ -340,204 +273,42 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/football?r=proposes"); }); if (!S.push) pushState().then(render); },
-  alertes: () => { loadAlerts(); },
+  proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }); if (!S.push) pushState().then(render); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
   resultats: () => { loadBilan(); },
   admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
-function leagueChips(extra = "") {
-  return `<div class="chips" role="group" aria-label="Championnat">${S.me.leagues.map((l) => `<button class="chip" data-league="${l.id}" aria-pressed="${l.id === S.league}">${esc(l.name)}</button>`).join("")}${extra}</div>`;
-}
-const sinceFr = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-function syncNotice() {
-  const st = S.status?.sync;
-  if (!st) return "";
-  if (st.limited) return `<div class="notice"><div><b>Statistiques calculées sur les matchs depuis le ${sinceFr(st.since)} (${st.matches} matchs).</b> La version gratuite de l'API ne donne accès qu'aux matchs de la veille au lendemain : la base s'enrichit automatiquement chaque jour.</div></div>`;
-  if (st.pct >= 100) return "";
-  return `<div class="notice"><div><b>La base de statistiques se construit (${st.pct} %).</b> Les chiffres se complètent automatiquement au fil des heures.</div></div>`;
-}
-
-/* ---------- Direct ---------- */
-function matchRow(f, opts = {}) {
-  const live = LIVE.has(f.status), over = OVER.has(f.status);
-  const time = live ? `<div class="mtime live">${f.status === "HT" ? "MT" : (f.elapsed ?? "") + "'"}</div>` : over ? `<div class="mtime">Fin</div>` : f.status === "PST" ? `<div class="mtime">Reporté</div>` : `<div class="mtime">${fmtTime(f.date)}</div>`;
-  const hl = over && f.gh < f.ga, al = over && f.ga < f.gh;
-  return `<button class="mrow" data-match="${f.id}" type="button">${opts.date ? `<div class="mtime">${fmtDay(f.date)}</div>` : time}
-    <div class="mteams"><div class="mteam ${hl ? "lose" : ""}">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="mteam ${al ? "lose" : ""}">${logo(f.away)}<span>${esc(f.away.name)}</span></div>${oddsMini(f)}</div>
-    <div class="mscore ${live ? "live" : ""}"><span class="${hl ? "lose" : ""}">${f.gh ?? "–"}</span><span class="${al ? "lose" : ""}">${f.ga ?? "–"}</span></div></button>`;
-}
-function oddsMini(f) {
-  const lo = LIVE.has(f.status) ? f.liveOdds : null;
-  const o = lo?.home ? lo : f.odds?.home ? f.odds : null;
-  const x = (v) => (v ? Number(v).toFixed(2) : "–");
-  if (!o && !lo?.ou) return "";
-  return `<div class="odds-mini ${lo ? "is-live" : ""}">${lo ? `<span class="pill live" style="padding:0 6px">cotes live</span>` : ""}${o ? `<span>1 <b>${x(o.home)}</b></span><span>N <b>${x(o.draw)}</b></span><span>2 <b>${x(o.away)}</b></span>` : ""}${lo?.ou ? `<span>+${lo.ou.line} <b>${x(lo.ou.over)}</b></span><span>−${lo.ou.line} <b>${x(lo.ou.under)}</b></span>` : ""}</div>`;
-}
-function groupByLeague(list) {
-  const g = new Map();
-  for (const f of list) { if (!g.has(f.league)) g.set(f.league, { name: f.leagueName, logo: f.leagueLogo, list: [] }); g.get(f.league).list.push(f); }
-  return [...g.values()];
-}
-/* Filtre par championnat, partagé entre le Direct et « Le jour en bref » */
-function leagueFilter(items, get = (x) => x) {
-  const seen = new Map();
-  for (const x of items) { const f = get(x); if (!seen.has(f.league)) seen.set(f.league, { name: f.leagueName, n: 0 }); seen.get(f.league).n++; }
-  if (S.fl !== "all" && !seen.has(Number(S.fl))) S.fl = "all";
-  const chips = seen.size > 1 ? `<div class="chips" role="group" aria-label="Filtrer par championnat"><button class="chip" data-fl="all" aria-pressed="${S.fl === "all"}">Tous <span class="dim">${items.length}</span></button>${[...seen].map(([id, l]) => `<button class="chip" data-fl="${id}" aria-pressed="${String(S.fl) === String(id)}">${esc(l.name)} <span class="dim">${l.n}</span></button>`).join("")}</div>` : "";
-  return { chips, keep: (x) => S.fl === "all" || String(get(x).league) === String(S.fl) };
-}
 function vDirect() {
   const d = S.live;
-  const all = d?.fixtures || [];
-  const lf = leagueFilter(all);
-  const list = all.filter(lf.keep);
-  const nLive = list.filter((f) => LIVE.has(f.status)).length;
-  const upd = d?.updatedAt ? `Mis à jour à ${fmtTime(d.updatedAt)}` : "";
-  return `<div class="head"><div><span class="eyebrow">${d ? fmtLong(d.date) : "Aujourd'hui"}</span><h1>Direct</h1>
-    <p class="lede">${nLive ? `<span class="pill live">${nLive} en cours</span> ` : ""}${list.length} match${list.length > 1 ? "s" : ""} aujourd'hui dans les championnats suivis. ${upd}</p></div>
-    <a class="btn ghost" href="#hier">Bilan d'hier →</a></div>
-  ${errBox("live")}
-  ${!d && S.loading.live ? skel(4) : ""}
-  ${lf.chips}
-  ${d && !all.length ? empty("Pas de match aujourd'hui dans les championnats suivis.", "Consulte le bilan d'hier ou les classements.") : ""}
-  ${groupByLeague(list).map((g) => `<section class="league-block"><div class="league-head">${g.logo && S.me.showMedia ? `<img class="logo" src="${esc(g.logo)}" alt="">` : ""}${esc(g.name)}<span class="n">${g.list.length} match${g.list.length > 1 ? "s" : ""}</span></div>${g.list.map((f) => matchRow(f)).join("")}</section>`).join("")}`;
+  const tabs = ["Hier", "Aujourd’hui", "Demain"].map((label,i) =>
+    `<button type="button" class="btn ${S.offset === i-1 ? "" : "ghost"}" data-offset="${i-1}">${label}</button>`).join(" ");
+  const head = `<div class="head"><div><span class="eyebrow">NBA · Heure de Paris</span><h1>Matchs et scores</h1>
+    <p class="lede">${fmtLong(shiftDay(parisToday(),S.offset))} · Équipe à domicile en premier</p></div></div>
+    <div class="nba-tabs">${tabs}</div>${errBox("live"+S.offset)}`;
+  if (!d) return head + (S.errors["live"+S.offset] ? "" : skel());
+  return head + (d.message ? empty(d.message) : "") + (d.games.length ? d.games.map((g,i) => {
+    const score = g.status === "scheduled" ? fmtTime(g.date) : g.status === "void" ? "Annulé ou reporté" :
+      `${g.hs ?? "–"} – ${g.as ?? "–"} · ${g.status === "live" ? "En direct " + esc(g.detail) : "Terminé"}`;
+    const payload = {mode:"nba",id:g.id,date:d.date};
+    const analysis = S.aiCache[JSON.stringify(payload)];
+    return `<section class="card"><div class="card-head"><h2>${esc(g.home)} – ${esc(g.away)}</h2><b>${score}</b></div>
+      ${isPublic() ? "" : `<div id="nba-${i}">${analysis ? aiBox(md(analysis)) : `<button type="button" class="btn ghost" data-nba="${i}">Analyse IA</button>`}</div>`}</section>`;
+  }).join("") : d.message ? "" : empty("Aucun match NBA ce jour.")) +
+    (d.at ? `<p class="dim">${esc(d.source)} · Relevé à ${fmtTime(d.at)}</p>` : "");
 }
 
-/* ---------- Analyse d'une journée ---------- */
-function vHier() {
-  if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1);
-  const d = S.day && S.day.date === S.dayDate ? S.day : null;
-  const today = parisToday();
-  const head = `<div class="head"><div><span class="eyebrow">Analyse</span><h1>Bilan de la journée</h1><p class="lede">Tendances, joueurs du jour et statistiques de chaque match.</p></div>
-    <div class="daynav"><button class="btn icon" data-day="-1" aria-label="Jour précédent">‹</button><strong>${fmtLong(S.dayDate)}</strong><button class="btn icon" data-day="1" aria-label="Jour suivant" ${S.dayDate >= shiftDay(today, -1) ? "disabled" : ""}>›</button></div></div>`;
-  if (!d) return head + errBox("day") + skel(4);
-  if (!d.count) return head + syncNotice() + empty(d.swept ? "Aucun match terminé ce jour-là dans les championnats suivis." : "Cette journée n'est pas encore dans la base.", d.swept ? "" : "Elle sera ajoutée automatiquement dans les prochaines heures.");
-  const s = d.summary;
-  return head + `
-  <div class="kpis">${kpi(d.count, "matchs joués", true)}${kpi(s.goalsAvg, "buts par match")}${kpi(s.o25Pct + " %", "plus de 2,5 buts")}${kpi(s.bttsPct + " %", "les deux équipes marquent")}${kpi(s.homePct + " %", "victoires à domicile")}${kpi(s.drawPct + " %", "matchs nuls")}${kpi(s.awayPct + " %", "victoires à l'extérieur")}${kpi(s.comebacks, "remontées après la mi-temps")}</div>
-  ${d.stars.length ? `<section class="card"><div class="card-head"><h2>Joueurs du jour</h2><span class="muted">Meilleures notes du jour</span></div><div class="stars">${d.stars.map((p) => `<div class="star">${avatar(p)}<div><b>${p.rating.toFixed(1)}</b><div style="font-weight:700">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.teamName)} · ${p.g ? p.g + " but" + (p.g > 1 ? "s" : "") : ""}${p.g && p.a ? ", " : ""}${p.a ? p.a + " passe" + (p.a > 1 ? "s" : "") : ""}${!p.g && !p.a ? esc(p.match) : ""}</div></div></div>`).join("")}</div></section>` : ""}
-  ${groupByLeague(d.matches).map((g) => `<section class="grid2" style="gap:14px"><h2 style="grid-column:1/-1">${esc(g.name)}</h2>${g.list.map(dayCard).join("")}</section>`).join("")}`;
-}
-function dayCard(m) {
-  const st = m.stats;
-  const H = st ? st[m.home.id] || {} : {}, A = st ? st[m.away.id] || {} : {};
-  const gH = (m.goals || []).filter((g) => g.team === m.home.id), gA = (m.goals || []).filter((g) => g.team === m.away.id);
-  const gl = (g) => `${esc(g.player)}${g.min ? ` ${g.min}'` : ""}${g.goals > 1 ? ` ×${g.goals}` : ""}${g.detail === "Penalty" ? " (pén.)" : g.detail === "Own Goal" ? " (csc)" : ""}`;
-  return `<article class="mcard" data-match="${m.id}">
-    <div class="mcard-top"><div class="t">${logo(m.home)}<span>${esc(m.home.name)}</span></div><div class="sc">${m.gh} - ${m.ga}${m.hth != null ? `<small>MT ${m.hth}-${m.hta}</small>` : ""}</div><div class="t a"><span>${esc(m.away.name)}</span>${logo(m.away)}</div></div>
-    ${gH.length || gA.length ? `<div class="scorers"><div>${gH.map(gl).join("<br>")}</div><div class="a">${gA.map(gl).join("<br>")}</div></div>` : ""}
-    ${st ? vsRows([["Possession", H.possession, A.possession, "%"], ["xG", H.xg, A.xg], ["Tirs", H.shots, A.shots], ["Tirs cadrés", H.shotsOn, A.shotsOn]], m.home.name, m.away.name) : `<p class="dim" style="font-size:.8rem">Statistiques détaillées en cours de récupération.</p>`}
-    ${m.top ? `<div class="row"><span>Homme du match : <b style="color:var(--ink)">${esc(m.top.name)}</b></span>${rt(m.top.rating)}</div>` : ""}
-  </article>`;
-}
-
-/* ---------- Matchs de l'année ---------- */
-function vMatchs() {
-  const d = S.year[S.league];
-  const months = d ? [...new Set(d.matches.map((m) => m.date.slice(0, 7)))] : [];
-  const list = d ? d.matches.filter((m) => S.yMonth === "all" || m.date.startsWith(S.yMonth)) : [];
-  const groups = {};
-  for (const m of list) (groups[m.date.slice(0, 10)] ||= []).push(m);
-  const s = d?.summary;
-  return `<div class="head"><div><span class="eyebrow">Historique</span><h1>Matchs de l'année ${d?.year || ""}</h1><p class="lede">Tous les matchs de l'année civile : fin de la saison précédente depuis janvier, puis la saison en cours. Ce sont ces matchs que l'agent IA utilise pour ses analyses.</p></div></div>
-  ${leagueChips()}${errBox("yr" + S.league)}
-  ${!d ? skel(5) : `<div class="kpis">${kpi(s.played, "matchs joués", true)}${kpi(s.goalsAvg, "buts par match")}${kpi(s.o25Pct + " %", "plus de 2,5 buts")}${kpi(s.bttsPct + " %", "les deux marquent")}${kpi(s.homePct + " %", "victoires à domicile")}${kpi(s.drawPct + " %", "nuls")}${kpi(s.awayPct + " %", "victoires à l'extérieur")}${kpi(s.upcoming, "matchs à venir")}</div>
-  <div class="chips" role="group" aria-label="Mois"><button class="chip" data-ymonth="all" aria-pressed="${S.yMonth === "all"}">Tous</button>${months.map((mo) => `<button class="chip" data-ymonth="${mo}" aria-pressed="${S.yMonth === mo}">${new Date(mo + "-15T12:00:00Z").toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</button>`).join("")}</div>
-  ${Object.entries(groups).slice(0, 60).map(([day, ms]) => `<section class="league-block"><div class="league-head">${fmtLong(day)}<span class="n">${esc(ms[0].round || "")}</span></div>${ms.map((f) => matchRow(f)).join("")}</section>`).join("") || empty("Aucun match pour cette période.")}`}`;
-}
-
-/* ---------- Classements ---------- */
 function vClassements() {
-  const st = S.standings[S.league];
-  const mode = S.standMode;
-  const rows = st?.rows || [];
-  const n = rows.length;
-  const pick = (r) => (mode === "all" ? r : r[mode]);
-  const sorted = mode === "all" ? rows : [...rows].sort((a, b) => pick(b).pts - pick(a).pts || pick(b).diff - pick(a).diff);
-  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Classements</h1><p class="lede">${S.status?.fd ? "Saison complète." : `Calculés à partir des matchs enregistrés${S.status?.sync ? " depuis le " + sinceFr(S.status.sync.since) : ""}.`} Domicile et extérieur séparés pour repérer les équipes qui changent de visage.</p></div>
-  <div class="seg" role="group" aria-label="Type de classement">${[["all", "Général"], ["home", "Domicile"], ["away", "Extérieur"]].map(([k, l]) => `<button data-stand="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div></div>
-  ${leagueChips()}${S.status?.fd ? "" : syncNotice()}${errBox("st" + S.league)}
-  ${!st ? skel(6) : !n ? empty("Pas encore de match enregistré pour ce championnat.") : `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>#</th><th>Équipe</th><th class="num">J</th><th class="num">V</th><th class="num">N</th><th class="num">D</th><th class="num">Buts</th><th class="num">Diff</th><th class="num">Pts</th><th class="num">+2,5</th><th class="num">BTTS</th><th>Forme</th></tr></thead><tbody>
-  ${sorted.map((r, i) => { const x = pick(r); return `<tr class="clickable ${i < 4 && n > 10 ? "zone-ucl" : ""} ${i >= n - 3 && n > 10 ? "zone-down" : ""}" data-team="${r.team.id}"><td class="rank">${i + 1}</td><td class="team">${logo(r.team)}${esc(r.team.name)}</td><td class="num">${x.p}</td><td class="num">${x.w}</td><td class="num">${x.d}</td><td class="num">${x.l}</td><td class="num">${x.gf}:${x.ga}</td><td class="num">${x.diff > 0 ? "+" : ""}${x.diff}</td><td class="num"><b>${x.pts}</b></td><td class="num">${x.o25Pct}%</td><td class="num">${x.bttsPct}%</td><td>${form(r.form)}</td></tr>`; }).join("")}
-  </tbody></table></div></section>`}`;
+  const d = S.standings;
+  const head = '<div class="head"><div><span class="eyebrow">NBA</span><h1>Classement par conférence</h1></div></div>';
+  if (!d) return head + (errBox("standings") || skel());
+  const teams = d.teams || [];
+  return head + (d.message ? empty(d.message) : "") + [...new Set(teams.map(t => t.conference))].map(c =>
+    `<section class="card"><h2>${/east/i.test(c) ? "Est" : /west/i.test(c) ? "Ouest" : esc(c)}</h2>
+    <table><thead><tr><th>Équipe</th><th>V</th><th>D</th><th>%</th></tr></thead><tbody>
+    ${teams.filter(t => t.conference === c).map((t,i) => `<tr><td>${i+1}. ${esc(t.name)}</td><td>${t.wins ?? "–"}</td><td>${t.losses ?? "–"}</td><td>${t.pct == null ? "–" : (100*t.pct).toFixed(1)}</td></tr>`).join("")}
+    </tbody></table></section>`).join("");
 }
-
-/* ---------- Équipes ---------- */
-function vEquipes() {
-  const list = S.teams[S.league];
-  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Équipes</h1><p class="lede">Choisis une équipe : bilan domicile / extérieur, tendances de buts, statistiques de match et effectif complet.</p></div></div>
-  ${leagueChips()}${errBox("tm" + S.league)}
-  ${!list ? skel(3) : !list.length ? empty("Pas encore d'équipe enregistrée pour ce championnat.") : `<div class="tiles">${list.map((t) => `<button class="tile" data-team="${t.id}" type="button">${logo(t, "lg")}<span>${esc(t.name)}</span></button>`).join("")}</div>`}`;
-}
-function vEquipe() {
-  const t = S.team[S.param];
-  if (!t) return `<button class="back" data-back>‹ Retour</button>${errBox("team" + S.param)}${skel(5)}`;
-  const A = t.all, H = t.home, W = t.away, ms = t.matchStats;
-  const sq = t.squad || [];
-  const groups = {};
-  for (const p of sq) (groups[p.pos || "?"] ||= []).push(p);
-  return `<button class="back" data-back>‹ Retour</button>
-  <section class="hero">${logo(t.team, "xl")}<div style="flex:1;min-width:220px"><span class="eyebrow">Fiche équipe</span><h1>${esc(t.team.name)}</h1>
-    <div class="hero-meta">${form(t.form)}<span>${A.p} matchs analysés</span>${t.leagues.map((l) => `<span class="pill neutral">${esc(l.name)} · ${l.pts} pts</span>`).join("")}</div></div><button class="btn" data-aiteam="${S.param}" type="button">${I.spark}Analyse IA de l'équipe</button></section>
-  <div id="ai-team"></div>
-  <div class="kpis">${kpi(A.winPct + " %", "victoires", true)}${kpi(A.gfAvg, "buts marqués / match")}${kpi(A.gaAvg, "buts encaissés / match")}${kpi(A.o25Pct + " %", "matchs à +2,5 buts")}${kpi(A.bttsPct + " %", "les deux marquent")}${kpi(A.csPct + " %", "clean sheets")}</div>
-  ${t.year && t.year.matches > A.p ? `<section class="card"><div class="card-head"><h2>Toute l'année ${new Date().getFullYear()}</h2><span class="muted" style="font-size:.8rem">${t.year.matches} matchs, fin de saison précédente comprise</span></div><div class="kpis">${kpi(t.year.all.winPct + " %", "victoires", true)}${kpi(t.year.all.gfAvg, "buts marqués / match")}${kpi(t.year.all.gaAvg, "buts encaissés / match")}${kpi(t.year.all.o25Pct + " %", "+2,5 buts")}${kpi(t.year.all.bttsPct + " %", "les deux marquent")}${kpi(t.year.home.winPct + " % / " + t.year.away.winPct + " %", "victoires dom. / ext.")}</div></section>` : ""}
-  <div class="grid2">
-    <section class="card"><div class="card-head"><h2>Domicile vs extérieur</h2></div>
-    ${vsRows([["Matchs", H.p, W.p], ["Victoires", H.winPct, W.winPct, "%"], ["Nuls", H.drawPct, W.drawPct, "%"], ["Buts marqués / match", H.gfAvg, W.gfAvg], ["Buts encaissés / match", H.gaAvg, W.gaAvg], ["+2,5 buts", H.o25Pct, W.o25Pct, "%"], ["Les deux marquent", H.bttsPct, W.bttsPct, "%"], ["Clean sheets", H.csPct, W.csPct, "%"], ["Points", H.pts, W.pts]], "Domicile", "Extérieur")}</section>
-    <section class="card"><div class="card-head"><h2>Profil de jeu</h2><span class="muted" style="font-size:.8rem">Moyenne sur ${ms.matches} matchs détaillés${S.status?.sync?.limited ? " depuis le " + sinceFr(S.status.sync.since) : ""}</span></div>
-    ${ms.matches ? vsRows(STAT_FR.slice(0, 7).map(([k, l, u]) => [l, ms.for[k], ms.against[k], u]), t.team.name, "Adversaires") : `<p class="muted">Les statistiques de match (tirs, possession, xG) arrivent au fil de la synchronisation.</p>`}
-    <div class="row"><span>Mène à la pause : ${t.halfTime.lead} fois, gagne ${t.halfTime.leadWonPct} %</span><span>Mené à la pause : ${t.halfTime.behind} fois, ${t.halfTime.behindPts} pts récupérés</span></div></section>
-  </div>
-  <div class="grid2">
-    <section class="league-block"><div class="league-head">Derniers matchs</div>${t.recent.map((r) => `<button class="mrow" data-match="${r.id}" type="button"><div class="mtime">${fmtDay(r.date)}</div><div class="mteams"><div class="mteam">${logo(r.opp)}<span>${r.home ? "vs" : "à"} ${esc(r.opp.name)}</span></div><div class="dim" style="font-size:.74rem">${esc(r.league)}</div></div><div class="mscore">${form(r.res)}<span style="font-size:.85rem">${r.gf}-${r.ga}</span></div></button>`).join("") || `<div class="empty">Aucun match</div>`}</section>
-    <section class="league-block"><div class="league-head">Prochains matchs</div>${t.upcoming.map((r) => `<div class="mrow" style="cursor:default"><div class="mtime">${fmtDay(r.date)}<br>${fmtTime(r.date)}</div><div class="mteams"><div class="mteam">${logo(r.opp)}<span>${r.home ? "vs" : "à"} ${esc(r.opp.name)}</span></div><div class="dim" style="font-size:.74rem">${esc(r.league)}</div></div><div></div></div>`).join("") || `<div class="empty">Calendrier à venir après la prochaine synchronisation</div>`}</section>
-  </div>
-  <section class="card"><div class="card-head"><h2>Effectif</h2><span class="muted" style="font-size:.8rem">${sq.length} joueurs utilisés${S.status?.sync?.limited ? " depuis le " + sinceFr(S.status.sync.since) : ""} · note moyenne API-Football</span></div>
-  ${sq.length ? ["G", "D", "M", "F", "?"].filter((k) => groups[k]).map((k) => `<div style="display:grid;gap:10px"><h3 class="muted">${POS[k] || "Autres"}s</h3><div class="players">${groups[k].map((p) => `<button class="pcard" data-player="${t.apiTeamId ?? t.team.id}~${p.id}" type="button">${avatar(p)}<div style="min-width:0"><div class="pn">${esc(p.name)}</div><div class="ps">${p.all.matches} m · ${p.all.goals} b · ${p.all.assists} p</div></div>${rt(p.all.rating)}</button>`).join("")}</div></div>`).join("") : `<p class="muted">L'effectif apparaît dès que les détails des matchs sont synchronisés.</p>`}
-  </section>`;
-}
-
-/* ---------- Rapport IA du jour ---------- */
-function oddCell(label, odd, prob) {
-  return `<div class="oc"><span class="ol">${label}</span><b>${odd ? odd.toFixed(2) : "–"}</b>${prob != null ? `<small>nous : ${prob} %</small>` : ""}</div>`;
-}
-function vRapport() {
-  const r = S.report;
-  const head = (lede) => `<div class="head"><div><span class="eyebrow">${r ? fmtLong(r.date) : "Aujourd'hui"}</span><h1>Values foot</h1><p class="lede">${lede}</p></div></div>`;
-  if (!r) return head("Résumé de l'IA, values et matchs du jour.") + errBox("report") + skel(4);
-  const upAll = r.cards.filter((c) => !OVER.has(c.fixture.status));
-  const lf = leagueFilter(upAll, (c) => c.fixture);
-  const upcoming = upAll.filter(lf.keep);
-  const values = upcoming.flatMap((c) => c.values.map((v) => ({ ...v, c }))).sort((a, b) => b.edge - a.edge);
-  const tv = []; // les values tennis restent dans la partie tennis
-  const nVal = values.length + tv.length;
-  return head(`Résumé écrit par l'IA, values repérées et matchs du jour. ${r.summaryAt ? `Mis à jour à ${fmtTime(r.summaryAt)}.` : ""}`) + `
-  <div class="kpis">${kpi(upAll.length, "matchs de foot à venir", true)}${kpi(nVal, nVal > 1 ? "values repérées" : "value repérée")}<a class="kpi kpi-link" href="#proposes"><b>Paris</b><span>Nos paris proposés →</span></a><a class="kpi kpi-link" href="#alertes"><b>${(S.alerts || []).length}</b><span>alertes aujourd'hui →</span></a></div>
-  ${S.push && S.push !== "on" ? `<a class="notice push" href="#alertes" style="text-decoration:none;color:inherit"><div><b>Reçois les values et les alertes sur ton téléphone</b>, même site fermé.</div><span class="btn ghost">Activer →</span></a>` : ""}
-  ${r.summary ? `<details class="ai-details" open><summary>${I.spark}Le résumé de l'IA</summary>${aiBox(md(r.summary))}</details>` : `<div class="notice"><div><b>L'IA rédige le résumé du jour.</b> Il apparaît dès que les cotes des matchs sont disponibles.</div></div>`}
-  <section class="card"><div class="card-head"><h2>Values du jour</h2><span class="muted" style="font-size:.8rem">Seulement les écarts nets sur des issues plausibles</span></div>
-  ${nVal ? `<div class="vals">${values.map((v) => `<button class="val" data-match="${v.c.fixture.id}" type="button"><div><b>${esc(v.market)}</b><div class="muted" style="font-size:.78rem">${esc(v.c.fixture.home.name)} – ${esc(v.c.fixture.away.name)} · ${esc(v.c.fixture.leagueName)} · ${fmtTime(v.c.fixture.date)}</div></div><div class="val-n"><span class="odds-big">${v.odd.toFixed(2)}</span><small>nos chances ${v.prob} % · la cote dit ${v.implied} %</small></div><span class="pill safe">+${v.edge} %</span></button>`).join("")}${tv.map((v) => `<button class="val" type="button" data-tour-of="atp" data-tduel="${esc(v.side === 1 ? v.p1 : v.p2)},${esc(v.side === 1 ? v.p2 : v.p1)},${esc(v.s)}"><div><b>Victoire ${esc(v.player)}</b><div class="muted" style="font-size:.78rem">Tennis · face à ${esc(v.opp)} · ${esc(v.t)}</div></div><div class="val-n"><span class="odds-big">${v.odd.toFixed(2)}</span><small>nos chances ${v.prob} % · la cote dit ${Math.round(100 / v.odd)} %</small></div><span class="pill safe">+${v.ev} %</span></button>`).join("")}</div>`
-  : `<p class="muted">Rien d'assez intéressant pour l'instant${upcoming.some((c) => c.odds) ? "" : " (les cotes arrivent au fil de la journée)"}. Pas de value, pas de pari : c'est voulu.</p>`}
-  <p class="dim" style="font-size:.76rem">Une value = la cote paie au moins 5 % de plus que nos chances, sur une issue qui a au moins 35 % de chances (cote 4 maximum). Ce n'est jamais une certitude.</p></section>
-  ${lf.chips}
-  ${upcoming.length ? `<h2>Matchs du jour</h2><div class="grid2">${upcoming.map(reportCard).join("")}</div>` : empty("Pas de match à venir aujourd'hui dans les championnats suivis.")}
-  <p class="dim" style="font-size:.78rem">Estimations statistiques, pas des conseils de mise. Jouer comporte des risques : endettement, isolement, dépendance. 09 74 75 13 13.</p>`;
-}
-function reportCard(c) {
-  const f = c.fixture, m = c.model, o = c.odds;
-  return `<section class="card"><div class="mcard-top"><div class="t">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="sc" style="font-size:1rem">${LIVE.has(f.status) ? `<span class="live">${f.elapsed ?? ""}'</span>` : fmtTime(f.date)}<small>${esc(f.leagueName)}</small></div><div class="t a"><span>${esc(f.away.name)}</span>${logo(f.away)}</div></div>
-  <div class="odds-grid">${oddCell("1", o?.home, m?.home)}${oddCell("N", o?.draw, m?.draw)}${oddCell("2", o?.away, m?.away)}${oddCell("+2,5", o?.over25, m?.over25)}${oddCell("Les 2 marquent", o?.bttsYes, m?.bttsYes)}</div>
-  ${c.values.length ? `<div class="chips" style="flex-wrap:wrap">${c.values.map((v) => `<span class="pill safe">Value : ${esc(v.market)} à ${v.odd.toFixed(2)} (+${v.edge} %)</span>`).join("")}</div>` : `<div class="dim" style="font-size:.78rem">${o ? "Pas de value sur ce match." : "Cotes pas encore disponibles."}</div>`}
-  <details class="ai-details"><summary>Détails : buteurs${c.ai ? " et analyse de l'IA" : ""}</summary>
-  <div class="row" style="font-size:.76rem"><span>${o ? `Cotes ${esc(o.bookmaker)}` : ""}</span><span>${m ? `Buts attendus ${String(m.xgHome).replace(".", ",")} – ${String(m.xgAway).replace(".", ",")}` : "Pas assez de matchs pour le modèle"}</span></div>
-  ${c.picks.length ? `<h3 style="margin:8px 0">Buteurs avec des chances</h3>${c.picks.slice(0, 3).map((p) => `<div class="pick" style="margin-bottom:8px"><div class="pick-head">${avatar(p, "head")}<div style="min-width:0"><div style="font-weight:800">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.team.name)}${p.odd ? ` · cote ${p.odd.toFixed(2)}` : ""}</div></div><div class="pick-prob"><b>${p.prob} %</b><span class="pill ${{ solide: "safe", moyen: "medium", faible: "fun" }[p.level]}">${p.level}</span></div></div><ul>${p.reasons.slice(0, 3).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}` : ""}
-  ${c.ai ? aiBox(md(c.ai)) : `<div id="ai-rp-${f.id}"><button class="btn ghost" data-aimatch="${f.id}" data-aitarget="ai-rp-${f.id}" type="button">${I.spark}Analyse IA du match</button></div>`}
-  </details></section>`;
-}
-
 /* ---------- Agent IA ---------- */
 function md(t) {
   const lines = esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split(/\n/);
@@ -564,88 +335,6 @@ async function aiRun(payload, target) {
     if (el.isConnected) el.innerHTML = aiBox(md(r.text));
   } catch (e) { if (el.isConnected) el.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
 }
-/* ---------- Qui mettre buteur ---------- */
-function vButeurs() {
-  const d = S.scorers[S.scWhen];
-  const t = S.top[S.league];
-  const lvl = { solide: "safe", moyen: "medium", faible: "fun" };
-  return `<div class="head"><div><span class="eyebrow">Analyse buteurs</span><h1>Qui mettre buteur</h1><p class="lede">Pour chaque match à venir, les joueurs les plus susceptibles de marquer, avec les chiffres qui justifient le choix : buts et tirs par 90 minutes, temps de jeu, attaque de son équipe et défense adverse au même lieu.</p></div>
-  <div class="seg" role="group" aria-label="Jour">${[["today", "Aujourd'hui"], ["tomorrow", "Demain"]].map(([k, l]) => `<button data-scwhen="${k}" aria-pressed="${S.scWhen === k}">${l}</button>`).join("")}</div></div>
-  <div class="notice"><div><b>Estimation de notre modèle, pas une certitude.</b> La fiabilité dépend du nombre de matchs analysés pour le joueur : <span class="pill safe">solide</span> 6 matchs et plus, <span class="pill medium">moyen</span> 3 à 5, <span class="pill fun">faible</span> moins de 3.</div></div>
-  ${errBox("sc" + S.scWhen)}
-  ${!d ? skel(3) : !d.matches.length ? empty(`Pas de match à venir ${S.scWhen === "today" ? "aujourd'hui" : "demain"} dans les championnats suivis.`) : `<div class="grid2">${d.matches.map((m) => { const f = m.fixture; return `<section class="card"><div class="mcard-top"><div class="t">${logo(f.home)}<span>${esc(f.home.name)}</span></div><div class="sc" style="font-size:1rem">${fmtTime(f.date)}<small>${esc(f.leagueName)}</small></div><div class="t a"><span>${esc(f.away.name)}</span>${logo(f.away)}</div></div>
-    <div id="ai-sc-${f.id}"><button class="btn ghost" data-aimatch="${f.id}" data-aitarget="ai-sc-${f.id}" type="button">${I.spark}Analyse IA du match</button></div>
-    ${m.picks.length ? m.picks.slice(0, 5).map((p) => `<div class="pick"><div class="pick-head">${avatar(p, "head")}<div style="min-width:0"><div style="font-weight:800">${esc(p.name)}</div><div class="muted" style="font-size:.76rem">${esc(p.team.name)} · ${esc(POS[p.pos] || "")}</div></div><div class="pick-prob"><b>${p.prob} %</b><span class="pill ${lvl[p.level]}">${p.level}</span></div></div><ul>${p.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>`).join("") : `<p class="muted">${esc(m.note || "Pas assez de données sur les joueurs de ce match pour l'instant.")}</p>`}</section>`; }).join("")}</div>`}
-  <div class="head" style="margin-top:12px"><div><span class="eyebrow">Saison</span><h2 style="font-size:1.8rem">Meilleurs buteurs</h2></div></div>
-  ${leagueChips()}${errBox("top" + S.league)}
-  ${!t ? skel(2) : t.season?.length ? `<section class="card flush"><div class="tablewrap"><table><thead><tr><th>#</th><th>Joueur</th><th>Club</th><th class="num">Buts</th><th class="num">Passes</th><th class="num">Péno</th><th class="num">Matchs</th><th class="num">Buts / match</th></tr></thead><tbody>${t.season.map((x, i) => `<tr><td class="rank">${i + 1}</td><td><span class="who">${avatar(x)}<span><b>${esc(x.name)}</b> <span class="dim">${esc(x.nationality)}</span></span></span></td><td class="team">${logo(x.team)}${esc(x.team.name)}</td><td class="num"><b style="color:var(--gold)">${x.goals}</b></td><td class="num">${x.assists ?? "–"}</td><td class="num">${x.penalties ?? "–"}</td><td class="num">${x.played ?? "–"}</td><td class="num">${x.played ? (x.goals / x.played).toFixed(2) : "–"}</td></tr>`).join("")}</tbody></table></div></section>`
-    : `<section class="card"><div class="card-head"><h3>Buteurs ${S.status?.sync?.limited ? "depuis le " + sinceFr(S.status.sync.since) : ""}</h3></div>${t.scorers?.length ? t.scorers.map((p, i) => `<div class="leader" data-player="${p.team.id}~${p.id}"><span class="dim mono">${i + 1}</span>${avatar(p)}<div style="min-width:0"><div style="font-weight:700">${esc(p.name)}</div><div class="sub">${esc(p.team.name)} · ${p.matches} m · ${p.assists} p</div></div><span class="val">${p.value}</span></div>`).join("") : `<p class="muted">Données en cours de construction.</p>`}<p class="dim" style="font-size:.78rem">Le classement officiel des buteurs de toute la saison n'est pas inclus dans les sources gratuites : ce tableau est calculé à partir des matchs analysés par le site.</p></section>`}`;
-}
-
-/* ---------- Joueurs ---------- */
-function vJoueurs() {
-  const t = S.top[S.league];
-  const block = (title, list, unit, fmt = (v) => v) => `<section class="card"><div class="card-head"><h2>${title}</h2></div>${list?.length ? list.map((p, i) => `<div class="leader" data-player="${p.team.id}~${p.id}"><span class="dim mono">${i + 1}</span>${avatar(p)}<div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</div><div class="sub">${p.team.logo && S.me.showMedia ? `<img src="${esc(p.team.logo)}" alt="">` : ""}${esc(p.team.name)} · ${p.matches} m</div></div><span class="val">${fmt(p.value)}${unit}</span></div>`).join("") : `<p class="muted">Données en cours de construction.</p>`}</section>`;
-  return `<div class="head"><div><span class="eyebrow">Football</span><h1>Joueurs</h1><p class="lede">Meilleurs buteurs, passeurs et joueurs les mieux notés du championnat. Clique sur un joueur pour son analyse domicile / extérieur.</p></div></div>
-  ${leagueChips()}${syncNotice()}${errBox("top" + S.league)}
-  ${!t ? skel(4) : `<div class="grid2">${block("Buteurs", t.scorers, "")}${block("Passeurs", t.assists, "")}${block("Buts + passes", t.contributions, "")}${block("Meilleures notes", t.rating, "", (v) => Number(v).toFixed(2))}</div>`}`;
-}
-async function openPlayer(teamId, playerId) {
-  openModal(skel(3));
-  try {
-    S.squads ||= {};
-    if (!S.squads[teamId]) S.squads[teamId] = await api(`/api/football?r=squad&id=${teamId}`);
-    const t = S.squads[teamId];
-    const p = t.squad.find((x) => String(x.id) === String(playerId));
-    if (!p) return openModal(empty("Joueur introuvable dans les matchs enregistrés."));
-    const a = p.all, h = p.home, w = p.away;
-    openModal(`<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${avatar(p, "lg")}<div><span class="eyebrow">${esc(POS[p.pos] || "")} · ${esc(t.team.name)}</span><h2 style="font-size:2rem">${esc(p.name)}</h2><div class="hero-meta">${rt(a.rating)}<span>${a.matches} matchs · ${a.starts} titularisations · ${a.minutes} min</span></div></div></div>
-    <div class="kpis">${kpi(a.goals, "buts", true)}${kpi(a.assists, "passes déc.")}${kpi(a.per90, "B+P / 90 min")}${kpi(a.shots ? `${a.shotsOn}/${a.shots}` : "–", "tirs cadrés")}${kpi(a.keyPasses, "passes clés")}${kpi(a.duelsPct + " %", "duels gagnés")}${kpi(a.winPct + " %", "victoires quand il joue")}${kpi(a.yellow + " / " + a.red, "cartons J / R")}</div>
-    <div><h3 style="margin-bottom:12px">Domicile vs extérieur</h3>${vsRows([["Matchs", h.matches, w.matches], ["Buts", h.goals, w.goals], ["Passes déc.", h.assists, w.assists], ["Note moyenne", h.rating, w.rating], ["Victoires de l'équipe", h.winPct, w.winPct, "%"], ["Tirs", h.shots, w.shots]], "Domicile", "Extérieur")}</div>
-    <div><h3 style="margin-bottom:8px">Forme récente (notes)</h3>${spark(p.last.slice().reverse().map((l) => l.rating))}
-    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Adversaire</th><th class="num">Min</th><th class="num">B</th><th class="num">P</th><th class="num">Note</th></tr></thead><tbody>${p.last.map((l) => `<tr><td class="mono">${fmtDay(l.date)}</td><td>${l.home ? "vs" : "à"} ${esc(l.opp)} ${form(l.res)}</td><td class="num">${l.min}</td><td class="num">${l.g}</td><td class="num">${l.a}</td><td class="num">${l.rating ?? "–"}</td></tr>`).join("")}</tbody></table></div></div>`);
-  } catch (e) { openModal(`<div class="errbox">${esc(e.message)}</div>`); }
-}
-
-/* ---------- Détail d'un match ---------- */
-async function openMatch(id) {
-  const local = [...(S.live?.fixtures || []), ...(S.day?.matches || [])].find((f) => String(f.id) === String(id));
-  if (local) openModal(matchHtml(local, null, true));
-  else openModal(skel(3));
-  try {
-    const r = await api(`/api/football?r=match&id=${id}`);
-    S.sheet = { id, live: !!r.live, refresh: r.refresh }; lastSheet = Date.now();
-    openModal(matchHtml(r.fixture, r.details));
-  } catch (e) {
-    if (!local) openModal(`<div class="errbox">${esc(e.message)}</div>`);
-  }
-}
-async function refreshSheet() {
-  try { const r = await api(`/api/football?r=match&id=${S.sheet.id}`); S.sheet.live = !!r.live; if (!$("#modal").hidden) $("#modal-body").innerHTML = matchHtml(r.fixture, r.details); } catch {}
-}
-function lineupsHtml(f, d) {
-  if (!d?.lineups?.length) return "";
-  const side = (l, t) => `<div><h4 style="margin-bottom:6px">${esc(t.name)} <span class="dim mono">${esc(l.formation)}</span></h4><ol class="xi">${l.xi.map((p) => `<li><span class="mono dim">${p.num ?? ""}</span> ${esc(p.n)}</li>`).join("")}</ol>${l.coach ? `<div class="dim" style="font-size:.76rem;margin-top:6px">Entraîneur : ${esc(l.coach)}</div>` : ""}</div>`;
-  const h = d.lineups.find((l) => l.team === f.home.id), a = d.lineups.find((l) => l.team === f.away.id);
-  return h && a ? `<div><h3 style="margin-bottom:10px">Compositions</h3><div class="grid2">${side(h, f.home)}${side(a, f.away)}</div></div>` : "";
-}
-function matchHtml(f, d, loading) {
-  const live = LIVE.has(f.status);
-  const st = d?.stats, H = st?.[f.home.id] || {}, A = st?.[f.away.id] || {};
-  const goals = d ? (d.events?.length ? d.events.filter((e) => e.type === "Goal" || (e.type === "Card" && e.detail === "Red Card")) : (d.scorers || []).map((s) => ({ ...s, type: "Goal" }))) : [];
-  goals.sort((x, y) => (x.min || 0) - (y.min || 0));
-  const top = d?.players?.filter((p) => p.rating).sort((a, b) => b.rating - a.rating).slice(0, 6) || [];
-  return `<div class="eyebrow" style="text-align:center">${esc(f.leagueName)} · ${fmtLong(f.date)} · ${fmtTime(f.date)}</div>
-  <div class="match-hero"><div class="tm">${logo(f.home, "lg")}${esc(f.home.name)}</div><div><div class="big" style="${live ? "color:var(--live)" : ""}">${f.gh ?? "–"} - ${f.ga ?? "–"}</div><div class="muted" style="margin-top:6px">${live ? `<span class="pill live">${f.status === "HT" ? "Mi-temps" : (f.elapsed ?? "") + "'"}</span>` : OVER.has(f.status) ? "Terminé" : "À venir"}${f.hth != null && OVER.has(f.status) ? ` · MT ${f.hth}-${f.hta}` : ""}</div></div><div class="tm">${logo(f.away, "lg")}${esc(f.away.name)}</div></div>
-  ${goals.length ? `<div class="timeline">${goals.map((g) => { const home = g.team === f.home.id; const txt = `${g.type === "Card" ? "🟥 " : ""}${esc(g.player)}${g.goals > 1 ? " ×" + g.goals : ""}${g.detail === "Penalty" ? " (pén.)" : g.detail === "Own Goal" ? " (csc)" : ""}`; return `<div class="tl"><div class="h">${home ? txt : ""}</div><div class="m">${g.min ? g.min + "'" : "⚽"}</div><div class="a">${home ? "" : txt}</div></div>`; }).join("")}</div>` : ""}
-  ${st ? vsRows(STAT_FR.map(([k, l, u]) => [l, H[k], A[k], u]), f.home.name, f.away.name) : loading ? "" : OVER.has(f.status) ? `<p class="muted" style="text-align:center">Statistiques détaillées pas encore disponibles pour ce match.</p>` : ""}
-  ${f.liveOdds ? `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Cotes en direct</b><span class="pill live">live</span></div>${oddsMini({ ...f, odds: null })}<p class="dim" style="font-size:.74rem;margin-top:6px">Cotes indicatives, elles bougent à chaque action : vérifie chez ton bookmaker.</p></div>` : ""}
-  ${lineupsHtml(f, d)}
-  ${top.length ? `<div><h3 style="margin-bottom:10px">Meilleurs joueurs</h3><div class="players">${top.map((p) => `<button class="pcard" data-player="${p.team}~${p.id}" type="button">${avatar(p)}<div style="min-width:0"><div class="pn">${esc(p.name)}</div><div class="ps">${p.g ? p.g + " b " : ""}${p.a ? p.a + " p " : ""}${p.min} min</div></div>${rt(p.rating)}</button>`).join("")}</div></div>` : ""}
-  ${String(f.id).startsWith("fd") ? "" : `<div id="ai-match"><button class="btn" data-aimatch="${f.id}" type="button">${I.spark}Analyse IA du match</button></div>`}
-  ${f.venue ? `<p class="dim" style="text-align:center;font-size:.8rem">${esc(f.venue)}${f.referee ? " · Arbitre : " + esc(f.referee) : ""}</p>` : ""}`;
-}
-
 /* ---------- Tennis ---------- */
 function vTennis() {
   const [, id] = (S.param || "").split("~");
@@ -665,9 +354,9 @@ function vTennis() {
   <div class="subtabs" role="group" aria-label="Sections tennis">${tabs.map(([k, l, n]) => `<button type="button" data-ttab="${k}" aria-pressed="${tab === k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
   ${errBox("tn" + S.tour)}
   ${d?.manual ? `<div class="notice"><div><b>Fiches saisies par les admins.</b> La source automatique ne répond pas pour l'instant.</div></div>` : ""}
-  ${d && !d.manual && !d.matchesTier ? `<div class="notice"><div><b>Classement officiel uniquement pour l'instant.</b> Les matchs du jour, les résultats de la saison, les duels et les values tennis s'activent automatiquement avec l'abonnement BALLDONTLIE qui inclut les matchs : il suffit de mettre la nouvelle clé dans Netlify.</div></div>` : ""}
+  ${d && !d.manual && !d.matchesTier ? empty("Classement seul disponible. Les scores sont momentanément indisponibles.") : ""}
   ${d?.engine && !d.goat ? `<div class="notice"><div><b>Stats au service et au retour non disponibles avec la formule actuelle.</b> Elles s'activent avec la formule GOAT de BALLDONTLIE. En attendant, les probabilités reposent sur le classement Elo.</div></div>` : ""}
-  ${d?.matchesTier && !d.seasonComplete ? `<div class="notice"><div><b>Chargement de la saison 2026 : ${d.matchesCount} matchs récupérés${d.progress ? ` (${Math.round((d.progress.done / d.progress.total) * 100)} %)` : ""}.</b> Le site récupère tout seul la saison complète, les stats s'affinent au fil du chargement.</div></div>` : ""}
+  ${d?.matchesTier && !d.seasonComplete ? `<div class="notice"><div><b>Chargement de la saison : ${d.matchesCount} matchs récupérés${d.progress ? ` (${Math.round((d.progress.done / d.progress.total) * 100)} %)` : ""}.</b> Le site récupère tout seul la saison complète, les stats s'affinent au fil du chargement.</div></div>` : ""}
   ${!d ? skel(4) : tab === "jour" ? `${d.today?.length ? tennisToday(d.today) : empty("Pas de match aujourd'hui dans les tournois suivis.")}${d.tournaments?.length ? tournamentsHtml(d.tournaments) : ""}<a class="btn ghost" href="#tournois">Tous les tournois et leurs tableaux →</a>`
   : tab === "duel" ? `<section class="card" id="duel-card"><div class="card-head"><h2>${h ? `${esc(h.a.name)} – ${esc(h.b.name)}` : "Duel"}</h2><span class="muted" style="font-size:.8rem">${h ? "Clique sur un nom pour la fiche du joueur" : "Compare deux joueurs sur une surface"}</span></div>
   <${h ? 'details class="ai-details"><summary>Changer de joueurs ou de surface</summary' : "div"}><form class="grid" id="f-h2h"><label for="h2h-a">Joueur 1<select id="h2h-a" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-b">Joueur 2<select id="h2h-b" required><option value="">Choisir…</option>${opts}</select></label><label for="h2h-s">Surface<select id="h2h-s">${["Hard", "Clay", "Grass"].map((k) => `<option value="${k}" ${(S.h2h.s || "Hard") === k ? "selected" : ""}>${SURF_FR[k]}</option>`).join("")}</select></label><div><button class="btn" type="submit">Comparer</button></div></form></${h ? "details" : "div"}>
@@ -686,7 +375,7 @@ function valuesHtml(vals, compact) {
 function valuesPage(d) {
   if (!d.oddsOn) return `<div class="notice"><div><b>Les values tennis ont besoin des cotes.</b> Aucune source gratuite sans inscription ne donne les cotes tennis. The Odds API les donne gratuitement (500 crédits par mois) : crée un compte sur the-odds-api.com, puis ajoute la clé dans Netlify sous le nom <b>ODDS_API_KEY</b>. Le site s'occupe du reste.</div></div>`;
   return `${d.values?.length ? valuesHtml(d.values, false) : empty("Aucune value pour l'instant.", "Une value apparaît quand notre estimation × la cote dépasse 1,05 sur un match à venir. Pas de value = pas de pari.")}
-  <div class="notice"><div><b>Comment lire une value.</b> On compare nos chances (60 % modèle Elo de la saison, 40 % marché) à ce que paie la cote. Une value n'est pas une certitude : elle n'a de sens que répétée sur beaucoup de paris. Cotes relevées ${d.oddsAt ? "à " + new Date(d.oddsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "toutes les 3 heures"}, à vérifier chez ton bookmaker.</div></div>`;
+  <div class="notice"><div><b>Comment lire une value.</b> On compare nos chances (60 % modèle Elo de la saison, 40 % marché) à ce que paie la cote. Une value n'est pas une certitude : elle n'a de sens que répétée sur beaucoup de paris. Cotes relevées ${d.oddsAt ? "à " + new Date(d.oddsAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "plusieurs fois par jour"}, à vérifier chez ton bookmaker.</div></div>`;
 }
 function tennisRowFn() {
   const tag = (t) => "#" + String(t || "").replace(/^(bybit|nitto|rolex|mutua|bnp paribas|western & southern|national bank|hsbc|cinch|terra wortmann|libema|rothesay|lexus|boss|gonet|mubadala|abierto|open de)\s+/i, "").replace(/[^\p{L}\p{N}]+/gu, "");
@@ -904,13 +593,13 @@ const CAT_INFO = {
   medium: ["Fun", "Cote de 1,70 à 2,79", "Paris vérifiés, souvent en combiné", "Mise 0,75 à 1 %"],
   fun: ["Ultra fun", "Cote de 2,80 et plus", "Combinés et échelles vérifiés", "Mise 0,2 à 0,75 %"],
 };
-const FAM = { foot: "Foot", buteur: "Buteur", tennis: "Tennis", aces: "Aces" };
+const FAM = { nba: "NBA", tennis: "Tennis", aces: "Aces" };
 const pct = (x) => String(x).replace(".", ",") + " %";
 const oddTxt = (o, known) => known ? "@" + Number(o).toFixed(2) : "cote mini " + Number(o).toFixed(2);
 function propRow(p) {
   if (!p.legs) return "";
   const mark = (st) => st === "won" ? ' <span class="st-won">✅</span>' : st === "lost" ? ' <span class="st-lost">✖️</span>' : st === "void" ? ' <span class="dim">(annulé)</span>' : "";
-  const sport = [...new Set(p.legs.map((l) => l.sport))].map((x) => x === "Tennis" ? "#Tennis 🎾" : "#Foot ⚽").join(" ");
+  const sport = [...new Set(p.legs.map((l) => l.sport))].map((x) => x === "Tennis" ? "#Tennis 🎾" : "#NBA 🏀").join(" ");
   const where = [...new Set(p.legs.map((l) => l.league).filter(Boolean))].slice(0, 2).join(" · ");
   const book = (l) => l.book ? ` – ${esc(l.book)}` : "";
   let lines;
@@ -923,62 +612,24 @@ function propRow(p) {
   <div class="ptip-match">${esc([...new Set(p.legs.map((l) => l.match))].join(" · "))}</div>
   <ul class="plines">${lines}</ul>
   <p class="pwhy">${esc(why)}</p>
-  <div class="ptip-foot"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · ${p.confiance === "chiffres" ? "publié sur les chiffres" : p.confiance === "prudence" ? "avis partagé, petite mise" : "vérifié par l'analyse complète"}${p.ev >= 1.02 ? ` · <span class="pill safe">Value +${Math.round((p.ev - 1) * 100)} %</span>` : ""}</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
+  <div class="ptip-bottom"><span class="dim">${p.prob} % de chances${p.ladder ? " (1er palier)" : ""} · ${p.confiance === "chiffres" ? "publié sur les chiffres" : p.confiance === "prudence" ? "avis partagé, petite mise" : "vérifié par l'analyse complète"}${p.ev >= 1.02 ? ` · <span class="pill safe">Value +${Math.round((p.ev - 1) * 100)} %</span>` : ""}</span><button class="btn ghost copybet" type="button" data-copy="${esc(copy)}">Copier</button></div>
   <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
   const d = S.prop, s = d?.summary;
   const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede"><b>Un pari par match</b> : pour chaque rencontre du jour, le meilleur pari parmi tous les marchés (vainqueur, sets, jeux, handicaps, tie-break, aces, buts, buteurs).</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Au plus un pari par match, selon les cotes et les statistiques disponibles.</p></div></div>
+  ${pushBox()}${errBox("prop")}${d?.message ? empty(d.message) : ""}
   <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
   <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
-    <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
-    <li><b>Tennis :</b> niveau de chaque joueur par surface, service et retour face à cet adversaire précis, fatigue dans le tournoi, style de jeu et bilan face à ce style, moyenne d'aces.</li>
-    <li><b>Les cotes :</b> chaque pari a une vraie cote chez un bookmaker français agréé (la meilleure qu'on trouve). On la compare à nos chances et au <b>consensus de dizaines de bookmakers</b> (marge retirée, Pinnacle en référence) : on ne publie que si la cote est supérieure à notre estimation. <span class="pill safe">Value</span> = la cote dépasse notre estimation d'au moins 2 %.</li>
-    <li><b>Un pari par match :</b> on passe en revue tous les marchés de la rencontre et on garde le mieux payé par rapport à nos chances (55 à 88 % de chances, cote de 1,30 à 2,80). Jamais deux paris sur le même match.</li>
-    <li><b>« Cote mini » :</b> quand on n'a pas de cote française pour ce marché, on indique la cote minimale en dessous de laquelle le pari ne correspond plus à notre estimation.</li>
-    <li><b>Trêve internationale :</b> pour les matchs de sélections (Ligue des nations…), sans stats de saison, on s'appuie sur le consensus du marché et la meilleure cote française.</li>
-    <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
+    <li><b>NBA</b> · Vainqueur, handicap et total de points, prolongations comprises. La projection croise les points marqués et encaissés par match après cinq rencontres par équipe. Une ligne atteinte exactement est remboursée.</li>
+    <li><b>Tennis</b> · Niveau Elo, surface et, selon les sources, statistiques de service et de retour.</li>
+    <li>Nous comparons la cote française à une estimation qui combine le modèle et les probabilités du marché hors marge. Les analyses sans IA sont signalées.</li>
     <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
   </ul></details>
   ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises indicatives")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bilan cumulé (en % d'unité)")}${s.cote_moyenne ? kpi(String(s.cote_moyenne).replace(".", ","), "cote moyenne") : ""}${s.forme ? kpi(s.forme.split("").map((x) => (x === "V" ? "✅" : "✖️")).join(""), "10 derniers paris") : ""}</div>` : ""}${errBox("prop")}${pushBox()}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Un pari n'est publié que s'il passe la vérification complète.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
-}
-const CAT_RANGE = { safe: [0, 1.7], medium: [1.7, 2.8], fun: [2.8, 1e9] };
-const propOdd = (p) => (p.ladder ? Math.max(...p.legs.map((l) => l.odd || l.fair)) : p.odd || p.fair);
-const propCat = (p) => Object.entries(CAT_RANGE).find(([, [a, b]]) => propOdd(p) >= a && propOdd(p) < b)?.[0];
-function vParis() {
-  if (!CAT_RANGE[S.cat]) S.cat = "safe";
-  const props = (S.prop?.today?.list || []).filter((p) => p.legs);
-  const mine = props.filter((p) => propCat(p) === S.cat);
-  const manual = (S.bets || []).filter((b) => b.status === "pending" && b.cat === S.cat && b.author !== "Agent IA");
-  const count = (k) => props.filter((p) => propCat(p) === k && p.status === "pending").length;
-  const head = `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Safe · Fun · Ultra fun</h1><p class="lede">Uniquement des paris <b>sûrs sur le papier</b>, vérifiés par l'analyse complète avant publication, rangés selon leur cote. Pas de pari vérifié dans une catégorie = rien ce jour-là dans cette catégorie.</p></div></div>
-  <div class="catgrid" role="group" aria-label="Type de pari">${Object.entries(CAT_INFO).map(([k, [l, odds, rule, u]]) => `<button type="button" class="catcard ${k}" data-cat="${k}" aria-pressed="${k === S.cat}"><span class="pill ${k}">${l}</span><b>${odds}</b><span class="muted">${rule}</span><span class="dim">${u}${S.prop ? ` · ${count(k)} en cours` : ""}</span></button>`).join("")}</div>${errBox("prop")}`;
-  return head + `${!S.prop ? skel(3) : !mine.length && !manual.length ? empty(`Pas de pari ${LABEL[S.cat]} vérifié aujourd'hui.`, "Les paris arrivent dès qu'un pari passe la vérification complète. On ne publie rien à la légère.") : ""}
-  <div class="tips">${mine.map(propRow).join("")}${manual.map(tipCard).join("")}</div>`;
-}
-function mpRow(p) {
-  const st = p.status === "pending" ? "" : `<span class="${STATUS[p.status][1]}">${STATUS[p.status][0]}${p.result ? " · " + esc(p.result) : ""}</span>`;
-  return `<div class="mprow"><div style="min-width:0"><div class="dim" style="font-size:.74rem">${esc(p.sport)} · ${esc(p.league || "")} · ${p.sport === "Tennis" ? esc(p.round || "") : p.kickoff ? fmtDay(p.kickoff) + " " + fmtTime(p.kickoff) : ""}</div><b>${esc(p.match)}</b><div>${esc(p.market)}</div></div>
-  <div class="mpnums"><span class="odds">${Number(p.odd).toFixed(2)}</span><span class="dim" style="font-size:.76rem">${p.prob} % · cote ${Math.round(100 / p.odd)} %</span>${p.value ? `<span class="pill safe">Value +${String(p.ev).replace(".", ",")} %</span>` : `<span class="pill neutral">Lecture du modèle</span>`}${st}</div>
-  <button class="btn ghost copybet" type="button" data-copy="${esc(`${p.match} : ${p.market} @ ${Number(p.odd).toFixed(2)}`)}">Copier</button></div>`;
-}
-function matchPicksHtml() {
-  const d = S.mp;
-  if (!d) return skel(3);
-  const s = d.summary;
-  const today = d.today?.picks || [], yest = d.yesterday?.picks || [];
-  return `${s?.all?.paris ? `<div class="kpis">${kpi(s.all.paris, "paris du match réglés", true)}${kpi(s.all.reussite + " %", "réussite")}${kpi((s.all.roi > 0 ? "+" : "") + String(s.all.roi).replace(".", ",") + " %", "rendement (1 unité par pari)")}${s.value?.paris ? kpi((s.value.roi > 0 ? "+" : "") + String(s.value.roi).replace(".", ",") + " %", `rendement des values (${s.value.paris})`) : ""}</div>` : ""}
-  <div class="notice"><div><b>Le pari de chaque match.</b> Pour chaque match avec des cotes, l'agent retient le pari où l'écart entre la cote et notre estimation est le plus grand. <span class="pill safe">Value</span> : la cote est plus haute que notre estimation. <span class="pill neutral">Lecture du modèle</span> : pas d'écart net, c'est le scénario le plus cohérent avec les chiffres. Aucun n'est une certitude.</div></div>
-  <section class="card"><div class="card-head"><h2>Aujourd'hui</h2><span class="muted" style="font-size:.8rem">${today.length} paris</span></div>${today.length ? today.map(mpRow).join("") : `<p class="muted">Les paris arrivent dès que les cotes des matchs sont publiées.</p>`}</section>
-  ${yest.length ? `<section class="card"><div class="card-head"><h2>Hier</h2></div>${yest.map(mpRow).join("")}</section>` : ""}`;
-}
-function alertRow(a) {
-  const isVal = a.kind === "value";
-  return `<div class="alert-row ${isVal ? "is-value" : ""}"><div class="dim" style="font-size:.74rem">${new Date(a.t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · ${esc(a.sport)} · ${esc(a.league || "")}${a.minute ? ` · ${a.minute}e min` : ""}${a.kickoff ? ` · coup d'envoi ${fmtTime(a.kickoff)}` : ""}</div><b>${esc(a.match)}</b> <span class="mono">${esc(a.score || "")}</span><div class="pill ${isVal ? "safe" : "live"}" style="margin:6px 0">${esc(a.event)}</div>
-  <div class="tablewrap"><table><thead><tr><th>Pari</th><th class="num">Nos chances</th><th class="num">Cote juste</th><th class="num">Cote</th><th class="num">Écart</th></tr></thead><tbody>${a.markets.map((m) => `<tr><td>${esc(m.pari)}</td><td class="num">${m.proba} %</td><td class="num"><b>${m.cote_juste ?? "–"}</b></td><td class="num">${m.cote ?? "–"}</td><td class="num">${m.ev != null ? (m.ev > 0 ? "+" : "") + m.ev + " %" : "–"}</td></tr>`).join("")}</tbody></table></div>${a.bet ? `<p style="margin-top:6px">Pari publié : <b>${esc(a.bet)}</b></p>` : ""}</div>`;
 }
 /* ---------- Notifications sur le téléphone (même site fermé) ---------- */
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -1014,25 +665,6 @@ function pushBox() {
   return `<div class="notice push"><div><b>Recevoir les nouveaux paris sur ton téléphone</b>, même site fermé.</div><button class="btn" type="button" data-pushon="1">Activer les notifications</button></div>`;
 }
 
-function vAlertes() {
-  markSeen();
-  const all = S.alerts || [];
-  const list = all.filter((a) => S.alFilter === "all" || (S.alFilter === "value" ? a.kind === "value" : a.kind !== "value"));
-  const nV = all.filter((a) => a.kind === "value").length;
-  if (!S.push) pushState().then(render);
-  return `<div class="head"><div><span class="eyebrow">Aujourd'hui</span><h1>Alertes</h1><p class="lede">Une alerte à chaque value repérée (foot et tennis) et à chaque moment clé en direct : but de l'équipe non favorite, break du joueur non favori. La page se met à jour toute seule.</p></div>
-</div>${pushBox()}
-  <div class="chips" role="group" aria-label="Type d'alerte"><button class="chip" data-alf="all" aria-pressed="${S.alFilter === "all"}">Toutes <span class="dim">${all.length}</span></button><button class="chip" data-alf="value" aria-pressed="${S.alFilter === "value"}">Values <span class="dim">${nV}</span></button><button class="chip" data-alf="live" aria-pressed="${S.alFilter === "live"}">Direct <span class="dim">${all.length - nV}</span></button></div>
-  ${errBox("alerts")}${!S.alerts ? skel(3) : list.length ? `<section class="card">${list.map(alertRow).join("")}</section>` : empty("Aucune alerte pour l'instant aujourd'hui.", "Pas de value nette = pas d'alerte : c'est voulu.")}
-  <p class="dim" style="font-size:.76rem">Les notifications s'activent appareil par appareil : téléphone, tablette, ordinateur. Sur iPhone, il faut iOS 16.4 ou plus récent et le site ajouté à l'écran d'accueil.</p>`;
-}
-function liveHtml(list) {
-  const al = (S.alerts || []).filter((a) => a.kind !== "value");
-  return `<div class="notice"><div><b>Direct.</b> Quand l'équipe non favorite marque (foot) ou que le joueur non favori fait le break ou gagne le 1er set (tennis), l'agent recalcule les chances avec le score et le temps restant. Foot : si la cote en direct paie nettement plus, un pari est publié et suivi. Tennis : cotes justes en direct à comparer avec ton bookmaker. Les cotes en direct bougent très vite : prudence.</div></div>
-  ${list.length ? `<div class="tips">${list.map(tipCard).join("")}</div>` : ""}
-  <section class="card"><div class="card-head"><h2>Alertes du jour</h2><span class="muted" style="font-size:.8rem">${al.length} alerte${al.length > 1 ? "s" : ""}</span></div>
-  ${al.length ? al.map(alertRow).join("") : `<p class="muted">Aucune alerte en direct pour l'instant aujourd'hui.</p>`}</section>`;
-}
 const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
 function vResultats() {
   const b = S.bilan, last = b?.derniers || [], sim = b?.simulation, met = b?.methode;
@@ -1048,35 +680,14 @@ function vResultats() {
   <div class="kpis">${kpi(sim.paris, "paris (simulation)", true)}${kpi(String(sim.reussite).replace(".", ",") + " %", "réussite")}${kpi(pc(sim.rendement), "rendement (mise fixe)")}${kpi(String(sim.cote_moyenne).replace(".", ","), "cote moyenne")}</div>
   <details><summary>Voir les ${sim.paris} paris de la période de test</summary><div class="tips">${sim.paris_liste.map((x) => row(x, false)).join("")}</div></details></section>`;
   const archives = !b?.paris ? "" : `<details class="card"><summary><b>Archives : tous nos paris réels</b> — ${b.paris} paris, ${b.reussite} % de réussite, ${pc(b.roi)} de rendement</summary>
-  <p class="muted" style="font-size:.85rem">Tous les paris réellement proposés depuis le ${fmtLong(b.since)}, avec les méthodes successives et les mises indicatives de l'époque. Rien n'est retiré.</p><div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises indicatives")}${kpi(pc(b.bankroll), "bilan cumulé (en % d'unité)")}</div>
+  <p class="muted" style="font-size:.85rem">Tous les paris réellement proposés depuis le ${fmtLong(b.since)}, avec les méthodes successives et les mises indicatives de l'époque. Le bilan porte sur le tennis et la NBA.</p><div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises indicatives")}${kpi(pc(b.bankroll), "bilan cumulé (en % d'unité)")}</div>
   <h3>Derniers paris réglés</h3><div class="tips">${last.map((x) => row(x)).join("")}</div></details>`;
-  return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">La période de test de notre nouvelle méthode, ses résultats réels depuis sa mise en service, et les archives de tous nos paris réels, gagnés comme perdus. Rien n'est retiré.</p></div></div>
+  return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">La période de test de notre nouvelle méthode, ses résultats réels depuis sa mise en service, et les archives de tous nos paris réels, gagnés comme perdus. Le bilan porte sur le tennis et la NBA.</p></div></div>
   ${errBox("bilan")}
   ${!b ? skel(3) : !b.paris && !sim?.paris ? empty("Aucun pari réglé pour l'instant.", "Les paris proposés apparaissent ici dès que leur match est terminé.") : `${simulation}${methode}${archives}`}
   <p class="dim" style="font-size:.8rem">Les résultats de la période de test sont simulés : la méthode a été choisie le 30/11/2026 en testant des centaines de réglages sur ces mêmes paris, ce qui rend le calcul plus flatteur que la réalité. Avant le ${met ? fmtLong(met.depuis) : "changement de méthode"}, quand la cote d'un bookmaker n'était pas connue, le rendement était calculé avec la cote minimum indiquée sur le pari. Les résultats passés, réels ou simulés, ne préjugent pas des résultats futurs. Aucun pari ne garantit un gain. Jouer comporte des risques : endettement, isolement, dépendance. Pour être aidé, appelez le 09 74 75 13 13 (appel non surtaxé).</p>`;
 }
 
-function valuesTrackHtml(v) {
-  const a = v.all, sgn = (x) => (x > 0 ? "+" : "") + String(x).replace(".", ",");
-  const verdict = a.paris < 80 ? `Encore trop peu de values pour conclure (${a.paris} sur 80 minimum). Le garde-fou s'active à partir de 80.`
-    : a.ecart_sigma <= -2 ? "Les values gagnent nettement moins que prévu : le site a réduit tout seul le poids du modèle face au marché."
-    : a.ecart_sigma >= 2 ? "Les values gagnent nettement plus que prévu : le modèle garde son poids." : "Réussite réelle conforme à nos probabilités.";
-  const rows = Object.entries(v.marches || {}).sort((x, y) => y[1].paris - x[1].paris);
-  return `<section class="card"><div class="card-head"><h2>Bilan des values</h2><span class="muted" style="font-size:.8rem">Chaque value repérée, réglée automatiquement · 1 unité par value</span></div>
-  <div class="kpis">${kpi(a.paris, "values réglées", true)}${kpi(a.gagnes + " / " + a.paris, "gagnées")}${kpi(a.reussite + " %", `réussite (attendue ${a.attendue} %)`)}${kpi(sgn(a.roi) + " %", `rendement (${sgn(a.unites)} u.)`)}</div>
-  <p class="muted" style="font-size:.85rem">${verdict}</p>
-  ${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Type de pari</th><th class="num">Values</th><th class="num">Réussite</th><th class="num">Attendue</th><th class="num">Rendement</th></tr></thead><tbody>${rows.map(([k, g]) => `<tr><td>${esc(k)}</td><td class="num">${g.paris}</td><td class="num">${g.reussite} %</td><td class="num">${g.attendue} %</td><td class="num ${g.roi >= 0 ? "pos" : "neg"}">${sgn(g.roi)} %</td></tr>`).join("")}</tbody></table></div>` : ""}
-  ${v.derniers?.length ? `<details class="ai-details"><summary>Dernières values réglées</summary><div class="tablewrap"><table><thead><tr><th>Match</th><th>Pari</th><th class="num">Cote</th><th class="num">Chances</th><th class="num">Score</th><th></th></tr></thead><tbody>${v.derniers.map((x) => `<tr><td>${esc(x.match)}</td><td>${esc(x.market)}</td><td class="num">${Number(x.odd).toFixed(2)}</td><td class="num">${x.prob} %</td><td class="num mono">${esc(x.result)}</td><td><span class="pill ${x.status === "won" ? "safe" : "fun"}">${x.status === "won" ? "Gagnée" : "Perdue"}</span></td></tr>`).join("")}</tbody></table></div></details>` : ""}</section>`;
-}
-function calibHtml(c) {
-  if (!c.matches) return `<section class="card"><h2>Fiabilité du modèle</h2><p class="muted">Le suivi démarre : chaque prévision d'avant-match est enregistrée puis comparée au résultat. Les premiers chiffres apparaissent après quelques journées.</p></section>`;
-  return `<section class="card"><div class="card-head"><h2>Fiabilité du modèle</h2><span class="muted" style="font-size:.8rem">${c.matches} matchs suivis · ${c.events} prévisions</span></div>
-  <p class="muted" style="font-size:.85rem">Quand le modèle annonce une probabilité, est-ce que ça passe aussi souvent ? Plus les deux colonnes sont proches, plus le modèle est fiable.</p>
-  <div class="tablewrap"><table><thead><tr><th>Probabilité annoncée</th><th class="num">Prévisions</th><th class="num">Annoncé</th><th class="num">Réalisé</th></tr></thead><tbody>${c.buckets.map((b) => `<tr><td>${esc(b.range)}</td><td class="num">${b.n}</td><td class="num">${b.predicted} %</td><td class="num"><b>${b.observed} %</b></td></tr>`).join("")}</tbody></table></div>
-  ${c.brierMarket != null ? `<p class="dim" style="font-size:.8rem">Précision (score de Brier, plus bas = mieux) sur ${c.comparable} prévisions comparables : modèle ${c.brierModelVsMarket} · marché des cotes ${c.brierMarket}. Poids actuel du modèle dans les paris de l'agent : ${Math.round(c.weight * 100)} % (le reste vient du marché), ajusté automatiquement à partir de 300 prévisions.</p>` : ""}</section>`;
-}
-
-/* ---------- Captures : affichage et masquage des montants avant envoi ---------- */
 function openProof(srcs) {
   openModal(`<h2>Capture du pari</h2><div class="proof-view">${srcs.split("|").map((u) => `<img src="${esc(u)}" alt="Capture du pari">`).join("")}</div><p class="dim" style="font-size:.8rem">Montants et références masqués.</p>`);
 }
@@ -1149,7 +760,7 @@ function vLegal() {
   <h2>Directeur de la publication</h2><p>[Prénom et nom], entrepreneur individuel</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · 101 2nd Street, San Francisco, CA 94105, États-Unis · www.netlify.com</p>
   <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari, n'est pas un opérateur de jeux et n'est lié à aucun bookmaker (aucune affiliation, aucune rémunération sur les mises). Les analyses sont des opinions fondées sur des statistiques : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
-  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE et ESPN. Cotes : API-Football, The Odds API et OddsPapi. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
+  <h2>Sources des données</h2><p>ESPN et BALLDONTLIE pour le tennis et la NBA. Cotes selon disponibilité via The Odds API et OddsPapi. Analyses rédigées selon disponibilité avec Groq ou Anthropic. Archives tennis facultatives de Jeff Sackmann (Tennis Abstract, CC BY-NC-SA 4.0).</p>
   <h2>Données personnelles et cookies</h2>
   <p>Responsable du traitement : [Prénom et nom] EI, Jeu Décisif (contact ci-dessus).</p>
   <ul><li><b>Visiteurs :</b> aucun outil de mesure d'audience ni de publicité. Les polices sont hébergées sur le site (aucun appel à Google).</li>
@@ -1198,7 +809,7 @@ function vAdmin() {
   <section class="card"><h2>Publier un pari</h2>
   <form class="grid" id="f-bet">
     <label for="b-date">Date du match<input id="b-date" type="date" value="${today}" required></label>
-    <label for="b-sport">Sport<select id="b-sport"><option>Foot</option><option>Tennis</option><option>Multi</option></select></label>
+    <label for="b-sport">Sport<select id="b-sport"><option>NBA</option><option>Tennis</option><option>Multi</option></select></label>
     <label for="b-cat">Niveau<select id="b-cat"><option value="safe">Safe</option><option value="medium">Fun</option><option value="fun">Ultra fun</option></select></label>
     <label for="b-match">Match<input id="b-match" required placeholder="Équipe A – Équipe B"></label>
     <label for="b-bet">Pari<input id="b-bet" required placeholder="Victoire A"></label>
@@ -1208,7 +819,6 @@ function vAdmin() {
     <label for="b-proof" class="wide">Capture du ticket (facultatif, tu masqueras les montants à l'étape suivante)<input id="b-proof" type="file" accept="image/*"></label>
     <div><button class="btn" type="submit">Publier</button></div>
   </form><p class="muted" id="msg-bet" aria-live="polite">Le pari apparaît dans Paris du moment tant qu'il est en cours, puis reste dans Résultats.</p></section>
-  <section class="card"><h2>Base de statistiques</h2>${S.status ? `<div class="kpis">${kpi(S.status.sync.pct + " %", "construction", true)}${kpi(S.status.sync.matches, "matchs enregistrés")}${kpi(S.status.sync.detailed, "matchs détaillés")}${kpi(`${S.status.quota.remaining}/${S.status.quota.limit}`, "requêtes API restantes aujourd'hui")}</div><p class="muted" style="font-size:.82rem">${S.status.sync.detailsBlocked ? "Le plan gratuit refuse le détail des matchs : les stats sont calculées à partir des scores. " : ""}Dernière synchro : ${S.status.lastSync ? fmtTime(S.status.lastSync.at) + " · " + esc((S.status.lastSync.log || []).join(" · ")) : "jamais"}</p>` : skel(1)}</section>
   <section class="card"><h2>Joueurs de tennis (saisie manuelle)</h2><p class="muted" style="font-size:.85rem">Utilisé tant que la source gratuite de données tennis ne répond pas.</p>
   <form class="grid" id="f-tennis">
     <label for="t-name">Nom<input id="t-name" required></label>
@@ -1243,7 +853,7 @@ function payBtn(cls = "go", label = "S'abonner") {
 function offerBox() {
   const tg = S.me?.telegram, pay = S.me?.pay, sub = subMode();
   return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">${pay && sub ? "par mois" : "pour 30 jours"}</span></div>` : ""}
-  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>${pay && sub ? "Sans engagement : tu résilies en ligne quand tu veux" : "Un seul paiement, aucun renouvellement automatique"}</li></ul>
+  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>Les analyses tennis et NBA selon les statistiques disponibles</li><li>Une notification à chaque nouveau pari</li><li>${pay && sub ? "Sans engagement : tu résilies en ligne quand tu veux" : "Un seul paiement, aucun renouvellement automatique"}</li></ul>
   <p class="dim" style="font-size:.8rem">Un abonnement à des analyses sportives, pas une garantie : elles n'augmentent pas tes chances de gagner. <a href="#legal">Conditions de vente</a></p>
   ${pay ? `${payBtn()}<small>Paiement sécurisé par Stripe. Ton code d'accès personnel s'affiche juste après le paiement. Réservé aux plus de 18 ans.</small>`
     : tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
@@ -1287,12 +897,12 @@ function vAccueil() {
   const sm = S.bilan;
   const tg = S.me?.telegram;
   return `<div class="lp">
-  <section class="lp-hero"><span class="eyebrow">Tennis ATP et football</span>
-    <h1>Un pari n'est proposé que si la cote dépasse notre estimation.</h1>
-    <p>Pour chaque match, on estime les chances de chaque joueur à partir des statistiques et on les compare à la cote. Si la cote est plus haute que notre estimation, on propose le pari. Sinon, rien. Ce sont des opinions : aucune analyse ne rend un pari gagnant à coup sûr.</p>
+  <section class="lp-hero"><span class="eyebrow">Tennis ATP et NBA</span>
+    <h1>Les matchs du jour, les cotes et nos estimations.</h1>
+    <p>On compare les statistiques des joueurs de tennis et des équipes NBA aux cotes des bookmakers français. On publie au plus un pari par rencontre. Ce sont des opinions : aucune analyse ne rend un pari gagnant à coup sûr.</p>
     <div class="lp-cta">${S.me?.pay ? payBtn("btn") : tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
   </section>
-  <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport f" href="#direct"><b>Football</b><span>Scores en direct et classements</span></a></div>
+  <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport nba" href="#direct"><b>NBA</b><span>Calendrier, direct et classement</span></a></div>
   <section class="lp-sec"><h2>En ce moment sur le circuit</h2>
     <div class="lp-feed">${!d ? skel(2) : pick.length ? `<div class="tfeed">${tennisRows(pick)}</div>` : empty("Pas de match aujourd'hui dans les tournois suivis.")}
       <div class="lp-lock"><span class="lk">${LOCK} Pari proposé · membres</span><i style="width:86%"></i><i style="width:60%"></i><i style="width:74%"></i>
@@ -1313,11 +923,11 @@ function vVip() {
   ${offerBox()}
   <p class="dim" style="font-size:.85rem">Aucune analyse ne garantit un gain. Réservé aux plus de 18 ans.</p></section></div>`;
 }
-const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, matchs: vMatchs, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
+const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
-function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; S.sheet = null; }
+function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
@@ -1325,11 +935,11 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 const armed = new WeakSet();
 const confirmClick = (b) => { if (armed.has(b)) return true; armed.add(b); b.textContent = "Confirmer"; return false; };
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-copy],button,[data-match],[data-team],[data-player],[data-tplayer],[data-proof]");
+  const el = e.target.closest("[data-copy],button,[data-tplayer],[data-proof]");
   if (!el || !S.me) return;
   const d = el.dataset;
   try {
-    if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login" || el.dataset.login != null) return showGate("", true);
+    if (el.id === "login-btn" || el.id === "vip-login" || el.id === "bottom-login" || el.dataset.login != null) return showGate("", true);
     if (d.payretry != null) { S.pay.state = "pending"; S.pay.tries = 0; render(); return pollPayment(); }
     if (d.paylogin) {
       const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: d.paylogin }) });
@@ -1340,35 +950,18 @@ document.addEventListener("click", async (e) => {
     if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
-    if (d.aimatch) return aiRun({ mode: "match", id: d.aimatch }, d.aitarget ? "#" + d.aitarget : "#ai-match");
-    if (d.aiteam) return aiRun({ mode: "team", id: d.aiteam }, "#ai-team");
+    if (d.offset != null) { S.offset = Number(d.offset); S.live = null; return loadLive(); }
+    if (d.nba != null) return aiRun({mode:"nba",id:S.live.games[d.nba].id,date:S.live.date}, "#nba-"+d.nba);
     if (d.aiplayer) { const p = S.tPlayer[d.aiplayer]; if (!p) return; return aiRun({ mode: "tplayer", data: { nom: p.name, classement: p.rank, elo: p.elo, elo_par_surface: p.eloS, bilan_2026: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service_retour: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined, derniers_matchs: (p.recent || []).slice(0, 10).map((m) => `${m.won ? "V" : "D"} ${m.sc} contre ${m.oppName} (${m.t}, ${m.s})`) } }, "#ai-player"); }
     if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, meilleur_des_sets: h.bestOf || 3, modele: h.model || null, face_a_face_carriere: h.career || null, probabilite_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
     if (d.proof) return openProof(d.proof);
     if (d.addproof) return openProofEditor(d.addproof);
-    if (d.player) { const [t, p] = d.player.split("~"); return openPlayer(t, p); }
-    if (d.match) return openMatch(d.match);
-    if (d.team) { closeModal(); location.hash = "equipe-" + d.team; return; }
     if (d.copy != null) { e.stopPropagation(); try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié ✓"; } catch { el.textContent = "Copie impossible"; } setTimeout(() => (el.textContent = "Copier le pari"), 2000); return; }
     if (d.ttab) { S.tTab = d.ttab; render(); window.scrollTo({ top: 0 }); return; }
     if (d.tduel) { const [a, b, sf, bo] = d.tduel.split(","); S.h2h.bo = bo || 3; S.tTab = "duel"; if (S.view !== "tennis" || String(S.param || "").includes("~")) { const tour = el.closest("[data-tour-of]")?.dataset.tourOf; if (tour) S.tour = tour; location.hash = "tennis-" + S.tour; } return runDuel(a, b, sf); }
     if (d.tplayer) { location.hash = `tennis-${S.tour}~${d.tplayer}`; return; }
-    if (d.league) {
-      S.league = Number(d.league); render();
-      if (S.view === "classements" && !S.standings[S.league]) loadStandings(S.league);
-      if (S.view === "matchs" && !S.year[S.league]) loadYear(S.league);
-      if (S.view === "equipes" && !S.teams[S.league]) loadTeams(S.league);
-      if ((S.view === "joueurs" || S.view === "buteurs") && !S.top[S.league]) loadTop(S.league);
-      return;
-    }
-    if (d.fl) { S.fl = d.fl === "all" ? "all" : Number(d.fl); return render(); }
-    if (d.alf) { S.alFilter = d.alf; return render(); }
     if (d.pushon) { el.disabled = true; el.textContent = "Activation…"; try { await enablePush(); } catch (err) { S.push = "off"; render(); return flash(err.message); } return render(); }
     if (d.pushoff) { await disablePush(); return render(); }
-    if (d.stand) { S.standMode = d.stand; return render(); }
-    if (d.ymonth) { S.yMonth = d.ymonth; return render(); }
-    if (d.scwhen) { S.scWhen = d.scwhen; render(); if (!S.scorers[S.scWhen]) loadScorers(S.scWhen); return; }
-    if (d.day) { S.dayDate = shiftDay(S.dayDate, Number(d.day)); render(); return loadDay(); }
     if (d.tour) { S.tour = d.tour; S.h2h.res = null; location.hash = "tennis-" + d.tour; return; }
     if (d.cat) { S.cat = d.cat; return render(); }
     if (d.settle) { await api(`/api/bets?id=${d.settle}`, { method: "PATCH", body: JSON.stringify({ status: d.st }) }); S.bets = null; return loadBets(); }
