@@ -1,6 +1,7 @@
 import { getStore } from "@netlify/blobs";
 import { json, readBody, normCode, adminCodes, sessionCookie, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail, hashPassword, verifyPassword } from "../lib/accounts.mjs";
+import crypto from "node:crypto";
 
 /* Limite d'essais : 10 codes faux par IP sur 15 minutes, puis blocage jusqu'à la fin de la fenêtre. */
 const MAX_FAILS = 10;
@@ -17,6 +18,29 @@ export default async (req) => {
   if ((process.env.SESSION_SECRET || "").length < 32) return json({ error: "Connexion indisponible : configuration du site incomplète." }, 503);
 
   const body = await readBody(req);
+  if (body.action === "reset-request") {
+    const email = normalizeEmail(body.email);
+    if (!validEmail(email)) return json({ ok: true });
+    const store = accounts(), existing = await store.get(accountKey(email), { type: "json" });
+    if (existing) {
+      const token = crypto.randomBytes(24).toString("hex");
+      await store.setJSON("reset:" + token, { email, expires: Date.now() + 30 * 60e3 });
+      const base = new URL(req.url).origin;
+      const link = `${base}/?reset=${token}`;
+      if (process.env.RESEND_API_KEY) await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Réinitialiser ton mot de passe", html: `<p>Réinitialise ton mot de passe Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 30 minutes.</p>` }) }).catch(() => {});
+    }
+    return json({ ok: true });
+  }
+  if (body.action === "reset-password") {
+    const token = String(body.token || ""), password = String(body.password || "");
+    if (password.length < 8) return json({ error: "Mot de passe trop court." }, 400);
+    const store = accounts(), rec = await store.get("reset:" + token, { type: "json" });
+    if (!rec || rec.expires < Date.now()) return json({ error: "Lien invalide ou expiré." }, 400);
+    const key = accountKey(rec.email), account = await store.get(key, { type: "json" });
+    if (!account) return json({ error: "Compte introuvable." }, 400);
+    await store.setJSON(key, { ...account, ...hashPassword(password), updatedAt: Date.now() }); await store.delete("reset:" + token);
+    return json({ ok: true });
+  }
   const { code } = body;
   const limits = getStore("login-limits");
   const ip = clientIp(req);
