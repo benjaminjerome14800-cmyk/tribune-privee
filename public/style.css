@@ -60,6 +60,7 @@ main{min-width:0;display:flex;flex-direction:column}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;display:grid;gap:16px;min-width:0}
 .card.flush{padding:0;overflow:hidden}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.game-title{display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer}.game-title:hover h2{text-decoration:underline;text-underline-offset:4px}.nba-card .quick-read{margin:12px 0 0;color:var(--muted);font-size:.88rem}.nba-inline-detail{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;overflow:auto}.nba-detail table{min-width:620px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;align-items:start}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
 
@@ -352,7 +353,7 @@ body.away #shield{display:grid}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* Accès obligatoire : rien n'est visible tant que le code n'est pas validé */
-body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):not(#shield){visibility:hidden}
+body.locked .app, body.locked #shell, body.locked > div:not(#gate):not(#mark):not(#shield):not(#modal){visibility:hidden}
 .gate{z-index:200}
 
 /* ----- Tennis : duel ----- */
