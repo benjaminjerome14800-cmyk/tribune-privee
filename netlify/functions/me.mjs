@@ -7,6 +7,8 @@ export default async (req) => {
   if (error) return error;
   return json({
     role: user.role,
+    email: user.email || "",
+    premium: !!user.premium || user.role === "vip",
     code: user.code,
     liveRefresh: 90, showMedia: true,
     open: accessOpen(),
