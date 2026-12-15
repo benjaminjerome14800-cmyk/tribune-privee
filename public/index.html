@@ -45,10 +45,12 @@
     <span class="brand-mark big">JD</span>
     <h2 id="gate-title">Connexion</h2>
     <p class="muted">Accès membres et admin. Réservé aux plus de 18 ans.</p>
-    <label for="code">Code d'accès</label>
-    <input id="code" autocomplete="off" autocapitalize="characters" required>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <label for="password">Mot de passe</label>
+    <input id="password" type="password" autocomplete="current-password" minlength="8" required>
     <label class="check"><input type="checkbox" id="adult" required> J'ai 18 ans ou plus</label>
-    <button class="btn" type="submit">Entrer</button>
+    <div class="gate-actions"><button class="btn" type="submit" data-auth="login">Se connecter</button><button class="btn ghost" type="submit" data-auth="register">Créer mon compte</button></div>
     <div class="err" id="gate-err" aria-live="polite"></div>
     <a id="gate-tg" class="muted" hidden target="_blank" rel="noopener">Obtenir un code sur Telegram</a>
     <button type="button" id="gate-close" class="linkish" hidden>Retour au site</button>
