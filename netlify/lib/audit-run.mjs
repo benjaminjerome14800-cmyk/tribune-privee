@@ -1,4 +1,4 @@
-import { activeBet } from "./proposes.mjs";
+import { activeBet, refreshProposesSummary } from "./proposes.mjs";
 import { getStore } from "@netlify/blobs";
 import { statsStart } from "./core.mjs";
 import { audit } from "./audit.mjs";
@@ -14,6 +14,7 @@ export async function runAudit() {
     if (d) days.push({ ...d, list: (d.list || []).filter(activeBet), date: d.date || key });
   }
   const report = audit(days, statsStart());
+  await refreshProposesSummary();
   await getStore("audit").setJSON("last", report);
   return report;
 }
