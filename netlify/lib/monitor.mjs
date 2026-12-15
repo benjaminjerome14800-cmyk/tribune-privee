@@ -15,14 +15,19 @@ function measure(list){
 }
 export function monitor(bets){
  const valid=bets.filter(x=>Number.isFinite(x.odd)&&x.odd>1&&Number.isFinite(x.stake)&&x.stake>0&&typeof x.won==='boolean');
- const seen=new Map(),flags=[];
+ const seen=new Map(),seenMatch=new Map(),flags=[],matchFlags=[];
  for(const x of valid.slice().sort((a,b)=>a.date.localeCompare(b.date))){
   const key=JSON.stringify([x.match,x.market,x.sport]);
   const prev=seen.get(key);
   if(prev&&Date.parse(x.date)-Date.parse(prev)<=86400000)flags.push({match:x.match,market:x.market,date:x.date,prev});
   seen.set(key,x.date);
+  const matchKey=JSON.stringify([x.match,x.sport]);
+  const previous=seenMatch.get(matchKey);
+  if(previous&&Date.parse(x.date)-Date.parse(previous.date)<=86400000&&previous.market!==x.market)
+   matchFlags.push({match:x.match,date:x.date,market:x.market,prev:previous.date,prevMarket:previous.market});
+  seenMatch.set(matchKey,{date:x.date,market:x.market});
  }
  const segments=[...new Set(valid.map(x=>x.sport))].map(sport=>({sport,...measure(valid.filter(x=>x.sport===sport))}));
  const versions=[...new Set(valid.map(x=>x.version).filter(Boolean))].map(version=>({version,...measure(valid.filter(x=>x.version===version&&x.single&&x.beforeStart&&x.realPrice))}));
- return {invalid:bets.length-valid.length,all:measure(valid),segments,flags,versions,unversioned:valid.filter(x=>!x.version).length};
+ return {invalid:bets.length-valid.length,all:measure(valid),segments,flags,matchFlags,versions,unversioned:valid.filter(x=>!x.version).length};
 }
