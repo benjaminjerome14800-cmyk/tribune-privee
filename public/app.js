@@ -189,8 +189,7 @@ $("#gate-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
 });
 $("#forgot-password").addEventListener("click", async () => {
-  const email = prompt("Adresse e-mail du compte"); if (!email) return;
-  try { await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-request", email }) }); alert("Si ce compte existe, un lien de réinitialisation vient d'être envoyé."); } catch { alert("Demande impossible pour le moment."); }
+  openModal(`<form id="forgot-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Récupération du compte</span><h2>Réinitialiser ton mot de passe</h2><p>Entre l’adresse de ton compte. Si elle existe, tu recevras un lien valable 30 minutes.</p><label for="forgot-email">E-mail</label><input id="forgot-email" type="email" required autocomplete="email" placeholder="vous@email.com"><button class="btn" type="submit">Envoyer le lien</button><div class="err" id="forgot-err" aria-live="polite"></div></form>`);
 });
 
 async function boot() {
@@ -214,6 +213,13 @@ async function pollTennisLive() {
   if (tLiveBusy || !d?.today) return;
   tLiveBusy = true;
   try {
+    if (f.id === "forgot-form") {
+      const email = $("#forgot-email").value.trim(), er = $("#forgot-err");
+      const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-request", email }) });
+      if (!r.ok) throw new Error("Demande impossible pour le moment.");
+      if (er) er.textContent = "Si ce compte existe, le lien vient d’être envoyé.";
+      btn.disabled = false; return;
+    }
     if (f.id === "reset-form") {
       const p = $("#reset-password").value, p2 = $("#reset-password2").value;
       if (p.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
