@@ -13,7 +13,7 @@ import { fetchDayOdds } from "../lib/odds.mjs";
 import { meta, addDays, LIVE } from "../lib/football.mjs";
 import { combined } from "./tennis.mjs";
 
-/* Publication automatique : toutes les 10 minutes en journée, l'agent récupère les cotes,
+/* Publication automatique : toutes les 10 minutes en journée (30 minutes hors match), l'agent récupère les cotes,
    rédige l'analyse des matchs du jour (2 par passage pour rester dans la limite gratuite), puis le rapport. */
 export default async () => {
   const t0 = Date.now();
@@ -62,7 +62,7 @@ export default async () => {
   // Notifications sur les téléphones abonnés : chaque nouvelle alerte (3 au plus par passage, la suite est regroupée)
   try {
     const fresh = (await getAlerts(date)).filter((a) => a.t >= tStart);
-    for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nPari publié : " + a.bet : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
+    for (const a of fresh.slice(0, 3)) await pushAll({ title: `${a.kind === "value" ? "Value" : "Direct"} · ${a.sport}`, body: `${a.match}${a.score ? " (" + a.score + ")" : ""}\n${a.event}${a.bet ? "\nNouveau pari dans l'espace membres" : ""}`, url: "/#alertes", tag: String(a.fid || a.t) });
     if (fresh.length > 3) await pushAll({ title: "Jeu Décisif", body: `${fresh.length - 3} autres alertes`, url: "/#alertes" });
   } catch {}
   }
@@ -81,4 +81,4 @@ export default async () => {
   // Analyses de match : plus rédigées automatiquement (économie) ; elles sont faites à la demande, quand un membre clique, puis gardées en cache.
 };
 
-export const config = { schedule: "*/5 6-22 * * *" }; // de 7 h à minuit (heure de Paris en hiver), pour couvrir les matchs du soir
+export const config = { schedule: "*/10 6-22 * * *" }; // de 7 h à minuit (heure de Paris en hiver) ; hors match, un passage sur trois seulement (toutes les 30 min)

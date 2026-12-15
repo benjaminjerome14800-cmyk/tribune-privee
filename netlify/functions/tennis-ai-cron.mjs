@@ -2,7 +2,7 @@ import { meta } from "../lib/football.mjs";
 import { combined } from "./tennis.mjs";
 import { generateTennisAI } from "../lib/tennis-ai.mjs";
 
-/* Rédaction automatique des analyses IA tennis (matchs du jour + portraits des joueurs), toutes les 10 minutes de 7 h à minuit.
+/* Rédaction automatique des analyses IA tennis (matchs du jour + portraits des joueurs), une fois par heure de 7 h à minuit.
    Quand tout est déjà rédigé, le passage s'arrête tout de suite (vérification complète au plus une fois par heure). */
 export default async () => {
   const last = await meta().get("tennisAi", { type: "json" });
@@ -13,4 +13,4 @@ export default async () => {
   await meta().setJSON("tennisAi", { t: Date.now(), ...r });
 };
 
-export const config = { schedule: "*/20 6-22 * * *" };
+export const config = { schedule: "40 6-22 * * *" }; // une fois par heure : les analyses déjà rédigées restent en cache

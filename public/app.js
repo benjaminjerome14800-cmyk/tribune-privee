@@ -5,7 +5,7 @@ const S = {
   me: null, view: "direct", param: null,
   league: null, live: null, day: null, dayDate: null, status: null,
   standings: {}, standMode: "all", teams: {}, team: {}, top: {},
-  scorers: {}, scWhen: "today", year: {}, yMonth: "all", chat: [], aiCache: {},
+  scorers: {}, scWhen: "today", year: {}, yMonth: "all", aiCache: {},
   tour: "atp", tTab: "jour", tennis: {}, tPlayer: {}, tSearch: "", h2h: { a: "", b: "", res: null },
   bets: null, cat: "safe", codes: null, fl: "all", alFilter: "all", tours: null, tourDetail: {},
   loading: {}, errors: {},
@@ -128,7 +128,7 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "hier", "matchs", "classements", "equipes", "equipe", "tennis", "tournois", "resultats", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
@@ -143,7 +143,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { accueil: "tennis", vip: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", agent: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", alertes: "tennis", rapport: "foot", direct: "foot", classements: "foot", equipes: "foot", equipe: "foot", joueurs: "foot", matchs: "foot", buteurs: "foot", hier: "foot", proposes: "values", paris: "values", resultats: "values" };
 const ART = {
   tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
@@ -223,8 +223,9 @@ async function boot() {
   $("#gate").hidden = true; document.body.classList.remove("locked");
   document.body.classList.toggle("public", S.me.role === "public");
   if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
-  if (S.me.role === "vip") {
-    const stamp = `${S.me.code} · ${new Date().toLocaleDateString("fr-FR")}`;
+  if (S.me.role === "vip" || S.me.role === "member") {
+    // Filigrane : nom du site + code de l'abonné + date. Une capture qui circule désigne le code à révoquer.
+    const stamp = `Jeu Décisif · ${S.me.code} · ${new Date().toLocaleDateString("fr-FR")}`;
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   if (!S.league) S.league = S.me.leagues[0]?.id;
@@ -234,10 +235,11 @@ async function boot() {
   pulse();
 }
 async function pulse() {
-  try { await fetch("/api/sync", { method: "POST", credentials: "same-origin" }); } catch {}
+  // La base de stats avance seule (tâche planifiée) : seul un admin la pousse en plus depuis son navigateur.
+  if (S.me?.role === "admin") try { await fetch("/api/sync", { method: "POST", credentials: "same-origin" }); } catch {}
   try { S.status = await api("/api/football?r=status"); renderNav(); } catch {}
 }
-setInterval(() => { if (!document.hidden && S.me) pulse(); }, 5 * 60e3);
+setInterval(() => { if (!document.hidden && S.me) pulse(); }, 15 * 60e3);
 /* Direct : rafraîchi au rythme annoncé par le serveur (30 min en gratuit, quelques dizaines de secondes en formule payante). */
 let lastLive = 0, lastTennis = Date.now(), lastSheet = 0, lastTLive = 0, tLiveBusy = false;
 /* Tennis en direct : on ne récupère que l'état et le score des matchs (réponse légère), et on ne redessine que si quelque chose a changé. */
@@ -321,6 +323,7 @@ const loadBilan = () => { if (!S.bilan) load("bilan", async () => { S.bilan = (a
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
+  merci: () => pollPayment(),
   direct: () => loadLive(),
   rapport: () => { if (!S.report) loadReport(); loadExtras(); if (!S.push) pushState().then(render); },
   hier: () => { if (!S.dayDate) S.dayDate = shiftDay(parisToday(), -1); if (!S.day || S.day.date !== S.dayDate) loadDay(); },
@@ -561,44 +564,6 @@ async function aiRun(payload, target) {
     if (el.isConnected) el.innerHTML = aiBox(md(r.text));
   } catch (e) { if (el.isConnected) el.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
 }
-const SUGGEST = ["Quelles sont les values du moment, foot et tennis ?", "Quelle est la cote juste d'une victoire du PSG avec plus de 2,5 buts ?", "Sinner contre Alcaraz sur terre battue en 5 sets : qui gagne et en combien de jeux ?", "J'ai trouvé une cote de 2,10 pour le nul ce soir, c'est une value ?", "Marseille à domicile cette saison : combien de matchs à plus de 2,5 buts ?", "Quel est votre bilan et votre CLV ?"];
-function vAgent() {
-  return `<div class="head"><div><span class="eyebrow">Intelligence artificielle</span><h1>Agent IA</h1><p class="lede">Ton analyste personnel. Il ne donne pas d'avis : il calcule. Probabilités de tous les marchés, cote juste d'un combiné (même sur un seul match), duel tennis point par point, tendances sur la saison, vérification d'une cote que tu as trouvée, values du moment et notre bilan. Il montre les calculs qu'il fait.</p></div></div>
-  <section class="card chat">
-    <div class="chat-log" id="chat-log">${S.chat.length ? S.chat.map((m) => m.role === "user" ? `<div class="msg user">${esc(m.text)}</div>` : m.error ? `<div class="errbox">${esc(m.text)}</div>` : `<div class="msg ai">${aiBox(`${m.steps?.length ? `<details class="steps"><summary>${m.steps.length} calcul${m.steps.length > 1 ? "s" : ""} effectué${m.steps.length > 1 ? "s" : ""}</summary>${m.steps.map((x) => `<div class="step">✓ ${esc(x)}</div>`).join("")}</details>` : ""}${md(m.text)}`)}</div>`).join("") : `<div class="empty"><b>Exemples de questions</b><div class="chips" style="flex-wrap:wrap;justify-content:center">${SUGGEST.map((q) => `<button class="chip" data-suggest="${esc(q)}" type="button">${esc(q)}</button>`).join("")}</div></div>`}
-    ${S.loading.ask ? `<div class="msg ai">${aiBox(`${(S.steps || []).map((x) => `<div class="step">✓ ${esc(x)}</div>`).join("")}<div class="ai-wait"><span class="dot"></span>${S.steps?.length ? "Je continue…" : "L'agent réfléchit…"}</div>`)}</div>` : ""}</div>
-    <form id="f-ask" class="ask"><label for="ask-q" class="sr">Ta question</label><input id="ask-q" maxlength="400" placeholder="Ex. : PSG marque-t-il beaucoup à l'extérieur ?" autocomplete="off" required><button class="btn" type="submit" ${S.loading.ask ? "disabled" : ""}>Demander</button></form>
-    <p class="dim" style="font-size:.76rem">12 questions par heure. Les réponses sont des lectures statistiques, pas des conseils de mise. Jouer comporte des risques.</p>
-  </section>`;
-}
-async function ask(q) {
-  S.chat.push({ role: "user", text: q }); S.loading.ask = true; S.steps = []; render();
-  const scroll = () => { const log = $("#chat-log"); if (log) log.scrollTop = log.scrollHeight; };
-  try {
-    const r = await fetch("/api/agent", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "chat", history: S.chat.filter((m) => !m.error).slice(-8) }) });
-    if (!r.ok || !(r.headers.get("content-type") || "").includes("ndjson")) {
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "L'agent n'a pas pu répondre.");
-      S.chat.push({ role: "ai", text: j.text });
-    } else {
-      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
-          const ev = JSON.parse(line);
-          if (ev.type === "step") { S.steps.push(ev.text); render(); scroll(); }
-          if (ev.type === "answer") S.chat.push({ role: "ai", text: ev.text, steps: S.steps.slice() });
-          if (ev.type === "error") throw new Error(ev.text);
-        }
-      }
-    }
-  } catch (e) { S.chat.push({ role: "ai", text: e.message, error: true }); }
-  S.loading.ask = false; S.steps = []; render(); scroll();
-}
-
 /* ---------- Qui mettre buteur ---------- */
 function vButeurs() {
   const d = S.scorers[S.scWhen];
@@ -969,14 +934,14 @@ function vProposes() {
   <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
     <li><b>Foot :</b> buts marqués et encaissés à domicile et à l'extérieur, qualité des occasions (xG), absents et compos officielles. Pour les buteurs : buts et tirs cadrés par match, temps de jeu, défense adverse.</li>
     <li><b>Tennis :</b> niveau de chaque joueur par surface, service et retour face à cet adversaire précis, fatigue dans le tournoi, style de jeu et bilan face à ce style, moyenne d'aces.</li>
-    <li><b>Les cotes :</b> chaque pari a une vraie cote chez un bookmaker français agréé (la meilleure qu'on trouve). On la compare à nos chances et au <b>consensus de dizaines de bookmakers</b> (marge retirée, Pinnacle en référence) : on ne publie que si la cote paie nos chances. <span class="pill safe">Value</span> = la cote paie au moins 2 % de plus.</li>
+    <li><b>Les cotes :</b> chaque pari a une vraie cote chez un bookmaker français agréé (la meilleure qu'on trouve). On la compare à nos chances et au <b>consensus de dizaines de bookmakers</b> (marge retirée, Pinnacle en référence) : on ne publie que si la cote est supérieure à notre estimation. <span class="pill safe">Value</span> = la cote dépasse notre estimation d'au moins 2 %.</li>
     <li><b>Un pari par match :</b> on passe en revue tous les marchés de la rencontre et on garde le mieux payé par rapport à nos chances (55 à 88 % de chances, cote de 1,30 à 2,80). Jamais deux paris sur le même match.</li>
-    <li><b>« Cote mini » :</b> quand on n'a pas de cote française pour ce marché, on indique la cote minimale à exiger. En dessous, ne joue pas.</li>
+    <li><b>« Cote mini » :</b> quand on n'a pas de cote française pour ce marché, on indique la cote minimale en dessous de laquelle le pari ne correspond plus à notre estimation.</li>
     <li><b>Trêve internationale :</b> pour les matchs de sélections (Ligue des nations…), sans stats de saison, on s'appuie sur le consensus du marché et la meilleure cote française.</li>
     <li><b>Vérification :</b> avant d'être publié, chaque pari est relu par une analyse complète de tous les chiffres. Au moindre doute, il est écarté.</li>
     <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
   </ul></details>
-  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises conseillées")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bankroll depuis le départ")}${s.cote_moyenne ? kpi(String(s.cote_moyenne).replace(".", ","), "cote moyenne") : ""}${s.forme ? kpi(s.forme.split("").map((x) => (x === "V" ? "✅" : "✖️")).join(""), "10 derniers paris") : ""}</div>` : ""}${errBox("prop")}${pushBox()}
+  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises indicatives")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bilan cumulé (en % d'unité)")}${s.cote_moyenne ? kpi(String(s.cote_moyenne).replace(".", ","), "cote moyenne") : ""}${s.forme ? kpi(s.forme.split("").map((x) => (x === "V" ? "✅" : "✖️")).join(""), "10 derniers paris") : ""}</div>` : ""}${errBox("prop")}${pushBox()}
   ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Un pari n'est publié que s'il passe la vérification complète.")}</section>
   ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
 }
@@ -1006,7 +971,7 @@ function matchPicksHtml() {
   const s = d.summary;
   const today = d.today?.picks || [], yest = d.yesterday?.picks || [];
   return `${s?.all?.paris ? `<div class="kpis">${kpi(s.all.paris, "paris du match réglés", true)}${kpi(s.all.reussite + " %", "réussite")}${kpi((s.all.roi > 0 ? "+" : "") + String(s.all.roi).replace(".", ",") + " %", "rendement (1 unité par pari)")}${s.value?.paris ? kpi((s.value.roi > 0 ? "+" : "") + String(s.value.roi).replace(".", ",") + " %", `rendement des values (${s.value.paris})`) : ""}</div>` : ""}
-  <div class="notice"><div><b>Le pari de chaque match.</b> Pour chaque match avec des cotes, l'agent retient le pari où la cote paie le mieux nos chances. <span class="pill safe">Value</span> : la cote paie plus que nos chances. <span class="pill neutral">Lecture du modèle</span> : pas d'écart net, c'est le scénario le plus cohérent avec les chiffres. Aucun n'est une certitude.</div></div>
+  <div class="notice"><div><b>Le pari de chaque match.</b> Pour chaque match avec des cotes, l'agent retient le pari où l'écart entre la cote et notre estimation est le plus grand. <span class="pill safe">Value</span> : la cote est plus haute que notre estimation. <span class="pill neutral">Lecture du modèle</span> : pas d'écart net, c'est le scénario le plus cohérent avec les chiffres. Aucun n'est une certitude.</div></div>
   <section class="card"><div class="card-head"><h2>Aujourd'hui</h2><span class="muted" style="font-size:.8rem">${today.length} paris</span></div>${today.length ? today.map(mpRow).join("") : `<p class="muted">Les paris arrivent dès que les cotes des matchs sont publiées.</p>`}</section>
   ${yest.length ? `<section class="card"><div class="card-head"><h2>Hier</h2></div>${yest.map(mpRow).join("")}</section>` : ""}`;
 }
@@ -1083,7 +1048,7 @@ function vResultats() {
   <div class="kpis">${kpi(sim.paris, "paris (simulation)", true)}${kpi(String(sim.reussite).replace(".", ",") + " %", "réussite")}${kpi(pc(sim.rendement), "rendement (mise fixe)")}${kpi(String(sim.cote_moyenne).replace(".", ","), "cote moyenne")}</div>
   <details><summary>Voir les ${sim.paris} paris de la période de test</summary><div class="tips">${sim.paris_liste.map((x) => row(x, false)).join("")}</div></details></section>`;
   const archives = !b?.paris ? "" : `<details class="card"><summary><b>Archives : tous nos paris réels</b> — ${b.paris} paris, ${b.reussite} % de réussite, ${pc(b.roi)} de rendement</summary>
-  <p class="muted" style="font-size:.85rem">Tous les paris réellement proposés depuis le ${fmtLong(b.since)}, avec les méthodes successives et les mises conseillées de l'époque. Rien n'est retiré.</p><div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises conseillées")}${kpi(pc(b.bankroll), "bilan cumulé (en % de bankroll)")}</div>
+  <p class="muted" style="font-size:.85rem">Tous les paris réellement proposés depuis le ${fmtLong(b.since)}, avec les méthodes successives et les mises indicatives de l'époque. Rien n'est retiré.</p><div class="kpis">${kpi(b.paris, "paris réglés", true)}${kpi(b.reussite + " %", "réussite")}${kpi(pc(b.roi), "rendement sur les mises indicatives")}${kpi(pc(b.bankroll), "bilan cumulé (en % d'unité)")}</div>
   <h3>Derniers paris réglés</h3><div class="tips">${last.map((x) => row(x)).join("")}</div></details>`;
   return `<div class="head"><div><span class="eyebrow">Transparence</span><h1>Nos résultats</h1><p class="lede">La période de test de notre nouvelle méthode, ses résultats réels depuis sa mise en service, et les archives de tous nos paris réels, gagnés comme perdus. Rien n'est retiré.</p></div></div>
   ${errBox("bilan")}
@@ -1178,15 +1143,34 @@ function vRisques() {
   <p>Chaque utilisateur décide seul de ses paris et des montants engagés. Les pertes liées aux paris restent à la charge du parieur. Les résultats passés affichés sur ce site ne préjugent pas des résultats futurs. Les jeux d'argent sont interdits aux mineurs.</p></section>`;
 }
 function vLegal() {
+  // Les champs entre crochets sont à compléter dès l'immatriculation de la micro-entreprise (ne rien inventer).
   return `<section class="prose"><span class="eyebrow">Obligatoire</span><h1>Mentions légales</h1>
-  <p><b>À compléter avant toute activité payante.</b></p>
-  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI) · [adresse professionnelle] · SIRET [numéro] · contact : jeudecisif.contact@gmail.com</p>
-  <h2>Directeur de la publication</h2><p>[Prénom et nom de l'entrepreneur individuel]</p>
+  <h2>Éditeur</h2><p>[Prénom et nom], entrepreneur individuel (EI, micro-entreprise), nom commercial Jeu Décisif · adresse : [adresse], Caen · SIRET [numéro SIRET] · TVA non applicable, article 293 B du CGI · contact : <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a></p>
+  <h2>Directeur de la publication</h2><p>[Prénom et nom], entrepreneur individuel</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · 101 2nd Street, San Francisco, CA 94105, États-Unis · www.netlify.com</p>
-  <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari et n'est pas un opérateur de jeux. Les analyses sont des opinions : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
-  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE. Cotes : API-Football, The Odds API et OddsPapi. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
-  <h2>Données personnelles</h2><p>Données collectées : code d'accès et date de connexion, et, pour les abonnés, les informations nécessaires au paiement (traitées par le prestataire de paiement). [Durée de conservation, droits d'accès et de suppression, contact à compléter.]</p>
-  <h2>Conditions de vente de l'accès VIP</h2><p>[À rédiger avec un avocat avant l'ouverture des ventes. Doivent figurer : le prix TTC et ce qu'il comprend, la durée de l'accès, le fait que le paiement est unique, les modalités de remboursement, le renoncement exprès au droit de rétractation pour un accès immédiat à un contenu numérique, l'absence de toute garantie de résultat, et le contact du service client.]</p></section>`;
+  <h2>Nature du service</h2><p>Ce site publie des statistiques et des analyses sportives. Il ne prend aucun pari, n'est pas un opérateur de jeux et n'est lié à aucun bookmaker (aucune affiliation, aucune rémunération sur les mises). Les analyses sont des opinions fondées sur des statistiques : elles n'augmentent pas les chances de gagner et ne garantissent aucun gain. Service réservé aux personnes majeures.</p>
+  <h2>Sources des données</h2><p>Football : API-Football et football-data.org (Football data provided by the Football-Data.org API). Tennis : BALLDONTLIE et ESPN. Cotes : API-Football, The Odds API et OddsPapi. Analyses rédigées par une IA (Claude, Anthropic) à partir de ces données.</p>
+  <h2>Données personnelles et cookies</h2>
+  <p>Responsable du traitement : [Prénom et nom] EI, Jeu Décisif (contact ci-dessus).</p>
+  <ul><li><b>Visiteurs :</b> aucun outil de mesure d'audience ni de publicité. Les polices sont hébergées sur le site (aucun appel à Google).</li>
+  <li><b>Membres :</b> le code d'accès, la date et le nombre de connexions, et un identifiant d'appareil (un code ne fonctionne que sur un appareil à la fois). Un cookie de session strictement nécessaire est déposé à la connexion ; il s'efface à la fermeture du navigateur et au plus tard après 12 heures. Un second cookie, envoyé seulement à la connexion, reconnaît ton appareil pendant un an pour qu'un retour sur le même téléphone ne compte pas comme un partage.</li>
+  <li><b>Sécurité :</b> l'adresse IP est conservée 15 minutes en cas d'erreurs de code répétées, pour bloquer les essais en rafale.</li>
+  <li><b>Notifications :</b> si tu les actives, l'adresse technique de ton navigateur est gardée jusqu'à la désactivation ou la fin de ton accès.</li>
+  <li><b>Paiement :</b> traité par Stripe (Stripe Payments Europe, Ltd., Irlande), qui ne transmet jamais tes coordonnées bancaires au site. Le site garde seulement l'adresse e-mail du paiement et les références Stripe de ton abonnement, pour activer, prolonger ou arrêter ton code.</li></ul>
+  <p>Durée de conservation des données des membres : [durée, par exemple 3 ans après la fin de l'accès]. Tu peux demander l'accès, la rectification ou la suppression de tes données à l'adresse de contact, et saisir la CNIL (www.cnil.fr).</p>
+  <h2 id="cgv">Conditions générales de vente de l'abonnement</h2>
+  <p><b>[Texte définitif à faire valider par un avocat avant la première vente.]</b></p>
+  <ul><li><b>Vendeur :</b> [Prénom et nom] EI, nom commercial Jeu Décisif (coordonnées ci-dessus).</li>
+  <li><b>Service :</b> abonnement à un contenu numérique d'analyse sportive : accès personnel à l'espace membres (paris proposés, analyses, notifications). Un code = une personne et un appareil à la fois. Le service ne prend aucun pari et ne promet aucun gain.</li>
+  ${subMode() ? `<li><b>Prix et durée :</b> ${S.me?.price ? esc(S.me.price) : "[prix] €"} TTC par mois, payé par carte via Stripe à la souscription puis chaque mois à la même date. L'abonnement est sans engagement et se renouvelle chaque mois jusqu'à sa résiliation. TVA non applicable, article 293 B du CGI.</li>
+  <li><b>Résiliation :</b> à tout moment, en ligne, en quelques clics, depuis le lien « Gérer ou résilier mon abonnement » (sur la page Accès membres et dans l'e-mail de reçu Stripe), ou en écrivant à l'adresse de contact. L'accès reste ouvert jusqu'à la fin du mois déjà payé ; aucun nouveau prélèvement n'a lieu ensuite. Le mois commencé n'est pas remboursé.</li>`
+  : `<li><b>Prix et durée :</b> ${S.me?.price ? esc(S.me.price) : "[prix] €"} TTC pour 30 jours d'accès, payé une fois par carte via Stripe. Aucun renouvellement automatique. TVA non applicable, article 293 B du CGI.</li>`}
+  <li><b>Accès immédiat et rétractation :</b> le code d'accès est remis dès le paiement. Avant de payer, tu demandes expressément l'accès immédiat et tu reconnais perdre ton droit de rétractation de 14 jours (article L221-28 13° du Code de la consommation). Une confirmation t'est envoyée par e-mail avec le reçu.</li>
+  <li><b>Aucune garantie de résultat :</b> les analyses sont des opinions ; elles n'augmentent pas les chances de gagner. Les pertes liées aux paris restent à la charge du parieur.</li>
+  <li><b>Partage interdit :</b> le contenu est filigrané avec ton code. Un code partagé ou revendu est coupé sans remboursement.</li>
+  <li><b>Remboursement :</b> si le service est indisponible plus de 3 jours d'affilée par notre faute, le mois en cours est remboursé sur simple demande. [Proposition à confirmer.]</li>
+  <li><b>Réservé aux majeurs.</b></li>
+  <li><b>Réclamation et médiation :</b> écris d'abord à l'adresse de contact. Si le désaccord persiste, tu peux saisir gratuitement le médiateur de la consommation : [nom du médiateur, adresse et site internet, après adhésion]. À défaut d'accord, les tribunaux compétents.</li></ul></section>`;
 }
 const KIND = { matin: "Programme du jour", soir: "Bilan du soir", semaine: "Bilan de la semaine" };
 const pubState = (p, on) => !on ? '<span class="dim">non branché</span>' : !p ? '<span class="dim">pas encore</span>' : p.ok ? '<span class="st-won">publié ✓</span>' : `<span class="st-lost">échec : ${esc(p.err || "")}</span>`;
@@ -1243,20 +1227,59 @@ function vAdmin() {
     <label for="t-notes" class="wide">Analyse<textarea id="t-notes"></textarea></label>
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
-  <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Pour plus tard : l'espace payant s'active avec la variable ACCESS_MODE=vip.</p>
+  <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Les abonnés qui paient par Stripe reçoivent leur code tout seuls (marqués « Stripe », avec leur e-mail) : il se prolonge à chaque mois payé et s'arrête à la résiliation. Ici, tu crées les codes à la main (offerts, associés, dépannage).</p>
   <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
   <p class="muted" style="font-size:.85rem">Un code admin donne le même accès que toi (paris, codes, agent communication), sans date d'expiration et sur plusieurs appareils. « Révoquer » le coupe immédiatement.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
-  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
+  ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}${c.source === "stripe" ? ` <span class="pill">${c.sub ? "abonnement Stripe" : "Stripe"}</span>` : ""}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+/* Bouton d'abonnement : lien de paiement Stripe (variable STRIPE_PAYMENT_LINK). Sans lien, l'ancien parcours Telegram reste. */
+const subMode = () => S.me?.abonnement !== false;
+function payBtn(cls = "go", label = "S'abonner") {
+  return S.me?.pay ? `<a class="${cls}" href="${esc(S.me.pay)}" rel="noopener">${label}</a>` : "";
+}
 function offerBox() {
-  const tg = S.me?.telegram;
-  return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">pour 30 jours</span></div>` : ""}
-  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>Un seul paiement, aucun renouvellement automatique</li></ul>
-  ${tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
-  <button type="button" class="${tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button></div>`;
+  const tg = S.me?.telegram, pay = S.me?.pay, sub = subMode();
+  return `<div class="lp-offer" id="offre">${S.me?.price ? `<div><span class="price">${esc(S.me.price)}</span> <span class="muted" style="font-weight:600">${pay && sub ? "par mois" : "pour 30 jours"}</span></div>` : ""}
+  <ul><li>Les paris proposés du jour, en simple ou en combiné</li><li>L'analyse complète de chaque match ATP : chances, score projeté, styles de jeu</li><li>Une notification à chaque nouveau pari</li><li>${pay && sub ? "Sans engagement : tu résilies en ligne quand tu veux" : "Un seul paiement, aucun renouvellement automatique"}</li></ul>
+  <p class="dim" style="font-size:.8rem">Un abonnement à des analyses sportives, pas une garantie : elles n'augmentent pas tes chances de gagner. <a href="#legal">Conditions de vente</a></p>
+  ${pay ? `${payBtn()}<small>Paiement sécurisé par Stripe. Ton code d'accès personnel s'affiche juste après le paiement. Réservé aux plus de 18 ans.</small>`
+    : tg ? `<a class="go" href="${esc(tg)}" target="_blank" rel="noopener">Obtenir mon code sur Telegram</a><small>Tu reçois un code d'accès personnel, valable 30 jours. Réservé aux plus de 18 ans.</small>` : ""}
+  <button type="button" class="${pay || tg ? "linkish" : "btn"}" data-login>J'ai déjà un code : me connecter</button>
+  ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>`;
+}
+/* Page « Merci » : attend que Stripe confirme le paiement au site (webhook), puis affiche le code. */
+async function pollPayment() {
+  const p = S.pay;
+  if (!p || p.state !== "pending" || p.busy) return;
+  p.busy = true;
+  try {
+    const r = await fetch("/api/paiement?session=" + encodeURIComponent(p.session), { credentials: "same-origin" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { p.state = "error"; p.err = j.error || "Impossible de retrouver le paiement."; }
+    else if (j.status === "ok") { p.state = "ok"; p.code = j.code; p.expires = j.expires; p.sub = j.abonnement; }
+    else if (++p.tries >= 30) { p.state = "slow"; }
+  } catch { if (++p.tries >= 30) p.state = "slow"; }
+  p.busy = false;
+  if (S.view === "merci") { render(); if (p.state === "pending") setTimeout(pollPayment, 2000); }
+}
+function vMerci() {
+  const p = S.pay;
+  if (!p) return `<div class="lp"><section class="lp-sec"><h1>Merci</h1><p>Si tu viens de payer, ouvre le lien de retour envoyé par Stripe, ou écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p></section></div>`;
+  const body = p.state === "ok" ? `<h1>Bienvenue chez les membres</h1>
+    <p>Voici ton code d'accès personnel. <b>Garde-le précieusement</b> (capture d'écran ou note) : il te servira à te reconnecter.</p>
+    <div class="lp-offer"><div class="mono" style="font-size:1.6rem;font-weight:800;text-align:center;letter-spacing:.04em">${esc(p.code)}</div>
+    <button class="btn" type="button" data-paylogin="${esc(p.code)}">Me connecter maintenant</button>
+    <button class="btn ghost" type="button" data-copy="${esc(p.code)}">Copier le code</button>
+    <small>${p.sub ? "Ton accès se prolonge tout seul chaque mois tant que l'abonnement est actif." : `Accès valable jusqu'au ${fmtDay(p.expires)}.`} Un code = un appareil à la fois.</small>
+    ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>
+    <p class="muted" id="paylogin-err" aria-live="polite"></p>`
+    : p.state === "error" ? `<h1>Paiement introuvable</h1><p>${esc(p.err)}</p><p>Écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail utilisée pour le paiement : on t'envoie ton code.</p>`
+    : p.state === "slow" ? `<h1>Paiement reçu, code en préparation</h1><p>La confirmation de Stripe prend plus de temps que prévu. <button class="linkish" type="button" data-payretry>Réessayer</button></p><p class="muted">Si rien ne change d'ici quelques minutes, écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p>`
+    : `<h1>Merci pour ton abonnement</h1><p>On prépare ton code d'accès personnel… (quelques secondes)</p>${skel(1)}`;
+  return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Paiement</span>${body}</section></div>`;
 }
 function vAccueil() {
   const d = S.tennis.atp, list = d?.today || [];
@@ -1265,15 +1288,15 @@ function vAccueil() {
   const tg = S.me?.telegram;
   return `<div class="lp">
   <section class="lp-hero"><span class="eyebrow">Tennis ATP et football</span>
-    <h1>Un pari ne sort que si la cote paie nos chances.</h1>
-    <p>Pour chaque match, on calcule les chances de chaque joueur et on les compare à la cote. Si la cote paie, on propose le pari. Sinon, rien.</p>
-    <div class="lp-cta">${tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
+    <h1>Un pari n'est proposé que si la cote dépasse notre estimation.</h1>
+    <p>Pour chaque match, on estime les chances de chaque joueur à partir des statistiques et on les compare à la cote. Si la cote est plus haute que notre estimation, on propose le pari. Sinon, rien. Ce sont des opinions : aucune analyse ne rend un pari gagnant à coup sûr.</p>
+    <div class="lp-cta">${S.me?.pay ? payBtn("btn") : tg ? `<a class="btn" href="${esc(tg)}" target="_blank" rel="noopener">Recevoir mon code sur Telegram</a>` : `<a class="btn" href="#vip">Voir l'accès membres</a>`}<button type="button" class="linkish" data-login>J'ai déjà un code</button></div>
   </section>
   <div class="lp-sports"><a class="lp-sport t" href="#tennis"><b>Tennis</b><span>Matchs du jour, scores en direct, tournois</span></a><a class="lp-sport f" href="#direct"><b>Football</b><span>Scores en direct et classements</span></a></div>
   <section class="lp-sec"><h2>En ce moment sur le circuit</h2>
     <div class="lp-feed">${!d ? skel(2) : pick.length ? `<div class="tfeed">${tennisRows(pick)}</div>` : empty("Pas de match aujourd'hui dans les tournois suivis.")}
       <div class="lp-lock"><span class="lk">${LOCK} Pari proposé · membres</span><i style="width:86%"></i><i style="width:60%"></i><i style="width:74%"></i>
-      <p>Les chances de chaque joueur, le pari proposé, la cote et la mise conseillée sont réservés aux membres.</p><a href="#vip">Débloquer</a></div>
+      <p>Les chances de chaque joueur, le pari proposé, la cote et la mise indicative sont réservés aux membres.</p><a href="#vip">Voir l'accès membres</a></div>
     </div>
     <a class="linkish" href="#tennis" style="color:var(--ink);font-weight:700">Tous les matchs du jour →</a>
   </section>
@@ -1282,7 +1305,7 @@ function vAccueil() {
     ${sm && sm.paris ? `<div class="kpis">${kpi(sm.paris, "paris réglés", true)}${kpi(sm.reussite + " %", "de réussite")}${kpi((sm.roi > 0 ? "+" : "") + String(sm.roi).replace(".", ",") + " %", "rendement sur les mises")}</div>` : `<p class="muted">${sm?.since ? `Nouveau départ des statistiques le ${fmtDay(sm.since)}. ` : ""}Les premiers résultats s'affichent ici dès qu'un pari est réglé.</p>`}
     <a class="linkish" href="#resultats" style="color:var(--ink);font-weight:700">Voir tous les résultats →</a>
   </section>
-  <section class="lp-sec"><h2>Un mois d'accès. Un seul paiement.</h2>${offerBox()}</section></div>`;
+  <section class="lp-sec"><h2>${S.me?.pay && subMode() ? "Un abonnement mensuel. Sans engagement." : "Un mois d'accès. Un seul paiement."}</h2>${offerBox()}</section></div>`;
 }
 function vVip() {
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Espace membres</span><h1>Réservé aux membres</h1>
@@ -1290,7 +1313,7 @@ function vVip() {
   ${offerBox()}
   <p class="dim" style="font-size:.85rem">Aucune analyse ne garantit un gain. Réservé aux plus de 18 ans.</p></section></div>`;
 }
-const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, matchs: vMatchs, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, admin: vAdmin };
+const VIEWS = { accueil: vAccueil, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, matchs: vMatchs, buteurs: vButeurs, direct: vDirect, hier: vHier, classements: vClassements, equipes: vEquipes, equipe: vEquipe, joueurs: vJoueurs, tennis: vTennis, resultats: vResultats, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 function openModal(html) { $("#modal-body").innerHTML = html; $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
@@ -1307,6 +1330,13 @@ document.addEventListener("click", async (e) => {
   const d = el.dataset;
   try {
     if (el.id === "login-btn" || el.id === "vip-login" || el.id === "foot-login" || el.dataset.login != null) return showGate("", true);
+    if (d.payretry != null) { S.pay.state = "pending"; S.pay.tries = 0; render(); return pollPayment(); }
+    if (d.paylogin) {
+      const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: d.paylogin }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { $("#paylogin-err").textContent = j.error || "Connexion impossible : utilise « J'ai déjà un code »."; return; }
+      S.pay = null; S.bets = null; S.tennis = {}; S.live = null; location.hash = "proposes"; await boot(); return;
+    }
     if (el.id === "gate-close") { $("#gate").hidden = true; document.body.classList.remove("locked"); return; }
     if (el.id === "logout") { await fetch("/api/login", { method: "DELETE", credentials: "same-origin" }); location.hash = ""; location.reload(); return; }
     if ("back" in d) { history.length > 1 ? history.back() : (location.hash = "direct"); return; }
@@ -1314,7 +1344,6 @@ document.addEventListener("click", async (e) => {
     if (d.aiteam) return aiRun({ mode: "team", id: d.aiteam }, "#ai-team");
     if (d.aiplayer) { const p = S.tPlayer[d.aiplayer]; if (!p) return; return aiRun({ mode: "tplayer", data: { nom: p.name, classement: p.rank, elo: p.elo, elo_par_surface: p.eloS, bilan_2026: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service_retour: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined, derniers_matchs: (p.recent || []).slice(0, 10).map((m) => `${m.won ? "V" : "D"} ${m.sc} contre ${m.oppName} (${m.t}, ${m.s})`) } }, "#ai-player"); }
     if (d.aitennis) { const h = S.h2h.res; const pick = (p) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: p.eloS?.[h.surface], bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined }); return aiRun({ mode: "tennis", data: { surface_du_match: h.surface, meilleur_des_sets: h.bestOf || 3, modele: h.model || null, face_a_face_carriere: h.career || null, probabilite_pct: h.prob != null ? { [h.a.name]: h.prob, [h.b.name]: 100 - h.prob } : null, a: pick(h.a), b: pick(h.b), confrontations_2026: h.meetings.slice(0, 8) } }, "#ai-tennis"); }
-    if (d.suggest) return ask(d.suggest);
     if (d.proof) return openProof(d.proof);
     if (d.addproof) return openProofEditor(d.addproof);
     if (d.player) { const [t, p] = d.player.split("~"); return openPlayer(t, p); }
@@ -1372,7 +1401,6 @@ document.addEventListener("submit", async (e) => {
   const v = (id) => $("#" + id).value;
   const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
-    if (f.id === "f-ask") { const q = v("ask-q").trim(); if (q) await ask(q); return; }
     if (f.id === "f-h2h") {
       const a = v("h2h-a"), b = v("h2h-b"); S.h2h.s = v("h2h-s") || "Hard"; S.h2h.bo = 3;
       if (a === b) throw new Error("Choisis deux joueurs différents.");
@@ -1398,15 +1426,21 @@ document.addEventListener("submit", async (e) => {
 });
 
 /* ---------- Protections anti-capture (mode VIP uniquement, dissuasives) ---------- */
-const hide = () => { if (S.me?.role === "vip") document.body.classList.add("away"); };
+const subscriber = () => S.me?.role === "vip" || S.me?.role === "member";
+const hide = () => { if (subscriber()) document.body.classList.add("away"); };
 const show = () => document.body.classList.remove("away");
 window.addEventListener("blur", hide);
 window.addEventListener("focus", show);
 document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && (S.view === "accueil" || (S.view === "tennis" && S.tTab === "jour"))) { lastTLive = Date.now(); pollTennisLive(); } });
-document.addEventListener("contextmenu", (e) => { if (S.me?.role === "vip") e.preventDefault(); });
-document.addEventListener("copy", (e) => { if (S.me?.role === "vip" && !e.target.closest?.("input,textarea")) e.preventDefault(); });
+document.addEventListener("contextmenu", (e) => { if (subscriber()) e.preventDefault(); });
+document.addEventListener("copy", (e) => { if (subscriber() && !e.target.closest?.("input,textarea")) e.preventDefault(); });
 
+/* Retour de Stripe après paiement : /?paiement=cs_... → page « Merci » qui affiche le code d'accès. */
+{
+  const ps = new URLSearchParams(location.search).get("paiement");
+  if (ps && /^cs_(test|live)_[A-Za-z0-9]+$/.test(ps)) { S.pay = { session: ps, state: "pending", tries: 0 }; history.replaceState(null, "", "/#merci"); }
+}
 boot();
 
 /* Photo de joueur introuvable : on affiche ses initiales à la place */

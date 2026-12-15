@@ -11,6 +11,14 @@
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "no-referrer"
+    Strict-Transport-Security = "max-age=31536000"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+# Les pages publiques sont indexables par Google ; l'API et ses réponses ne le sont pas.
+[[headers]]
+  for = "/api/*"
+  [headers.values]
     X-Robots-Tag = "noindex, nofollow"
 
 # Toujours la dernière version du site (pas d'ancienne page gardée en mémoire par le navigateur)
@@ -30,3 +38,7 @@
   for = "/style.css"
   [headers.values]
     Cache-Control = "no-cache, must-revalidate"
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

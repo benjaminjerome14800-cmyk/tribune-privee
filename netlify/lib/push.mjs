@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
+import { siteCode } from "./core.mjs";
 
 /* Notifications sur le téléphone (Web Push standard, sans service tiers ni compte à créer).
    - Les clés VAPID du site sont créées automatiquement au premier usage et gardées dans le stockage du site.
@@ -24,7 +25,7 @@ export async function vapidKeys() {
 function vapidHeader(endpoint, keys) {
   const aud = new URL(endpoint).origin;
   const head = b64u(JSON.stringify({ typ: "JWT", alg: "ES256" }));
-  const body = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.URL || "https://exquisite-granita-1a818d.netlify.app" }));
+  const body = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: process.env.URL || "https://jeudecisif.com" }));
   const key = crypto.createPrivateKey({ key: keys.priv, format: "jwk" });
   const sig = crypto.sign("sha256", Buffer.from(`${head}.${body}`), { key, dsaEncoding: "ieee-p1363" });
   return `vapid t=${head}.${body}.${b64u(sig)}, k=${keys.pub}`;
@@ -50,20 +51,32 @@ export function encrypt(payload, sub, { salt = crypto.randomBytes(16), ecdh = nu
 
 const subKey = (endpoint) => "s:" + crypto.createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
 
-export async function addSub(sub, who = "") {
+export async function addSub(sub, who = "", role = "") {
   if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error("Abonnement invalide.");
-  await store().setJSON(subKey(sub.endpoint), { sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, who, at: Date.now() });
+  await store().setJSON(subKey(sub.endpoint), { sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, who, role, at: Date.now() });
 }
 export async function removeSub(endpoint) { if (endpoint) await store().delete(subKey(endpoint)); }
 
-/** Envoie une notification à tous les appareils abonnés. Les abonnements expirés sont supprimés. */
+/** L'appareil a-t-il encore droit aux notifications ? Un code VIP expiré ou révoqué les coupe,
+    comme le retrait du code commun pour les membres. Les admins gardent l'accès. */
+async function stillAllowed(rec, codes) {
+  const who = String(rec.who || "");
+  if (rec.role === "admin" || who.startsWith("Admin")) return true;
+  if (rec.role === "member" || who === "Membre") return !!siteCode();
+  const c = await codes.get(who, { type: "json" }).catch(() => null);
+  return !!(c && !c.revoked && (!c.expires || c.expires > Date.now()));
+}
+
+/** Envoie une notification à tous les appareils abonnés. Les abonnements expirés ou sans droit sont supprimés. */
 export async function pushAll(msg) {
   const keys = await vapidKeys();
   const { blobs } = await store().list({ prefix: "s:" });
+  const codes = getStore("codes");
   let sent = 0;
   const body = JSON.stringify(msg).slice(0, 3000);
   await Promise.all(blobs.map(async ({ key }) => {
     const rec = await store().get(key, { type: "json" }); if (!rec?.sub) return;
+    if (!(await stillAllowed(rec, codes))) { await store().delete(key).catch(() => {}); return; }
     try {
       const r = await fetch(rec.sub.endpoint, {
         method: "POST",

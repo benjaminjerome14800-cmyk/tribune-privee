@@ -1,0 +1,20 @@
+import { getStore } from "@netlify/blobs";
+import { json } from "../lib/core.mjs";
+
+/** Page « Merci » après paiement : Stripe renvoie l'acheteur sur /?paiement={CHECKOUT_SESSION_ID}.
+    Le site lui montre alors son code d'accès, dès que le webhook Stripe l'a créé (quelques secondes).
+    Le numéro de paiement Stripe est long et aléatoire ; il ne sert que 48 heures. */
+const MAX_AGE = 48 * 3600e3;
+
+export default async (req) => {
+  const id = new URL(req.url).searchParams.get("session") || "";
+  if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(id)) return json({ error: "Lien de paiement invalide." }, 400);
+  const link = await getStore("stripe").get("cs:" + id, { type: "json" });
+  if (!link) return json({ status: "pending" });
+  if (Date.now() - link.t > MAX_AGE) return json({ error: "Ce lien a expiré. Écris-nous à l'adresse de contact pour retrouver ton code." }, 410);
+  const rec = await getStore("codes").get(link.code, { type: "json" });
+  if (!rec) return json({ error: "Code introuvable. Écris-nous à l'adresse de contact." }, 404);
+  return json({ status: "ok", code: rec.code, expires: rec.expires, abonnement: !!rec.sub });
+};
+
+export const config = { path: "/api/paiement" };

@@ -13,7 +13,7 @@ import { getProposes, proposesSummary } from "./proposes.mjs";
    - Vérifie les comptes chaque jour (abonnés Telegram et X) et garde l'historique. */
 
 const store = () => getStore("com");
-const SITE = () => process.env.SITE_URL || process.env.URL || "https://exquisite-granita-1a818d.netlify.app";
+const SITE = () => process.env.SITE_URL || process.env.URL || "https://jeudecisif.com";
 export const PREVENTION = "18+ · Jouer comporte des risques : endettement, dépendance… Appelez le 09 74 75 13 13 (appel non surtaxé).";
 const PREV_SHORT = "18+ · Jouer comporte des risques. 09 74 75 13 13";
 const parisNow = () => new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
@@ -24,6 +24,7 @@ Ton ton : expert, sobre, direct, un peu d'humour de passionné de tennis. Pas d'
 Règles légales et d'honnêteté, absolues :
 - Tu t'appuies UNIQUEMENT sur les données JSON fournies. Aucun chiffre inventé, aucune info extérieure (blessures, rumeurs).
 - Jamais de promesse de gain, jamais « sûr », « garanti », « argent facile », « rentable », « gagne de l'argent », jamais d'appel à miser ni de montant d'argent.
+- Ne présente jamais le site comme un moyen d'augmenter ses chances de gagner (interdit par le Code de la consommation) : ce sont des analyses statistiques, des opinions.
 - Les statistiques sont présentées comme des probabilités, pas des certitudes. Si le bilan est mauvais, tu le dis honnêtement.
 - Le contenu ne vise jamais les mineurs et ne présente pas le pari comme un moyen de réussir socialement.
 - Tu ne parles pas d'abonnement payant ; l'appel à l'action renvoie vers les résultats publics du site.
@@ -36,9 +37,9 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour, de la forme :
 {"x":"post X de 230 caractères maximum, lien non compris","telegram":"message Telegram de 500 à 900 caractères, paragraphes courts, listes avec •","instagram":{"legende":"légende Instagram 600 caractères maximum, 5 hashtags maximum sur la dernière ligne","visuels":["texte court de la diapo 1 (couverture)","diapo 2","diapo 3","diapo 4 (lien en bio)"],"alt":"texte alternatif de la couverture, une phrase","reel":{"accroche":"phrase dite des 2 premières secondes","ecran":["texte à l'écran 1 (accroche)","texte 2","texte 3","texte 4"],"script":"script de 20 à 30 secondes, une phrase par ligne"}},"tiktok":{"accroche":"phrase des 2 premières secondes","script":"script de 30 secondes à lire face caméra, phrases courtes","legende":"légende courte avec 3 à 5 hashtags"}}`;
 
 const ASK = {
-  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et combien de paris proposés sont déjà en ligne (sans les dévoiler). S'il n'y en a aucun, dis honnêtement qu'on ne propose un pari que si la cote paie nos chances : c'est un argument de sérieux. Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
-  soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos paris proposés (gagnés, perdus, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucun pari, explique qu'on n'en propose que quand la cote paie nos chances.",
-  semaine: "Rédige le « bilan de la semaine » à partir du bilan des paris proposés : nombre de paris réglés, réussite, rendement sur les mises conseillées, cote moyenne, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos chances à la meilleure cote française et au consensus des bookmakers, un seul pari par match).",
+  matin: "Rédige le « programme du jour » : les matchs ATP à suivre aujourd'hui, ce que disent nos probabilités, et combien de paris proposés sont déjà en ligne (sans les dévoiler). S'il n'y en a aucun, dis honnêtement qu'on ne propose un pari que si la cote est supérieure à notre estimation, sans jamais présenter cela comme un moyen de gagner. Mets en avant 2 ou 3 matchs maximum, les plus intéressants.",
+  soir: "Rédige le « bilan du soir » : ce qui s'est passé aujourd'hui pour nos paris proposés (gagnés, perdus, en attente), avec honnêteté, puis un mot sur demain si les données le permettent. S'il n'y a eu aucun pari, explique qu'on n'en propose que quand la cote est supérieure à notre estimation.",
+  semaine: "Rédige le « bilan de la semaine » à partir du bilan des paris proposés : nombre de paris réglés, réussite, rendement sur les mises indicatives, cote moyenne, ce que ça veut dire. Transparence totale, même si c'est négatif. Rappelle notre méthode (on compare nos chances à la meilleure cote française et au consensus des bookmakers, un seul pari par match).",
 };
 
 const STATUT = { pending: "en attente", won: "gagné", lost: "perdu", void: "annulé" };
@@ -187,24 +188,34 @@ function betLines(p, withMarks) {
   if (p.legs.length === 1) return [`▪️ ${p.legs[0].market} ${oTxt(p.odd || p.fair, !!p.odd)} (${pctTxt(p.stake || 1)})${bk(p.legs[0])}${mk(p.status)}`];
   return [...p.legs.map((l) => `▪️ ${l.market}${mk(l.status)}`), `Combiné ${oTxt(p.odd || p.fair, !!p.odd)} (${pctTxt(p.stake || 1)})${mk(p.status)}`];
 }
-function betPost(p, result) {
+/* Canal Telegram réservé aux abonnés (TELEGRAM_VIP=1 dans Netlify) : le pari est publié en entier.
+   Par défaut le canal est considéré comme public : un pari en attente n'y est annoncé que par une accroche,
+   sans sélection, cote ni bookmaker (le contenu payant reste dans l'espace membres). */
+const telegramVip = () => process.env.TELEGRAM_VIP === "1";
+/* Publication pari par pari sur X : désactivée par défaut (chaque post avec lien est facturé par X). X_POST_BETS=1 pour l'activer. */
+const xBets = () => process.env.X_POST_BETS === "1";
+export function betPost(p, result) {
   const tag = [...new Set(p.legs.map((l) => (l.sport === "Tennis" ? "#Tennis 🎾" : "#Foot ⚽")))].join(" ");
   const where = [...new Set(p.legs.map((l) => l.league).filter(Boolean))].slice(0, 1).join("");
   const head = `${tag}${where ? " · " + where : ""}`;
   const match = [...new Set(p.legs.map((l) => l.match))].join(" · ");
-  const lines = betLines(p, result).join("\n");
-  const why = result ? (p.status === "won" || (p.ladder && p.legs.some((l) => l.status === "won")) ? "Validé ✔️ Le détail et notre bilan complet sont sur le site." : "Pas passé cette fois. Tout est suivi et affiché sur le site, gagné comme perdu.") : (p.pourquoi || "");
   const link = `${SITE()}/#proposes`;
-  const tg = `${head}\n${match}\n\n${lines}\n\n${why}\n\n📊 ${link}\n\n${PREVENTION}`;
-  let x = `${head}\n\n${lines}\n\n${why}`;
   const tail = `\n\n${link}\n${PREV_SHORT}`;
-  if (x.length + tail.length > 280) x = x.slice(0, 280 - tail.length - 1).replace(/\s+\S*$/, "") + "…";
-  return { tg, x: x + tail };
+  const fit = (x) => (x.length + tail.length > 280 ? x.slice(0, 280 - tail.length - 1).replace(/\s+\S*$/, "") + "…" : x) + tail;
+  if (!result) {
+    // Pari en attente : accroche seulement (aucune sélection, cote, mise ni bookmaker)
+    const teaser = `${head}\n${match}\n\nNouveau pari proposé sur ce match, réservé aux membres. Le résultat sera publié ici, gagné ou perdu.`;
+    const full = `${head}\n${match}\n\n${betLines(p, false).join("\n")}\n\n${p.pourquoi || ""}`.trim();
+    return { tg: `${telegramVip() ? full : teaser}\n\n📊 ${link}\n\n${PREVENTION}`, x: fit(teaser) };
+  }
+  const lines = betLines(p, true).join("\n");
+  const why = p.status === "won" || (p.ladder && p.legs.some((l) => l.status === "won")) ? "Validé. Le détail et notre bilan complet sont sur le site." : "Pas passé cette fois. Tout est suivi et affiché sur le site, gagné comme perdu.";
+  return { tg: `${head}\n${match}\n\n${lines}\n\n${why}\n\n📊 ${link}\n\n${PREVENTION}`, x: fit(`${head}\n\n${lines}\n\n${why}`) };
 }
 async function publishPost(kind, p, post) {
   const res = { t: Date.now(), kind, id: p.id, text: post.tg, x: post.x, published: {} };
   if (telegramOn()) res.published.telegram = await sendTelegram(post.tg).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 160) }));
-  if (xOn()) res.published.x = await postX(post.x).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 160) }));
+  if (xOn() && xBets()) res.published.x = await postX(post.x).then((id) => ({ ok: true, id }), (e) => ({ ok: false, err: String(e.message || e).slice(0, 160) }));
   const k = `posts:${parisDate()}`;
   const list = (await store().get(k, { type: "json" })) || [];
   list.unshift(res); await store().setJSON(k, list.slice(0, 40));

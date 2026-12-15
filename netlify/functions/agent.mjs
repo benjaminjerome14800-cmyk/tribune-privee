@@ -1,11 +1,11 @@
-import { json, guard, readBody } from "../lib/core.mjs";
+import crypto from "node:crypto";
+import { json, guard, readBody, clientIp } from "../lib/core.mjs";
 import { meta, parisDate, addDays, leagueIds, FINISHED } from "../lib/football.mjs";
 import { loadIndex, getDetails, getTeamPlayers } from "../lib/sync.mjs";
 import { teamProfile, squad } from "../lib/stats.mjs";
 import { fdEnabled, fdIndex, fdYearIndex, headToHead } from "../lib/fd.mjs";
 import { scorerPicks, findSeasonTeam } from "../lib/scorers.mjs";
-import { aiEnabled, analyse, allowQuestion, allowDaily, agentAvailable, agentRun } from "../lib/ai.mjs";
-import { TOOLS, runTool } from "../lib/expert.mjs";
+import { aiEnabled, analyse, allowDaily, isCached } from "../lib/ai.mjs";
 
 /* Agent IA : construit un dossier de statistiques compact, puis demande l'analyse au modèle. */
 
@@ -78,74 +78,32 @@ async function teamDossier(id) {
   return { key: `t:${id}:${parisDate()}`, data: { fiche: p }, ask: "Analyse le profil statistique de cette équipe : points forts, points faibles, différences domicile / extérieur, tendances de buts, et dans quels types de paris ses chiffres sont les plus réguliers." };
 }
 
-async function askDossier(question) {
-  const today = parisDate();
-  const season = await seasonIndex();
-  const matches = [...(await dayList(today)), ...(await dayList(addDays(today, 1)))].filter((f) => !FINISHED.has(f.status)).slice(0, 14);
-  const ctx = [];
-  for (const f of matches) {
-    const sh = fdEnabled() ? findSeasonTeam(f.home, season, f.league) : f.home;
-    const sa = fdEnabled() ? findSeasonTeam(f.away, season, f.league) : f.away;
-    ctx.push({ match: `${f.home.name} – ${f.away.name}`, competition: f.leagueName, date: f.date, statut: f.status, domicile: mini(season, sh, true), exterieur: mini(season, sa, false) });
-  }
-  // Fiches complètes des équipes citées dans la question
-  const q = question.toLowerCase();
-  const teams = {};
-  for (const f of Object.values(season.fixtures)) { teams[f.home.id] = f.home; teams[f.away.id] = f.away; }
-  const named = Object.values(teams).filter((t) => t.name && t.name.length > 3 && q.includes(t.name.toLowerCase())).slice(0, 2);
-  return { data: { matchs_a_venir: ctx, equipes_citees: named.map((t) => profile(season, t)).filter(Boolean) }, ask: `Question de l'utilisateur : « ${question} ». Réponds uniquement avec les données fournies. Si elles ne permettent pas de répondre, dis-le et indique quelle donnée manque.` };
-}
-
 export default async (req) => {
   const { user, error } = await guard(req);
   if (error) return error;
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
   if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : ajoute la clé ANTHROPIC_API_KEY dans Netlify." }, 503);
   const b = await readBody(req);
-  // Plus d'agent à qui poser des questions : l'IA travaille seule en arrière-plan (stats et paris)
-  if (b.mode === "chat" || b.mode === "ask") return json({ error: "L'agent n'est plus disponible." }, 410);
-  // Agent expert : réponse envoyée en direct (étapes de calcul, puis analyse). Limite d'exécution : 60 s.
-  if (b.mode === "chat" && agentAvailable()) {
-    const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "anon";
-    if (!(await allowQuestion(ip))) return json({ error: "Limite atteinte : 12 questions par heure. Réessaie un peu plus tard." }, 429);
-    if (user.role !== "admin" && !(await allowDaily(user.code || ip))) return json({ error: `Limite du jour atteinte : ${process.env.AGENT_DAILY || 10} questions par jour. À demain !` }, 429);
-    const history = (Array.isArray(b.history) ? b.history : []).slice(-8).map((m) => ({ role: m.role === "ai" ? "ai" : "user", text: String(m.text || "").slice(0, 2000) }));
-    if (!history.length || history[history.length - 1].role !== "user") return json({ error: "Question manquante." }, 400);
-    const enc = new TextEncoder();
-    const stream = new ReadableStream({
-      async start(ctrl) {
-        const send = (o) => ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n"));
-        try {
-          const text = await agentRun(history, TOOLS, runTool, (step) => send({ type: "step", text: step }));
-          send({ type: "answer", text });
-        } catch (e) { send({ type: "error", text: e.message }); }
-        ctrl.close();
-      },
-    });
-    return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
-  }
-  if (b.mode === "chat") { b.mode = "ask"; b.question = (Array.isArray(b.history) ? b.history : []).slice(-1)[0]?.text || ""; }
   try {
     let d = null, ttl = 3 * 3600e3;
     if (b.mode === "match") d = await matchDossier(b.id);
     else if (b.mode === "team") { d = await teamDossier(b.id); ttl = 12 * 3600e3; }
-    else if (b.mode === "tennis") {
+    else if (b.mode === "tennis" || b.mode === "tplayer") {
+      // Les chiffres viennent du navigateur : le cache est indexé sur leur empreinte, pour qu'une donnée
+      // modifiée par un visiteur ne produise jamais une analyse affichée aux autres.
       const raw = JSON.stringify(b.data || {});
-      d = { key: null, data: { face_a_face: raw.length < 14000 ? JSON.parse(raw) : {} }, ask: "Analyse ce duel de tennis comme un analyste expert : probabilité finale et ses deux composantes (Elo et modèle point par point), service et retour de chaque joueur (points gagnés, 1res et 2es balles, balles de break), projection (score en sets, nombre de jeux, tie-break), surface, forme, fatigue si indiquée, bilan selon le niveau des adversaires et confrontations. Dis ce qui va pour et contre chaque joueur. N'invente aucune statistique absente des données." };
-      d.key = "tn:" + (b.data?.a?.id || "") + ":" + (b.data?.b?.id || "") + ":" + parisDate();
-    } else if (b.mode === "tplayer") {
-      const raw = JSON.stringify(b.data || {});
-      d = { key: "tp:" + String(b.data?.nom || "").slice(0, 60) + ":" + parisDate(), data: { joueur: raw.length < 12000 ? JSON.parse(raw) : {} }, ask: "Fais le portrait d'analyste de ce joueur de tennis : son style de jeu et ce qu'il implique, ses forces et faiblesses chiffrées (service, retour, balles de break, tie-breaks, sets décisifs), ses meilleures et pires surfaces, sa forme récente, les profils d'adversaires qui le gênent ou lui conviennent (bilan face aux styles), et ce qu'il faut regarder avant de parier sur lui. Court et concret. N'invente aucune statistique absente des données." };
-      ttl = 12 * 3600e3;
-    } else if (b.mode === "ask") {
-      const question = String(b.question || "").trim().slice(0, 400);
-      if (question.length < 4) return json({ error: "Pose une question un peu plus précise." }, 400);
-      const ip = req.headers.get("x-nf-client-connection-ip") || req.headers.get("x-forwarded-for") || "anon";
-      if (!(await allowQuestion(ip))) return json({ error: "Limite atteinte : 12 questions par heure. Réessaie un peu plus tard." }, 429);
-      d = await askDossier(question);
-      d.key = null;
+      if (raw.length >= 14000) return json({ error: "Données trop volumineuses." }, 413);
+      const h = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 24);
+      d = b.mode === "tennis"
+        ? { key: "tn:" + h + ":" + parisDate(), data: { face_a_face: JSON.parse(raw) }, ask: "Analyse ce duel de tennis comme un analyste expert : probabilité finale et ses deux composantes (Elo et modèle point par point), service et retour de chaque joueur (points gagnés, 1res et 2es balles, balles de break), projection (score en sets, nombre de jeux, tie-break), surface, forme, fatigue si indiquée, bilan selon le niveau des adversaires et confrontations. Dis ce qui va pour et contre chaque joueur. N'invente aucune statistique absente des données." }
+        : { key: "tp:" + h + ":" + parisDate(), data: { joueur: JSON.parse(raw) }, ask: "Fais le portrait d'analyste de ce joueur de tennis : son style de jeu et ce qu'il implique, ses forces et faiblesses chiffrées (service, retour, balles de break, tie-breaks, sets décisifs), ses meilleures et pires surfaces, sa forme récente, les profils d'adversaires qui le gênent ou lui conviennent (bilan face aux styles). Court et concret. N'invente aucune statistique absente des données." };
+      if (b.mode === "tplayer") ttl = 12 * 3600e3;
     }
     if (!d) return json({ error: "Pas assez de données pour cette analyse." }, 404);
+    // Limite du jour par membre, comptée seulement pour une analyse nouvelle (le cache ne coûte rien)
+    if (user.role !== "admin" && !(await isCached(d.key, ttl)) && !(await allowDaily(user.code === "Membre" ? "ip:" + clientIp(req) : user.code || clientIp(req)))) {
+      return json({ error: `Limite du jour atteinte : ${process.env.AGENT_DAILY || 10} analyses nouvelles par jour. À demain !` }, 429);
+    }
     const content = `${d.ask}\n\nDonnées (JSON) :\n${JSON.stringify(d.data)}`;
     const out = await analyse(d.key, ttl, content);
     return json(out);

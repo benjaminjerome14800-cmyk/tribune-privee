@@ -54,7 +54,7 @@ export default async (req) => {
     }
     const bet = {
       id: newId(),
-      date: clip(b.date, 10) || new Date().toISOString().slice(0, 10),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : new Date().toISOString().slice(0, 10),
       sport: ["Tennis", "Multi"].includes(b.sport) ? b.sport : "Foot",
       cat: b.cat,
       match: clip(b.match, 120),
