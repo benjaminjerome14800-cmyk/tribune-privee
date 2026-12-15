@@ -79,6 +79,24 @@ export async function standings() {
   });
 }
 
+export async function nbaDetail(id) {
+  const raw = String(id || "").replace(/^espn-/, "");
+  if (!/^\d+$/.test(raw)) return { error: "Match invalide" };
+  const res = await request(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${raw}`);
+  const box = res.boxscore?.players || [];
+  const players = box.flatMap(team => {
+    const teamName = team.team?.displayName || "";
+    const stats = team.statistics?.[0];
+    const labels = stats?.labels || [];
+    return (team.statistics?.[0]?.athletes || []).map(a => {
+      const vals = a.stats || [];
+      const at = label => { const i = labels.indexOf(label); return i >= 0 ? vals[i] : null; };
+      return { team: teamName, name: a.athlete?.displayName || "", starter: !!a.starter, minutes: at("MIN"), points: at("PTS"), rebounds: at("REB"), assists: at("AST"), fg: at("FG%"), three: at("3P%") };
+    }).filter(p => p.name);
+  });
+  return { id: raw, players, leaders: [...players].sort((a,b) => Number(b.points||0)-Number(a.points||0)).slice(0, 10), source: "ESPN" };
+}
+
 const norm = s => s?.toLowerCase().replace(/^la clippers$/, "los angeles clippers");
 export function sameGame(g, home, away, date) {
   return norm(g.home) === norm(home) && norm(g.away) === norm(away) && Math.abs(Date.parse(g.date) - Date.parse(date)) < 3 * 3600000;
