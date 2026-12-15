@@ -76,3 +76,56 @@ test("GOAT combine les dix derniers matchs, le repos, un leader absent et les ma
   assert.equal(mock.mock.callCount(),count);
   assert.ok(mock.mock.calls.every(c=>c.arguments[1].headers.Authorization==="mock"));
 });
+
+test("ALL-STAR calcule les ratings et l'absence du meilleur marqueur inverse le favori",async t=>{
+  setup(t,"all-star");
+  let injured = false;
+  const mock = t.mock.method(globalThis,"fetch",async url=>{
+    const {pathname,searchParams:q} = new URL(url);
+    const data = rows=>Response.json({data:rows});
+    if (pathname==="/v1/games") return data(q.has("team_ids[]") ? history : [match]);
+    if (pathname==="/v1/player_injuries") return data(injured ? [{player,status:"Out"}] : []);
+    if (pathname==="/v1/stats") {
+      const id = +q.get("team_ids[]");
+      return data(q.getAll("game_ids[]").map(Number).flatMap(idGame=>
+        Array.from({length:8},(_,i)=>({game:{id:idGame},team:{id},min:i===0?"33:30":"29:30",
+          player:i===0 && id===1 ? player : {id:500+10*id+i},pts:i===0?30:12,
+          fga:11,fta:0,oreb:1,turnover:i<4?2:3}))));
+    }
+    return new Response(null,{status:403});
+  });
+  const [healthy] = await analysisCards([game],teams,[]);
+  assert.deepEqual(healthy.goat.home.leaders[0],{player:"Joe Test",ppg:30,minutes:33.5,games:10});
+  assert.equal(healthy.goat.home.recent.ratedGames,10);
+  assert.equal(healthy.goat.home.recent.netRating,10);
+  assert.deepEqual(healthy.projected,[112.5,108.5]);
+  injured = true;
+  const now = Date.now();
+  t.mock.method(Date,"now",()=>now+11*60000);
+  const [out] = await analysisCards([game],teams,[]);
+  assert.deepEqual(out.projected,[108.1,108.5]);
+  assert.equal(mock.mock.calls.filter(c=>c.arguments[0].includes("/v1/standings")).length,1);
+});
+
+test("un 401 GOAT bloque le chemin 24 h même pour un autre match",async t=>{
+  setup(t,"denied");
+  const {goatMarkets} = await import("../netlify/lib/nba-goat.mjs");
+  const second = {...game,home:"Toronto Raptors"};
+  let calls = 0;
+  t.mock.method(globalThis,"fetch",async url=>{
+    if (url.includes("/v1/games")) return Response.json({data:[{...match,id:4+calls},{...match,id:52,home_team:{full_name:second.home}}]});
+    calls++;
+    return new Response(null,{status:401});
+  });
+  const now = Date.now();
+  let hours = 0;
+  t.mock.method(Date,"now",()=>now+hours*3600000);
+  await goatMarkets([game,second]);
+  assert.equal(calls,1);
+  hours = 23;
+  await goatMarkets([game]);
+  assert.equal(calls,1);
+  hours = 25;
+  await goatMarkets([game]);
+  assert.equal(calls,2);
+});

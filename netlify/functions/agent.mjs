@@ -1,3 +1,4 @@
+import { cachedOdds } from "../lib/tennis-odds.mjs";
 import crypto from "node:crypto";
 import { json, guard, readBody, clientIp } from "../lib/core.mjs";
 import { parisDate, addDays } from "../lib/dates.mjs";
@@ -21,9 +22,10 @@ export default async (req) => {
       const g = (await nbaDay(date)).games.find(x => x.id === b.id);
       if (g) {
         const teams = (await standings()).teams || [];
-        const [card] = await analysisCards([g], teams, []);
+        const odds = goatEnabled() && await cachedOdds("nba").catch(()=>null);
+        const [card] = await analysisCards([g], teams, odds?.events || []);
         const version = goatEnabled() ? ":" + crypto.createHash("sha256").update(JSON.stringify(card)).digest("hex").slice(0,16) : "";
-        d = { key: "nba:" + g.id + ":" + g.status + ":" + g.hs + ":" + g.as + version, data: card, ask: "Analyse ce match NBA, le bilan et les points marqués et encaissés par équipe. Présente les limites des projections et les risques. Ne suppose aucune absence ni cote." + (card.goat ? " Explique la projection, le rythme, les ratings récents, le repos et les absences. Distingue cinq probable et confirmé. Compare aux marchés disponibles, sans présenter les props comme des prévisions." : "") };
+        d = { key: "nba:" + g.id + ":" + g.status + ":" + g.hs + ":" + g.as + version, data: card, ask: "Analyse ce match NBA, le bilan et les points marqués et encaissés par équipe. Présente les limites des projections et les risques. Ne suppose aucune absence ni cote." + (card.goat ? " Explique la projection, le rythme, les ratings récents, le repos, les points et minutes des meilleurs marqueurs et l’effet des absences signalées. Distingue cinq probable et confirmé. Compare aux marchés disponibles, sans présenter les props comme des prévisions." : "") };
       }
     }
     else if (b.mode === "tennis" || b.mode === "tplayer") {

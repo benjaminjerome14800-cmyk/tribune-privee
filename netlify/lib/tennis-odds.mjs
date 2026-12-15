@@ -1,3 +1,4 @@
+import { bdlKey } from "./bdl-atp.mjs";
 import { getStore } from "@netlify/blobs";
 
 
@@ -16,6 +17,7 @@ async function get(path) {
 }
 
 export async function cachedOdds(tour) {
+  if (tour === "atp" && bdlKey()) return null;
   const data = oddsEnabled() && await store().get("odds-" + tour, {type:"json"});
   return data?.at > Date.now()-12*3600e3 ? data : null;
 }
@@ -23,7 +25,7 @@ export async function cachedOdds(tour) {
 // Une seule tâche écrit les cotes. Le créneau est réservé avant tout appel facturé.
 export async function refreshOdds(sport, now = new Date()) {
   if (!oddsEnabled()) return;
-  const st = store(), slot = now.toISOString().slice(0,13);
+  const st = store(), slot = now.toISOString().slice(0,sport === "nba" ? 13 : 10);
   if (await st.get("slot-" + sport) === slot) return;
   await st.set("slot-" + sport, slot);
   const q = await oddsQuota();
@@ -34,10 +36,9 @@ export async function refreshOdds(sport, now = new Date()) {
   }
   const sports = await get("/sports");
   const active = tour => sports.filter(s => s.active && s.key.startsWith("tennis_" + tour + "_"));
-  const atp = active("atp"), wta = active("wta");
-  // Priorité ATP, une place WTA si les deux circuits jouent.
-  const keys = [...atp.slice(0,2), ...wta, ...atp.slice(2)].slice(0,3);
-  const byTour = { atp: [], wta: [] };
+  const useBdl = !!bdlKey();
+  const keys = [...(useBdl ? [] : active("atp").slice(0,2)), ...active("wta").slice(0,1)];
+  const byTour = useBdl ? { wta: [] } : { atp: [], wta: [] };
   for (const {key:k} of keys) {
     const events = byTour[k.split("_")[1]];
     const list = await get(`/sports/${k}/odds?regions=fr&markets=h2h&oddsFormat=decimal`);

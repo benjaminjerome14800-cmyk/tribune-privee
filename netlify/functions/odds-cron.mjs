@@ -1,23 +1,29 @@
 import { refreshOdds } from "../lib/tennis-odds.mjs";
-
-// 2 × 3 crédits NBA + 3 × au plus 3 tournois = 15 par jour.
-import { goatEnabled, goatMarkets } from "../lib/nba-goat.mjs";
+import { bdlKey } from "../lib/bdl-atp.mjs";
 import { nbaDay } from "../lib/nba.mjs";
-import { frBook } from "../lib/proposes.mjs";
 import { addDays, parisDate } from "../lib/dates.mjs";
 
-async function covered() {
-  const today = parisDate();
+// Quatre créneaux fixes. Le cinquième utilise les crédits libérés par l'ATP.
+export function oddsSlot(now) {
+  const h = now.getUTCHours();
+  if (h === 6) return "tennis";
+  if ([0,2,16,22].includes(h)) return "nba";
+  if (h === 19 && bdlKey() && ![1,4].includes(now.getUTCDay())) return "nba";
+}
+
+async function upcoming(now) {
+  const today = parisDate(now);
   const days = await Promise.all([today,addDays(today,1)].map(nbaDay));
-  if (days.some(d=>d.message)) return false;
-  const games = days.flatMap(d=>d.games).filter(g=>g.status==="scheduled" && Date.parse(g.date)<Date.now()+12*3600000);
-  const markets = await goatMarkets(games);
-  return markets.every(({event})=>event?.bookmakers.some(b=>frBook(b.title)));
+  return days.some(d=>d.message || d.games.some(g=>{
+    const delay = Date.parse(g.date)-now.getTime();
+    return g.status==="scheduled" && delay>0 && delay<12*3600000;
+  }));
 }
 
 export default async () => {
-  if (![12,22].includes(new Date().getUTCHours())) return refreshOdds("tennis");
-  if (goatEnabled() && await covered().catch(()=>false)) return;
-  return refreshOdds("nba");
+  const now = new Date(), sport = oddsSlot(now);
+  if (!sport || !process.env.ODDS_API_KEY?.trim()) return;
+  if (sport==="nba" && !await upcoming(now).catch(()=>true)) return;
+  await refreshOdds(sport,now);
 };
-export const config = { schedule: "48 6,12,13,19,22 * * *" };
+export const config = { schedule: "48 0,2,6,16,19,22 * * *" };

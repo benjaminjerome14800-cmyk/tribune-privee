@@ -1,3 +1,4 @@
+import { bdlKey } from "../lib/bdl-atp.mjs";
 import { json, guard } from "../lib/core.mjs";
 import { nbaDay, standings } from "../lib/nba.mjs";
 import { parisDate, addDays } from "../lib/dates.mjs";
@@ -21,7 +22,7 @@ export default async req => {
       const day = async d => ({ date: d, list: (await getProposes(d)).list.filter(activeBet) });
       const [nba, atp] = await Promise.all([cachedOdds("nba"), cachedOdds("atp")]);
       const message = !oddsEnabled() && !goatEnabled() ? "The Odds API est désactivée. Sans cote récente, aucun pari ne peut être proposé." :
-        [!goatEnabled() && !nba?.events?.length && "Aucune cote NBA récente.", !atp?.events?.length && "Aucune cote ATP récente chez The Odds API."].filter(Boolean).join(" ");
+        [!goatEnabled() && !nba?.events?.length && "Aucune cote NBA récente.", !bdlKey() && !atp?.events?.length && "Aucune cote ATP récente chez The Odds API."].filter(Boolean).join(" ");
       return json({ today: await day(date), yesterday: await day(addDays(date,-1)), summary: await proposesSummary(), message });
     }
     return json({error:"Requête inconnue"},400);

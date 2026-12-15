@@ -1,8 +1,9 @@
+import { nbaFetch } from "./nba-rate.mjs";
 import { addDays, parisDate, meta } from "./dates.mjs";
 
 const path = "sports/basketball/nba";
 async function request(url, headers) {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(3500) });
+  const r = await (headers?.Authorization ? nbaFetch : fetch)(url, { headers, signal: AbortSignal.timeout(3500) });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
