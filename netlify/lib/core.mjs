@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
+import { accounts, accountKey } from "./accounts.mjs";
 
 const COOKIE = "tp_s2"; // nouveau nom : les anciennes connexions sont effacées, tout le monde doit retaper le code
 const SESSION_HOURS = 12;
@@ -80,6 +81,11 @@ export async function getUser(req) {
     // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.
     const rec = await getStore("codes").get(s.ac, { type: "json" });
     return rec && rec.role === "admin" && !rec.revoked ? s : null;
+  }
+  if (s.email) {
+    const rec = await accounts().get(accountKey(s.email), { type: "json" });
+    if (!rec || (rec.premium && rec.expires && rec.expires < Date.now())) return null;
+    return { ...s, role: rec.premium ? "vip" : "member", email: rec.email, premium: !!rec.premium, expires: rec.expires || null };
   }
   if (s.role === "member") return siteCode() && s.at === codeTag(siteCode()) ? s : null; // invalidé si le code du site change ou est retiré
   const rec = await getStore("codes").get(s.code, { type: "json" });
