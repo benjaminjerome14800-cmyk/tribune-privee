@@ -1,3 +1,4 @@
+import { monitor } from "./monitor.mjs";
 /* Agent d'analyse des « paris proposés » (lecture seule : ne modifie ni ne supprime aucun pari).
    Reprend chaque pari réglé depuis le départ des statistiques, le découpe par critère (sport, compétition, type de marché,
    tranche de cote, bookmaker, source de la cote, confiance, écart avec le marché, délai avant le match…) et compare :
@@ -27,7 +28,7 @@ export function flatten(days, since = "") {
         const mkt = it.legs.length === 1 && l0.market_pct > 1 && l0.market_pct < 100 ? l0.market_pct / 100 : null;
         const ko = l0.kickoff && /T\d{2}:/.test(String(l0.kickoff)) ? new Date(l0.kickoff).getTime() : null;
         out.push({
-          date: day.date, won: it.st === "won", odd: it.odd, stake: it.stake, prob: it.prob,
+          version: p.modelVersion || null, beforeStart: Boolean(ko && p.at && p.at < ko), realPrice: Boolean(realOdd && (p.ladder ? l0.odd : p.odd)), date: day.date, won: it.st === "won", odd: it.odd, stake: it.stake, prob: it.prob,
           sport: it.legs.length > 1 ? "Combiné" : l0.sport || "?",
           league: it.legs.length > 1 ? "Combiné" : (l0.league || "?").split(" · ")[0],
           family: it.legs.length > 1 ? `Combiné de ${it.legs.length}` : family(l0),
@@ -123,7 +124,7 @@ export function audit(days, since = "") {
   const constats = findings(bets, global, tables);
   const test_retroactif = backtest(bets);
   const methodes = methodSearch(bets);
-  return { t: Date.now(), since, global, constats, test_retroactif, methodes, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
+  return { t: Date.now(), since, suivi: monitor(bets), global, constats, test_retroactif, methodes, tables, paris: bets.map(({ match, market, date, odd, prob, mkt, ev, won, stake, source, book }) => ({ date, match, market, odd, chances: pc(prob), marche: mkt != null ? pc(mkt) : null, ev: ev != null ? Math.round(ev * 1000) / 1000 : null, mise: stake, source, book, gagne: won })) };
 }
 
 /** Constats en français simple, triés du plus important au moins important. */
