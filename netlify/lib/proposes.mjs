@@ -229,7 +229,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, budgetMs =
   const byId = Object.fromEntries((players || []).map((p) => [p.id, p]));
   let tries = 0, aiDown = !aiEnabled();
   const publish = (p, v) => {
-    day.list.push({ id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), ev: r2(p.ev), stake: p.ladder ? null : v.confiance === "prudence" ? 0.5 : stakeFor(Math.round(p.prob * 100), p.ev), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
+    day.list.push({ modelVersion: "jd-20261215-v1", id: sig(p.legs), ladder: !!p.ladder, legs: p.legs.map(({ reasons, ...l }, i) => ({ ...l, book: frBook(l.book), stake: p.ladder ? LADDER_STAKES[i] : undefined, status: "pending" })), prob: Math.round(p.prob * 100), odd: p.odd ? r2(p.odd) : null, fair: r2(p.fair), ev: r2(p.ev), stake: p.ladder ? null : v.confiance === "prudence" ? 0.5 : stakeFor(Math.round(p.prob * 100), p.ev), confiance: v.confiance, pourquoi: v.pourquoi || null, analysis: v.analyse, status: "pending", at: Date.now() });
     for (const l of p.legs) usedM.add(l.mk);
     dirty = true;
   };
@@ -399,11 +399,11 @@ export async function refreshProposesSummary() {
         if (b.st !== "won" && b.st !== "lost") continue;
         n++; staked += b.stake; oddSum += b.odd || 0;
         if (b.st === "won") { w++; profit += b.stake * (b.odd - 1); } else profit -= b.stake;
-        hist.push({ date: key, match: b.match, market: b.label, odd: b.odd, stake: b.stake, status: b.st });
+        hist.push({ sport: p.legs.length === 1 || p.ladder ? p.legs[0].sport : "Combiné", date: key, match: b.match, market: b.label, odd: b.odd, stake: b.stake, status: b.st });
       }
     }
   }
   hist.sort((a, b) => b.date.localeCompare(a.date));
-  await store().setJSON("summary-nba", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist.slice(0, 30), ...resultsPage(days, statsStart()) });
+  await store().setJSON("summary-nba", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist, ...resultsPage(days, statsStart()) });
 }
 export async function proposesSummary() { return (await store().get("summary-nba", { type: "json" })) || null; }
