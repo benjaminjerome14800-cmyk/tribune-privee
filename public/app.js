@@ -188,6 +188,10 @@ $("#gate-form").addEventListener("submit", async (e) => {
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
+$("#forgot-password").addEventListener("click", async () => {
+  const email = prompt("Adresse e-mail du compte"); if (!email) return;
+  try { await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-request", email }) }); alert("Si ce compte existe, un lien de réinitialisation vient d'être envoyé."); } catch { alert("Demande impossible pour le moment."); }
+});
 
 async function boot() {
   try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", showMedia: true, liveRefresh: 1800 }; }
