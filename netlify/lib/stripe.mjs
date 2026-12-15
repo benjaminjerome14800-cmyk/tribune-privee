@@ -8,6 +8,7 @@
    - STRIPE_PORTAL_URL     lien https://billing.stripe.com/p/login/... où l'abonné gère et résilie son abonnement
    - STRIPE_PAIEMENT_UNIQUE=1 si le lien de paiement est un achat unique de 30 jours (pas un abonnement) */
 import crypto from "node:crypto";
+import { accounts, accountKey, normalizeEmail } from "./accounts.mjs";
 
 const DAY = 864e5;
 const TOLERANCE_S = 300; // Stripe recommande de refuser un événement signé il y a plus de 5 minutes
@@ -55,6 +56,8 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     if (done?.code) return "déjà traité"; // Stripe renvoie parfois le même événement
     const sub = o.mode === "subscription" ? idOf(o.subscription) : null;
     const email = String(o.customer_details?.email || o.customer_email || "").slice(0, 120);
+    const accountStore = accounts();
+    const account = email && await accountStore.get(accountKey(normalizeEmail(email)), { type: "json" });
     const code = await makeCode();
     const rec = {
       code,
@@ -71,6 +74,7 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     await codes.setJSON(code, rec);
     await pay.setJSON("cs:" + o.id, { code, t: now });
     if (sub) await pay.setJSON("sub:" + sub, { code });
+    if (account) await accountStore.setJSON(accountKey(account.email), { ...account, premium: true, expires: rec.expires, sub: sub || account.sub || null, updatedAt: now });
     return `code ${code} créé`;
   }
 
@@ -84,6 +88,11 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     if (!end) return "facture sans période";
     const expires = Math.max(rec.expires || 0, end + GRACE_DAYS * DAY);
     await codes.setJSON(link.code, { ...rec, expires }); // un code révoqué à la main reste révoqué
+    if (rec.email) {
+      const key = accountKey(normalizeEmail(rec.email));
+      const account = await accounts().get(key, { type: "json" });
+      if (account) await accounts().setJSON(key, { ...account, premium: true, expires, updatedAt: now });
+    }
     return `code ${link.code} prolongé`;
   }
 
@@ -93,6 +102,11 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     const rec = await codes.get(link.code, { type: "json" });
     if (!rec) return "code introuvable";
     await codes.setJSON(link.code, { ...rec, expires: Math.min(rec.expires || now, now), ended: now });
+    if (rec.email) {
+      const key = accountKey(normalizeEmail(rec.email));
+      const account = await accounts().get(key, { type: "json" });
+      if (account) await accounts().setJSON(key, { ...account, premium: false, expires: now, updatedAt: now });
+    }
     return `code ${link.code} arrêté (abonnement terminé)`;
   }
 
