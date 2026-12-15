@@ -1026,7 +1026,7 @@ document.addEventListener("click", async (e) => {
     if (d.comcheck) { el.disabled = true; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "check" }) }); } catch {} S.com = null; return loadCom(); }
     if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
-  } catch (err) { flash(err.message); }
+  } catch (err) { if (f.id === "reset-form") { const er = $("#reset-err"); if (er) er.textContent = err.message; } else flash(err.message); }
 });
 function flash(msg) { const el = document.createElement("div"); el.className = "errbox"; el.textContent = msg; $("#view").prepend(el); setTimeout(() => el.remove(), 6000); }
 document.addEventListener("input", (e) => {
