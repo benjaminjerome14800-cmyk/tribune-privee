@@ -1,6 +1,6 @@
 import { buildTour, eloProb } from "./espn-tennis.mjs";
 import { loadAtp, syncAtp, roundIndex } from "./bdl-atp.mjs";
-import { tennisOdds, findOdds } from "./tennis-odds.mjs";
+import { cachedOdds, findOdds } from "./tennis-odds.mjs";
 import { readLive } from "./bdl-atp.mjs";
 
 /* Moteur d'analyse ATP.
@@ -396,7 +396,7 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   const show = cur.filter((m) => m.st === "L" || m.st === "P" || ((m.st === "F" || m.st === "R") && (m.ri >= (maxDoneRi[m.t.id] ?? 0) || recent(m))));
   const surfOf = (m) => E.atp[m.id]?.s || "Hard";
   // Cotes des bookmakers français et heure exacte des matchs (The Odds API, si la clé est configurée)
-  const frOdds = await tennisOdds("atp", { refresh: false }).catch(() => null);
+  const frOdds = await cachedOdds("atp").catch(() => null);
   const parisDay = (iso) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date(iso));
   const rows = show.map((m) => {
     const A = byB[m.a], B = byB[m.b];
@@ -442,7 +442,7 @@ export async function atpEngine({ refresh = true, ranks = [] } = {}) {
   return {
     tour: "atp", source: "balldontlie", engine: true, official: true, manual: false, matchesTier: true,
     seasonComplete: Object.values(st.seasons || {}).every((x) => x.done), matchesCount: finished.length, statsCount: Object.keys(st.stats || {}).length, goat: !!st.tier?.goat,
-    lastMatch: null, rankingDate: null, tournaments: tours, players, today: rows, avg, oddsOn: !!st.tier?.goat, oddsAt: st.at?.odds || null,
+    lastMatch: null, rankingDate: null, tournaments: tours, players, today: rows, avg, oddsOn: !!frOdds || !!st.tier?.goat, oddsAt: frOdds?.at || st.at?.odds || null,
     values: rows.filter((r) => r.value).map((r) => ({ tour: "atp", id: r.id, t: r.t, s: r.s, r: r.r, d: r.d, p1: r.p1, p2: r.p2, ph1: null, ph2: null, n1: r.n1, n2: r.n2, ...r.value })).sort((a, b) => b.ev - a.ev),
     h2hMatches: finished.map((m) => [(m.t.start || "").replaceAll("-", ""), m.t.name, E.atp[m.id]?.s || "Hard", m.round, m.score || m.sets.map((s) => `${s[0]}-${s[1]}`).join(" "), "b" + (m.w === "a" ? m.a : m.b), "b" + (m.w === "a" ? m.b : m.a)]),
   };

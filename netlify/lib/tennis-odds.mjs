@@ -1,62 +1,57 @@
 import { getStore } from "@netlify/blobs";
 
-/* Cotes tennis : The Odds API (formule gratuite « Starter », 500 crédits par mois, clé ODDS_API_KEY).
-   La liste des sports est gratuite ; chaque relevé de cotes d'un tournoi coûte 1 crédit (marché vainqueur, région Europe).
-   Pour tenir dans le quota : un relevé par tournoi actif toutes les 3 heures, de 7 h à 23 h, et arrêt sous 40 crédits restants. */
 
 const BASE = "https://api.the-odds-api.com/v4";
-const store = () => getStore("tennis-odds");
-// Rafraîchissement : toutes les 3 h avec la formule gratuite (500 crédits/mois) ; réglable avec ODDS_TTL_MIN (ex. 30 avec une formule payante).
-const TTL = Number(process.env.ODDS_TTL_MIN || 180) * 60e3;
-// Bookmakers français (région « fr » : Winamax, Betclic, Unibet, PMU, NetBet) ; marchés réglables avec ODDS_MARKETS (ex. h2h,totals,spreads).
-const REGIONS = process.env.ODDS_REGIONS || "fr";
-const MARKETS = process.env.ODDS_MARKETS || "h2h";
+const store = () => getStore({ name: "tennis-odds", consistency: "strong" });
 export const oddsEnabled = () => !!(process.env.ODDS_API_KEY || "").trim();
 const key = () => (process.env.ODDS_API_KEY || "").trim();
 const BOOK_PREF = ["winamax_fr", "betclic_fr", "unibet_fr", "pmu_fr", "netbet_fr"];
 
 async function get(path) {
-  const r = await fetch(`${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(key())}`);
-  const rem = Number(r.headers.get("x-requests-remaining"));
+  const r = await fetch(`${BASE}${path}${path.includes("?") ? "&" : "?"}apiKey=${encodeURIComponent(key())}`, { signal: AbortSignal.timeout(4000) });
+  const rem = Number(r.headers.get("x-requests-remaining") ?? NaN);
   if (Number.isFinite(rem)) await store().setJSON("quota", { remaining: rem, at: Date.now() });
   if (!r.ok) throw new Error(`The Odds API : ${r.status}`);
   return r.json();
 }
 
-const parisHour = () => Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false }).format(new Date()));
+export async function cachedOdds(tour) {
+  const data = oddsEnabled() && await store().get("odds-" + tour, {type:"json"});
+  return data?.at > Date.now()-12*3600e3 ? data : null;
+}
 
-/** Cotes de tous les matchs à venir des tournois de tennis en cours, pour un circuit. */
-export async function tennisOdds(tour, { refresh = true } = {}) {
-  if (!oddsEnabled()) return null;
-  const st = store();
-  const cache = (await st.get("odds-" + tour, { type: "json" })) || { at: 0, events: [] };
-  if (!refresh || cache.at + TTL > Date.now() || parisHour() < 7) return cache;
-  const q = await st.get("quota", { type: "json" });
-  if (q && q.remaining < 40 && q.at + 24 * 3600e3 > Date.now()) return cache;
-  try {
-    const sports = await get("/sports"); // gratuit
-    const keys = sports.filter((s) => s.active && s.key.startsWith(`tennis_${tour}_`)).map((s) => s.key).slice(0, 3);
-    const events = [];
-    for (const k of keys) {
-      const list = await get(`/sports/${k}/odds?regions=${REGIONS}&markets=${MARKETS}&oddsFormat=decimal`);
-      for (const e of list) {
-        const books = (e.bookmakers || []).map((b) => {
-          const m = (b.markets || []).find((x) => x.key === "h2h");
-          const o1 = m?.outcomes?.find((o) => o.name === e.home_team)?.price, o2 = m?.outcomes?.find((o) => o.name === e.away_team)?.price;
-          const tot = (b.markets || []).find((x) => x.key === "totals"), spr = (b.markets || []).find((x) => x.key === "spreads");
-          return o1 && o2 ? { key: b.key, title: b.title, o1, o2, totals: tot?.outcomes || null, spreads: spr?.outcomes || null } : null;
-        }).filter(Boolean);
-        if (books.length) events.push({ id: e.id, sport: k, home: e.home_team, away: e.away_team, commence: e.commence_time, books });
-      }
-    }
-    const data = { at: Date.now(), events };
-    await st.setJSON("odds-" + tour, data);
-    return data;
-  } catch {
-    cache.at = Date.now() - TTL + 30 * 60e3; // nouvel essai dans 30 min
-    await st.setJSON("odds-" + tour, cache);
-    return cache;
+// Une seule tâche écrit les cotes. Le créneau est réservé avant tout appel facturé.
+export async function refreshOdds(sport, now = new Date()) {
+  if (!oddsEnabled()) return;
+  const st = store(), slot = now.toISOString().slice(0,13);
+  if (await st.get("slot-" + sport) === slot) return;
+  await st.set("slot-" + sport, slot);
+  const q = await oddsQuota();
+  if (q?.remaining < 15 && q.at + 86400000 > Date.now()) return;
+  if (sport === "nba") {
+    const events = await get("/sports/basketball_nba/odds?regions=fr&markets=h2h,spreads,totals&oddsFormat=decimal");
+    return st.setJSON("odds-nba", { at: Date.now(), events });
   }
+  const sports = await get("/sports");
+  const active = tour => sports.filter(s => s.active && s.key.startsWith("tennis_" + tour + "_"));
+  const atp = active("atp"), wta = active("wta");
+  // Priorité ATP, une place WTA si les deux circuits jouent.
+  const keys = [...atp.slice(0,2), ...wta, ...atp.slice(2)].slice(0,3);
+  const byTour = { atp: [], wta: [] };
+  for (const {key:k} of keys) {
+    const events = byTour[k.split("_")[1]];
+    const list = await get(`/sports/${k}/odds?regions=fr&markets=h2h&oddsFormat=decimal`);
+    for (const e of list) {
+      const books = (e.bookmakers || []).map((b) => {
+        const m = (b.markets || []).find((x) => x.key === "h2h");
+        const o1 = m?.outcomes?.find((o) => o.name === e.home_team)?.price, o2 = m?.outcomes?.find((o) => o.name === e.away_team)?.price;
+        const tot = (b.markets || []).find((x) => x.key === "totals"), spr = (b.markets || []).find((x) => x.key === "spreads");
+        return o1 && o2 ? { key: b.key, title: b.title, o1, o2, totals: tot?.outcomes || null, spreads: spr?.outcomes || null } : null;
+      }).filter(Boolean);
+      if (books.length) events.push({ id: e.id, sport: k, home: e.home_team, away: e.away_team, commence: e.commence_time, books });
+    }
+  }
+  for (const [tour, events] of Object.entries(byTour)) await st.setJSON("odds-" + tour, {at: Date.now(), events});
 }
 
 export async function oddsQuota() { return (await store().get("quota", { type: "json" })) || null; }

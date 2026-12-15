@@ -7,7 +7,7 @@ import { getStore } from "@netlify/blobs";
 
 const BASE = "https://api.balldontlie.io";
 const store = () => getStore("atp");
-export const bdlKey = () => (process.env.BALLDONTLIE_KEY || "").trim();
+export const bdlKey = () => process.env.ATP_BDL !== "1" ? "" : (process.env.BALLDONTLIE_KEY || "").trim();
 
 async function get(path) {
   const r = await fetch(BASE + path, { headers: { Authorization: bdlKey() } });

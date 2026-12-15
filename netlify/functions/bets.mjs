@@ -28,7 +28,7 @@ export default async (req) => {
     const { user, error } = await guard(req, "public");
     if (error) return error;
     const start = statsStart();
-    const raw = await listAll("bets");
+    const raw = (await listAll("bets")).filter(b => ["Tennis","NBA","Multi"].includes(b.sport));
     // Période de test archivée : seuls les admins la voient (marquée « archive »)
     let bets = user.role === "admin" ? raw.map((b) => (String(b.date) < start ? { ...b, archived: true } : b)) : raw.filter((b) => String(b.date) >= start);
     // Public : uniquement les paris terminés (historique complet, gagnés et perdus). Les paris en cours restent réservés aux membres.
@@ -55,7 +55,7 @@ export default async (req) => {
     const bet = {
       id: newId(),
       date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : new Date().toISOString().slice(0, 10),
-      sport: ["Tennis", "Multi"].includes(b.sport) ? b.sport : "Foot",
+      sport: ["Tennis", "Multi"].includes(b.sport) ? b.sport : "NBA",
       cat: b.cat,
       match: clip(b.match, 120),
       bet: clip(b.bet, 160),

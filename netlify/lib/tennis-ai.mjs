@@ -19,8 +19,8 @@ export const ASK_PLAYER = "Fais le portrait d'analyste de ce joueur de tennis : 
 export const pickPlayer = (p, surface) => ({ nom: p.name, classement: p.rank, points: p.points, elo: p.elo, elo_surface: surface ? p.eloS?.[surface] : p.eloS, bilan: `${p.w}-${p.l}`, victoires_pct: p.winPct, surfaces: p.surf, jeux_gagnes_pct: p.games, sets_gagnes_pct: p.sets, tie_breaks: p.tb, sets_decisifs: p.dec, apres_1er_set_perdu: p.comeback, selon_niveau_adverse: p.tiers, indices_0_100: p.idx, forme_10_derniers: p.form, service: p.serve || undefined, style_de_jeu: p.style || undefined, bilan_face_aux_styles: p.vsStyle || undefined });
 
 async function matchContent(d, m, pa, pb) {
-  const pr = predict(pa, pb, { surface: m.s, bestOf: m.bestOf || 3, avg: d.avg });
-  const career = await headToHead(pa.bid, pb.bid).catch(() => null);
+  const pr = d.engine && predict(pa, pb, { surface: m.s, bestOf: m.bestOf || 3, avg: d.avg });
+  const career = d.engine && await headToHead(pa.bid, pb.bid).catch(() => null);
   const data = {
     tournoi: `${m.t} · ${m.r}`, surface_du_match: m.s, meilleur_des_sets: m.bestOf || 3,
     probabilite_pct: m.prob != null ? { [pa.name]: m.prob, [pb.name]: 100 - m.prob } : pr?.prob != null ? { [pa.name]: pr.prob, [pb.name]: 100 - pr.prob } : null,
@@ -39,7 +39,7 @@ const briefOf = (text) => { const m = /En bref\s*:\s*(.+)/i.exec(text || ""); re
 
 /** Rédige ce qui manque, dans le temps imparti. Les matchs les plus proches d'abord, puis les portraits des joueurs. */
 export async function generateTennisAI(d, budgetMs = 18000) {
-  if (!aiEnabled() || !d?.engine) return { matches: 0, players: 0 };
+  if (!aiEnabled() || !d?.today) return { matches: 0, players: 0 };
   const t0 = Date.now(), left = () => budgetMs - (Date.now() - t0);
   const byId = Object.fromEntries((d.players || []).map((p) => [p.id, p]));
   const rows = (d.today || []).filter((m) => m.st === "scheduled" && byId[m.p1] && byId[m.p2]).sort((a, b) => String(a.d).localeCompare(String(b.d)));
