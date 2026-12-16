@@ -28,6 +28,52 @@ export const oneTimeDays = () => {
   return Number.isInteger(n) && n >= 1 && n <= 400 ? n : ONE_TIME_DAYS;
 };
 
+/** Clé secrète Stripe (paiement intégré), vide si absente ou mal formée. */
+export const secretKey = () => { const k = String(process.env.STRIPE_SECRET_KEY || "").trim(); return /^(sk|rk)_(live|test)_[A-Za-z0-9]{10,}$/.test(k) ? k : ""; };
+/** Montant en centimes lu dans VIP_PRICE (« 8 € », « 8,50 € », « 19.90 »), 0 si illisible. */
+export const priceCents = (v = process.env.VIP_PRICE) => {
+  const m = String(v || "").replace(/\s/g, "").match(/(\d{1,4})(?:[.,](\d{1,2}))?/);
+  if (!m) return 0;
+  const c = Number(m[1]) * 100 + Number((m[2] || "0").padEnd(2, "0"));
+  return c >= 50 && c <= 100000 ? c : 0;
+};
+/** Libellé de la durée (« 3 mois ») pour la page Stripe. */
+export const dureeLabel = (d = oneTimeDays()) => (d >= 89 && d <= 93 ? "3 mois" : d >= 28 && d <= 31 ? "1 mois" : d >= 180 && d <= 184 ? "6 mois" : d >= 365 && d <= 366 ? "1 an" : `${d} jours`);
+const STRIPE_API = "https://api.stripe.com/v1/";
+async function stripeCall(path, { method = "GET", form } = {}) {
+  const r = await fetch(STRIPE_API + path, {
+    method,
+    headers: { authorization: "Bearer " + secretKey(), ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || `Stripe ${r.status}`);
+  return j;
+}
+/** Crée la page de paiement Stripe (achat unique) pour un compte e-mail. Renvoie l'adresse où envoyer l'acheteur. */
+export async function createCheckout({ email, origin }) {
+  const cents = priceCents();
+  if (!secretKey() || !cents) throw new Error("Paiement pas encore configuré.");
+  const s = await stripeCall("checkout/sessions", { method: "POST", form: {
+    mode: "payment",
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "eur",
+    "line_items[0][price_data][unit_amount]": String(cents),
+    "line_items[0][price_data][product_data][name]": `Jeu Décisif Premium · ${dureeLabel()}`,
+    "line_items[0][price_data][product_data][description]": "Accès aux analyses Premium, paiement unique sans renouvellement automatique. 18+",
+    customer_email: email,
+    client_reference_id: email.slice(0, 200),
+    "metadata[email]": email,
+    locale: "fr",
+    success_url: `${origin}/?paiement={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/#vip`,
+  } });
+  if (!String(s.url || "").startsWith("https://checkout.stripe.com/")) throw new Error("Réponse Stripe inattendue.");
+  return s.url;
+}
+/** Relit une session de paiement chez Stripe (retour de l'acheteur, sans attendre le webhook). */
+export const fetchCheckout = (id) => stripeCall("checkout/sessions/" + encodeURIComponent(id));
+
 /** Vérifie la signature Stripe (en-tête Stripe-Signature : t=...,v1=...). Renvoie l'événement, ou null. */
 export function verifyEvent(payload, header, secret, now = Date.now()) {
   if (!secret || !header) return null;

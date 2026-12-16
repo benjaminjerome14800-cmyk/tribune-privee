@@ -1292,6 +1292,13 @@ document.addEventListener("submit", async (e) => {
         const login = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, action: "login" }) });
         if (!login.ok) throw new Error("Un compte existe déjà : vérifie ton mot de passe.");
       }
+      if (S.me.pay === "checkout") {
+        const r = await fetch("/api/checkout", { method: "POST", credentials: "same-origin" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.url) throw new Error(j.error || "Paiement indisponible, réessaie dans un instant.");
+        location.href = j.url;
+        return;
+      }
       const url = new URL(S.me.pay, location.origin);
       url.searchParams.set("prefilled_email", email);
       location.href = url.toString();
