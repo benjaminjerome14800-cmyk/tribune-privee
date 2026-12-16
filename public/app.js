@@ -213,7 +213,10 @@ async function boot() {
   if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
   if (S.me.role === "vip" || S.me.role === "member") {
     // Ne jamais intégrer de code d’accès au filigrane.
-    const stamp = `Jeu Décisif · Espace membre · ${new Date().toLocaleDateString("fr-FR")}`;
+    // E-mail masqué (a•••@gmail.com) : permet de savoir d'où vient une capture qui circule, sans exposer l'adresse complète.
+    const em = String(S.me.email || ""), at = em.indexOf("@");
+    const who = at > 0 ? `${em[0]}•••${em.slice(at)}` : "Espace membre";
+    const stamp = `Jeu Décisif · ${who} · ${new Date().toLocaleDateString("fr-FR")}`;
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   route();
