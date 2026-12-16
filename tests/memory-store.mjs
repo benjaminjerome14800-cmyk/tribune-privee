@@ -8,6 +8,6 @@ export function getStore(name) {
     async set(key, value) { data.set(key,value); },
     async setJSON(key, value) { data.set(key,structuredClone(value)); },
     async delete(key) { data.delete(key); },
-    async list() { return { blobs: [...data.keys()].map(key => ({key})) }; },
+    async list(o = {}) { return { blobs: [...data.keys()].filter(k => !o.prefix || k.startsWith(o.prefix)).map(key => ({key})) }; },
   };
 }

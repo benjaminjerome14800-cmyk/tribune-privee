@@ -9,7 +9,8 @@ import { aiEnabled, analyse, allowDaily, isCached } from "../lib/ai.mjs";
 /* Agent IA : construit un dossier de statistiques compact, puis demande l'analyse au modèle. */
 
 export default async (req) => {
-  const { user, error } = await guard(req);
+  // Analyse à la demande réservée aux admins : les visiteurs ne déclenchent jamais d'appel IA (crédits).
+  const { user, error } = await guard(req, "admin");
   if (error) return error;
   if (req.method !== "POST") return json({ error: "Méthode non autorisée" }, 405);
   if (!aiEnabled()) return json({ error: "L'agent IA n'est pas encore activé : configure GROQ_API_KEY ou ANTHROPIC_API_KEY dans Netlify." }, 503);

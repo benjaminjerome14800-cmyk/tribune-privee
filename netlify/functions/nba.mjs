@@ -3,12 +3,13 @@ import { json, guard } from "../lib/core.mjs";
 import { nbaDay, standings, nbaDetail } from "../lib/nba.mjs";
 import { parisDate, addDays } from "../lib/dates.mjs";
 import { getProposes, activeBet, proposesSummary } from "../lib/proposes.mjs";
+import { playersDay } from "../lib/nba-players.mjs";
 import { goatEnabled } from "../lib/nba-goat.mjs";
 import { oddsEnabled, cachedOdds } from "../lib/tennis-odds.mjs";
 
 export default async req => {
   const params = new URL(req.url).searchParams, r = params.get("r");
-  const { user, error } = await guard(req, r === "bilan" ? "admin" : r === "proposes" ? "vip" : "public");
+  const { user, error } = await guard(req, r === "bilan" ? "admin" : r === "proposes" || r === "players" ? "vip" : "public");
   if (error) return error;
   try {
     const date = parisDate();
@@ -19,6 +20,7 @@ export default async req => {
       if ([-1,0,1].includes(offset)) return json(await nbaDay(addDays(date, offset)));
     }
     if (r === "bilan") return json({ summary: await proposesSummary() });
+    if (r === "players") { const d = params.get("date"); return json(await playersDay(/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : date)); }
     // Pari gratuit du jour : le premier pari publié de la journée, visible par tous (les autres restent réservés aux membres)
     if (r === "gratuit") {
       const first = async d => (await getProposes(d)).list.filter(activeBet).sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;

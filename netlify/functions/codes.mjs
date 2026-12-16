@@ -11,6 +11,13 @@ export default async (req) => {
   if (error) return error;
   const store = getStore("codes");
 
+  if (req.method === "GET" && new URL(req.url).searchParams.get("accounts")) {
+    const all = (await listAll("accounts")).filter((a) => a && a.email && (a.passwordHash || a.createdAt) && !a.invitedAt);
+    const list = all.map((a) => ({ email: a.email, role: adminEmails().includes(a.email) || a.role === "admin" ? "admin" : a.premium && (!a.expires || a.expires > Date.now()) ? "abonné" : "gratuit", expires: a.expires || null, createdAt: a.createdAt || null, lastLogin: a.lastLogin || null, lastSeen: a.lastSeen || a.lastLogin || null, days: a.days || 0, views: a.views || {} }));
+    list.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+    return json({ accounts: list });
+  }
+
   if (req.method === "GET" && new URL(req.url).searchParams.get("admins")) {
     const all = await listAll("accounts");
     const admins = all.filter((a) => a && a.email && a.role === "admin").map((a) => ({ email: a.email, lastLogin: a.lastLogin || null }));
