@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, readBody, normCode, adminCodes, sessionCookie, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
+import { json, readBody, normCode, adminCodes, sessionCookie, ADMIN_DAYS, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail, hashPassword, verifyPassword } from "../lib/accounts.mjs";
 import crypto from "node:crypto";
 
@@ -19,6 +19,7 @@ export default async (req) => {
 
   const body = await readBody(req);
   if (body.action === "reset-request") {
+    if (!process.env.RESEND_API_KEY) return json({ error: "L'envoi d'e-mails n'est pas encore activé. Écris-nous à jeudecisif.contact@gmail.com pour recevoir un lien de réinitialisation." }, 503);
     const email = normalizeEmail(body.email);
     if (!validEmail(email)) return json({ ok: true });
     const store = accounts(), existing = await store.get(accountKey(email), { type: "json" });
@@ -27,7 +28,12 @@ export default async (req) => {
       await store.setJSON("reset:" + token, { email, expires: Date.now() + 30 * 60e3 });
       const base = new URL(req.url).origin;
       const link = `${base}/?reset=${token}`;
-      if (process.env.RESEND_API_KEY) await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Réinitialiser ton mot de passe", html: `<p>Réinitialise ton mot de passe Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 30 minutes.</p>` }) }).catch(() => {});
+      // Envoi par Resend : en cas de refus (adresse d'envoi non vérifiée, clé invalide…), l'erreur est notée dans les logs Netlify et affichée.
+      const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Réinitialiser ton mot de passe", html: `<p>Réinitialise ton mot de passe Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 30 minutes.</p>` }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+      if (!res.ok) {
+        console.error("Resend a refusé l'envoi", res.status, (await res.text().catch(() => "")).slice(0, 300));
+        return json({ error: "L'e-mail n'a pas pu être envoyé. Écris-nous à jeudecisif.contact@gmail.com pour recevoir un lien." }, 502);
+      }
     }
     return json({ ok: true });
   }
@@ -52,7 +58,7 @@ export default async (req) => {
   };
   const email = normalizeEmail(body.email);
   const password = String(body.password || "");
-  if (email || password) {
+  if (!body.code && (email || password)) {
     if (!validEmail(email) || password.length < 8) return failLogin("E-mail ou mot de passe invalide.");
     const store = accounts();
     const key = accountKey(email);
@@ -67,7 +73,7 @@ export default async (req) => {
     if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
     const role = existing.role === "admin" ? "admin" : existing.premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
-    return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }) });
+    return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
   }
   const c = normCode(code);
   if (!c) return json({ error: "Entre ton e-mail et ton mot de passe." }, 400);
@@ -82,7 +88,7 @@ export default async (req) => {
   const adminIndex = admins.indexOf(c);
   if (adminIndex !== -1) {
     return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: `Admin ${adminIndex + 1}`, at: codeTag(c) }),
+      "set-cookie": sessionCookie({ role: "admin", code: `Admin ${adminIndex + 1}`, at: codeTag(c) }, { days: ADMIN_DAYS }),
     });
   }
 
@@ -101,9 +107,10 @@ export default async (req) => {
 
   // Code admin personnel (créé depuis la page Admin) : accès admin complet, utilisable sur plusieurs appareils.
   if (rec.role === "admin") {
+    if (rec.email && email && email !== rec.email) return fail("Ce code ne correspond pas à cet e-mail.");
     await store.setJSON(c, { ...rec, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
     return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }),
+      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }, { days: ADMIN_DAYS }),
     });
   }
 

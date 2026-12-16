@@ -83,7 +83,7 @@ test("cotes en cache, une requête NBA par créneau, aucun débit visiteur",asyn
   assert.equal(f.mock.callCount(),1);
 });
 
-test("proposition NBA unique, privée avant règlement, puis bilan public",async () => {
+test("proposition NBA unique, privée avant règlement, bilan réservé aux admins",async () => {
   assert.equal(await generateProposes(date,cards,[]),1);
   assert.equal(await generateProposes(date,cards,[]),1);
   const p = (await getProposes(date)).list[0];
@@ -94,8 +94,9 @@ test("proposition NBA unique, privée avant règlement, puis bilan public",async
   await getStore("meta").setJSON("nba-"+date,{games:[{...final,hs:130}],until:Date.now()+60000});
   await settleProposes([date]);
   assert.equal((await proposesSummary()).paris,1);
-  const publicData = await (await api(new Request("https://site.test/api/nba?r=bilan"))).json();
-  assert.equal(publicData.summary.derniers[0].status,"won");
+  assert.equal((await api(new Request("https://site.test/api/nba?r=bilan"))).status,401);
+  assert.equal((await proposesSummary()).derniers[0].status,"won");
+  assert.equal((await api(new Request("https://site.test/api/nba?r=gratuit"))).status,200);
 });
 
 test("tennis ESPN sans projection payante, publication et règlement", async () => {

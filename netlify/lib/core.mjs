@@ -42,10 +42,12 @@ export function verify(token) {
 
 /** Cookie de session du navigateur : effacé à la fermeture du navigateur, et valable 12 h au maximum.
     Le code d'accès est donc redemandé à chaque nouvelle visite. */
-export function sessionCookie(payload) {
-  const exp = Date.now() + SESSION_HOURS * 3600e3;
+/** days : session longue gardée même après fermeture du navigateur (admins : 400 jours, renouvelés à chaque visite). */
+export const ADMIN_DAYS = 400;
+export function sessionCookie(payload, { days } = {}) {
+  const exp = Date.now() + (days ? days * 864e5 : SESSION_HOURS * 3600e3);
   const token = sign({ ...payload, exp });
-  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict${days ? `; Max-Age=${days * 86400}` : ""}`;
 }
 
 export const clearCookie = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
@@ -76,6 +78,8 @@ export async function getUser(req) {
   const s = readSession(req);
   if (!s) return null;
   if (s.role === "admin") {
+    // Admin par compte e-mail : le compte doit toujours avoir le rôle admin.
+    if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return acc?.role === "admin" ? s : null; }
     // Admin principal (ADMIN_CODES) : la session n'est valable que si son code est toujours dans ADMIN_CODES.
     if (!s.ac) return s.at && adminCodes().some((c) => codeTag(c) === s.at) ? s : null;
     // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.

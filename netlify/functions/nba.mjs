@@ -8,7 +8,7 @@ import { oddsEnabled, cachedOdds } from "../lib/tennis-odds.mjs";
 
 export default async req => {
   const params = new URL(req.url).searchParams, r = params.get("r");
-  const { error } = await guard(req, r === "proposes" ? "vip" : "public");
+  const { user, error } = await guard(req, r === "bilan" ? "admin" : r === "proposes" ? "vip" : "public");
   if (error) return error;
   try {
     const date = parisDate();
@@ -19,12 +19,17 @@ export default async req => {
       if ([-1,0,1].includes(offset)) return json(await nbaDay(addDays(date, offset)));
     }
     if (r === "bilan") return json({ summary: await proposesSummary() });
+    // Pari gratuit du jour : le premier pari publié de la journée, visible par tous (les autres restent réservés aux membres)
+    if (r === "gratuit") {
+      const first = async d => (await getProposes(d)).list.filter(activeBet).sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;
+      return json({ today: await first(date) });
+    }
     if (r === "proposes") {
       const day = async d => ({ date: d, list: (await getProposes(d)).list.filter(activeBet) });
       const [nba, atp] = await Promise.all([cachedOdds("nba"), cachedOdds("atp")]);
       const message = !oddsEnabled() && !goatEnabled() ? "The Odds API est désactivée. Sans cote récente, aucun pari ne peut être proposé." :
         [!goatEnabled() && !nba?.events?.length && "Aucune cote NBA récente.", !bdlKey() && !atp?.events?.length && "Aucune cote ATP récente chez The Odds API."].filter(Boolean).join(" ");
-      return json({ today: await day(date), yesterday: await day(addDays(date,-1)), summary: await proposesSummary(), message });
+      return json({ today: await day(date), yesterday: await day(addDays(date,-1)), summary: user.role === "admin" ? await proposesSummary() : undefined, message }); // statistiques : admins seulement
     }
     return json({error:"Requête inconnue"},400);
   } catch {

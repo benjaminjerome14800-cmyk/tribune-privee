@@ -144,6 +144,10 @@ export function findings(bets, g, tables) {
   if (neg?.n) out.push(`${neg.n} paris publiés avec une cote qui paie MOINS que nos propres chances (espérance sous 0,98) : par construction ils perdent de l'argent à long terme.`);
   const fair = tables.source_de_la_cote.find((r) => r.segment.startsWith("pas de cote"));
   if (fair?.n) out.push(`${fair.n} paris sans vraie cote, réglés à notre « cote juste » : ils ne peuvent au mieux que faire 0 % et perdent dès que nos chances sont surestimées (rendement constaté ${fair.rendement} %).`);
+  const suivi = monitor(bets);
+  if (suivi.flags.length) out.push(`${suivi.flags.length} répétition${suivi.flags.length > 1 ? "s" : ""} exacte${suivi.flags.length > 1 ? "s" : ""} du même marché dans les 24 heures : elles doivent être vérifiées avant de servir de référence au modèle.`);
+  if (suivi.matchFlags.length) out.push(`${suivi.matchFlags.length} rencontre${suivi.matchFlags.length > 1 ? "s" : ""} comporte${suivi.matchFlags.length > 1 ? "nt" : ""} plusieurs marchés rapprochés. Une seule sélection par rencontre est maintenant imposée à la publication.`);
+  if (g.n < 200) out.push(`Échantillon encore court (${g.n} paris) : le rendement observé ne permet pas de conclure à une rentabilité durable. La règle doit être testée sur une période définie à l'avance.`);
   return out;
 }
 const label = (cut) => ({ sport: "sport", competition: "compétition", marche: "marché", cote: "cote", chances_annoncees: "chances annoncées", value_annoncee: "espérance annoncée", ecart_avec_le_marche: "écart avec le marché", source_de_la_cote: "source de la cote", bookmaker: "bookmaker", confiance: "confiance", mise: "mise", delai_avant_match: "publication", jour_de_la_semaine: "jour" }[cut] || cut);
@@ -230,10 +234,6 @@ export function methods() {
 const flatStats = (l) => {
   const n = l.length;
   if (!n) return { n: 0, reussite: 0, rendement: 0, prudent: -100 };
-     const suivi = monitor(bets);
-  if (suivi.flags.length) out.push(`${suivi.flags.length} répétition${suivi.flags.length > 1 ? "s" : ""} exacte${suivi.flags.length > 1 ? "s" : ""} du même marché dans les 24 heures : elles doivent être vérifiées avant de servir de référence au modèle.`);
-  if (suivi.matchFlags.length) out.push(`${suivi.matchFlags.length} rencontre${suivi.matchFlags.length > 1 ? "s" : ""} comporte${suivi.matchFlags.length > 1 ? "nt" : ""} plusieurs marchés rapprochés. Une seule sélection par rencontre est maintenant imposée à la publication.`);
-  if (g.n < 200) out.push(`Échantillon encore court (${g.n} paris) : le rendement observé ne permet pas de conclure à une rentabilité durable. La règle doit être testée sur une période définie à l'avance.`);
   const r = l.map((b) => (b.won ? b.odd - 1 : -1)), m = r.reduce((s, x) => s + x, 0) / n;
   const sd = Math.sqrt(r.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, n - 1));
   return { n, reussite: pc(l.filter((b) => b.won).length / n), cote: Math.round((l.reduce((s, b) => s + b.odd, 0) / n) * 100) / 100, rendement: pc(m), unites: Math.round(r.reduce((s, x) => s + x, 0) * 100) / 100, prudent: pc(m - sd / Math.sqrt(n)) };
