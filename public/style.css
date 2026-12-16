@@ -325,6 +325,14 @@ tr.clickable{cursor:pointer}
 #shield{position:fixed;inset:0;z-index:80;background:var(--bg);display:none;place-items:center;font:700 1.3rem var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 body.away #shield{display:grid}
 #mark{position:fixed;inset:-50%;z-index:55;pointer-events:none;opacity:.06;font:700 1rem var(--mono);display:flex;flex-wrap:wrap;align-content:flex-start;gap:70px 90px;padding:40px;transform:rotate(-20deg)}
+/* Premium : filigrane bien visible, et analyses floues tant qu'on ne maintient pas le doigt (ou la souris) dessus. */
+body.prem #mark{opacity:.2;color:#7a7f8c;font-size:1.05rem;gap:46px 60px}
+body.prem .tip,body.prem .ai-box,body.prem .tip-an{position:relative;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+body.prem .tip>*,body.prem .ai-box>*,body.prem .tip-an>*{filter:blur(7px);transition:filter .12s}
+body.prem .peek>*{filter:none}
+body.prem .tip:not(.peek)::after,body.prem .ai-box:not(.peek)::after{content:"Maintiens appuyé pour lire";position:absolute;inset:0;display:grid;place-items:center;font:600 .85rem var(--body);color:var(--ink);pointer-events:none}
+body.prem .tip .tip-an>*{filter:none}
+body.prem .tip .tip-an::after{content:none}
 @media print{body *{display:none!important}}
 
 /* ---------- Mobile ---------- */
