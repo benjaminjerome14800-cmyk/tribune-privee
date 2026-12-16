@@ -79,9 +79,24 @@ export async function standings() {
   });
 }
 
-export async function nbaDetail(id) {
-  const raw = String(id || "").replace(/^espn-/, "");
-  if (!/^\d+$/.test(raw)) return { error: "Match invalide" };
+/** Retrouve le match ESPN à partir des équipes et de la date (matchs venant d'une autre source que ESPN). */
+async function espnEventId(home, away, date) {
+  const nick = (n) => String(n || "").trim().split(" ").pop().toLowerCase();
+  if (!home || !away || !/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return null;
+  const d0 = new Date(date + "T12:00:00Z");
+  for (const shift of [0, -1, 1]) {
+    const d = new Date(d0.getTime() + shift * 864e5).toISOString().slice(0, 10).replaceAll("-", "");
+    const res = await request(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${d}`).catch(() => null);
+    const ev = (res?.events || []).find((e) => { const c = e.competitions?.[0]?.competitors || []; const h = c.find((x) => x.homeAway === "home")?.team?.displayName, a = c.find((x) => x.homeAway === "away")?.team?.displayName; return nick(h) === nick(home) && nick(a) === nick(away); });
+    if (ev) return ev.id;
+  }
+  return null;
+}
+
+export async function nbaDetail(id, ctx = {}) {
+  let raw = String(id || "").replace(/^espn-/, "");
+  if (!/^\d+$/.test(raw)) raw = (await espnEventId(ctx.home, ctx.away, ctx.date)) || "";
+  if (!/^\d+$/.test(raw)) return { error: "La feuille de match n'est pas encore disponible." };
   const res = await request(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${raw}`);
   const box = res.boxscore?.players || [];
   const players = box.flatMap(team => {

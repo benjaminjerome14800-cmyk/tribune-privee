@@ -303,7 +303,7 @@ const LOADERS = {
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
   proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }); if (!S.push) pushState().then(render); },
-  tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
+  tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours || []; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
   admin: () => { if (!S.accounts) loadAccounts(); if (!S.admins) loadAdmins(); if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
@@ -1088,16 +1088,16 @@ function vMerci() {
 const jdPlans = [[1,1399],[3,3999],[6,7499],[12,13999]];
 const eurosJD = cents => (cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
 function plansJD(){
- return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Choisis ta durée, indique ton e-mail, puis règle ton pass via Stripe. Ton code personnel est créé automatiquement après confirmation du paiement.</p>
+ return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Choisis ta durée, indique ton e-mail, puis règle ton pass via Stripe. Ton accès s’active sur ton compte dès la confirmation du paiement.</p>
  <div class="jd-plans">${jdPlans.map(([m,c])=>`<article><strong>${m===12?'1 an':m+' mois'}</strong><b>${eurosJD(c)}</b><span>${eurosJD(c/m)} / mois</span><small>${m===1?'Tarif de référence':'Économie de '+eurosJD(jdPlans[0][1]*m-c)}</small><button class="btn" type="button" data-buy="${m}" ${S.me?.pay?'':'disabled'}>${S.me?.pay?'Choisir cette durée':'Ouverture prochaine'}</button></article>`).join('')}</div>
  <p>Un paiement couvre toute la période sélectionnée. Les abonnements récurrents restent gérables depuis le portail Stripe lorsqu’ils sont activés.</p>
- <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un code</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
+ <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un compte</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
 }
 function faqJD(){return `<section class="jd-panel"><h2>Questions fréquentes</h2>${[
-['Que peut-on consulter gratuitement ?','Un pari offert chaque jour avec son analyse, les calendriers, scores, classements et statistiques des joueurs. Les autres paris du jour et leurs analyses sont réservés aux membres.'],
-['Que mesure le rendement ?','Le résultat net divisé par la somme des mises simulées. Il dépend des cotes et des mises, pas seulement du nombre de succès.'],
+['Que peut-on consulter gratuitement ?','Un pari offert chaque jour avec son analyse, les calendriers, scores et classements. Les autres paris du jour et leurs analyses sont réservés aux membres.'],
+['Comment sont choisis les paris ?','Chaque match est analysé avec nos statistiques (forme, matchups, défense adverse, absences, surface et Elo pour le tennis). Un pari n’est proposé que si notre probabilité est supérieure à celle de la cote française.'],
 ['Pourquoi certains matchs restent-ils sans analyse ?','Une donnée absente, une composition incertaine ou un échantillon trop court peut limiter l’analyse. On précise les informations disponibles.'],
-['Comment rejoindre le test ?','Les ventes ne sont pas ouvertes. Si vous avez déjà reçu un code, utilisez le bouton de connexion. En cas de problème, contactez-nous sans communiquer votre code.'],
+['Comment devenir membre ?','Crée ton compte avec ton e-mail et un mot de passe. L’abonnement ouvre très bientôt : tu seras prévenu dès l’ouverture.'],
 ['Les résultats sont-ils garantis ?','Non. Les analyses sont des opinions. Jouer peut entraîner des pertes et une dépendance. Le site est réservé aux majeurs.']
 ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`}
 function productJD(){return `<section class="jd-panel jd-product"><span class="eyebrow">Notre méthode</span><h2>Les informations utiles, au même endroit</h2><p>Jeu Décisif rassemble les éléments qui aident à comprendre une rencontre avant de prendre une décision : forme, contexte, opposition et données disponibles.</p><div class="jd-feature-grid"><article><span class="eyebrow">NBA</span><h3>Matchup et rotation</h3><p>Calendrier, absences, rythme, temps de jeu et comparaison des profils pour lire la soirée avec plus de contexte.</p><a href="#direct">Explorer la NBA ↗</a></article><article><span class="eyebrow">Tennis ATP</span><h3>Surface et duel</h3><p>Classement, forme récente, historique face-à-face et repères par surface pour comparer les joueurs.</p><a href="#tennis">Explorer le tennis ↗</a></article><article><span class="eyebrow">Suivi</span><h3>Nos paris</h3><p>Au plus un pari par match, seulement quand nos statistiques et la cote française vont dans le même sens. Un pari offert chaque jour sur l’accueil.</p><a href="#vip">Accès membres ↗</a></article></div></section>`}
@@ -1117,7 +1117,7 @@ function vAccueil(){
  <p>Chaque jour, on analyse les matchs avec nos statistiques et on propose les paris qu’on en tire, avec les cotes des bookmakers français. Un pari offert chaque jour.</p>
  <div class="jd-actions"><a class="btn" href="#vip">Accès membres</a><a href="#tennis">Voir le circuit ATP ↗</a></div></div>
  <div class="jd-art">${ART.tennis}${ART.nba}</div></section>
- <div class="jd-pair">${[['tennis','Tennis ATP','Voir le circuit',atp?.length?atp.length+' rencontres au programme':atp?(S.tennis.atp?.tournaments?.length?'Pas de match suivi aujourd’hui. Explore les tournois.':'Trêve du circuit ATP : le suivi reprend avec la nouvelle saison.'):S.errors.tnatp?'Programme indisponible':'Chargement du programme…'],['direct','NBA','Matchs et scores',games?.length?games.length+' matchs au calendrier':games?'Aucun match aujourd’hui. Voir demain.':S.errors.jdtoday?'Calendrier indisponible':'Chargement du calendrier…']].map(([url,n,cta,msg])=>`<a class="jd-tile" href="#${url}"><span class="eyebrow">${n}</span><strong>${cta} ↗</strong><span>${msg}</span></a>`).join('')}</div>
+ <div class="jd-pair">${[['tennis','Tennis ATP','Voir le circuit',atp?.length?atp.length+' rencontres au programme':atp?(S.tennis.atp?.tournaments?.length?'Pas de match suivi aujourd’hui. Explore les tournois.':'Trêve du circuit ATP : le suivi reprend avec la nouvelle saison.'):S.errors.tnatp?'Programme indisponible':'Chargement du programme…'],['direct','NBA','Matchs et scores',games?.length?games.length+(games.length>1?' matchs au calendrier':' match au calendrier'):games?'Aucun match aujourd’hui. Voir demain.':S.errors.jdtoday?'Calendrier indisponible':'Chargement du calendrier…']].map(([url,n,cta,msg])=>`<a class="jd-tile" href="#${url}"><span class="eyebrow">${n}</span><strong>${cta} ↗</strong><span>${msg}</span></a>`).join('')}</div>
  ${statsJD()}
  ${topGames?.length?`<section class="jd-panel"><span class="eyebrow">NBA · Heure de Paris</span><h2>${fmtLong(S.jdToday.date||parisToday())}</h2>${topGames.map(g=>`<a class="jd-game" href="#direct"><span>${esc(g.home)} – ${esc(g.away)}</span><b>${g.status==='scheduled'?fmtTime(g.date):g.status==='void'?'Reporté':esc(g.hs??'–')+' : '+esc(g.as??'–')+' · '+(g.status==='live'?'Direct':'Terminé')}</b></a>`).join('')}<a href="#direct">Tout le calendrier NBA →</a></section>`:''}
  ${freeJD()}
@@ -1175,7 +1175,7 @@ document.addEventListener("click", async (e) => {
   if (d.nbadetail != null && !S.me) {
     const g = S.live?.games?.[d.nbadetail]; if (!g) return;
     const target = document.querySelector(`#nba-detail-${d.nbadetail}`);
-    if (target?.hidden) { target.hidden = false; target.innerHTML = `<div class="skel"></div>`; try { target.innerHTML = nbaDetailHtml(await api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`)); } catch (err) { target.innerHTML = `<div class="errbox">${esc(err.message)}</div>`; } }
+    if (target?.hidden) { target.hidden = false; target.innerHTML = `<div class="skel"></div>`; try { target.innerHTML = nbaDetailHtml(await api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}&home=${encodeURIComponent(g.home)}&away=${encodeURIComponent(g.away)}&date=${S.live?.date || ""}`)); } catch (err) { target.innerHTML = `<div class="errbox">${esc(err.message)}</div>`; } }
     return;
   }
   if (!S.me) return;
@@ -1207,7 +1207,7 @@ document.addEventListener("click", async (e) => {
       const date = S.live.date;
       const [pl, detail] = await Promise.all([
         isPublic() ? null : (S.plDay?.[date] || api(`/api/nba?r=players&date=${date}`).then((x) => ((S.plDay ||= {})[date] = x)).catch((err) => ({ error: err.message }))),
-        g.status === "scheduled" ? null : api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`).catch((err) => ({ error: err.message })),
+        g.status === "scheduled" ? null : api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}&home=${encodeURIComponent(g.home)}&away=${encodeURIComponent(g.away)}&date=${S.live?.date || ""}`).catch((err) => ({ error: err.message })),
       ]);
       target.innerHTML = (isPublic() ? "" : nbaMatchHtml(g, pl)) + (detail ? nbaDetailHtml(detail) : "");
       return;

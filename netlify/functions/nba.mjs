@@ -14,7 +14,7 @@ export default async req => {
   try {
     const date = parisDate();
     if (r === "standings") return json(await standings());
-    if (r === "detail") return json(await nbaDetail(params.get("id")));
+    if (r === "detail") return json(await nbaDetail(params.get("id"), { home: params.get("home"), away: params.get("away"), date: params.get("date") }));
     if (r === "day") {
       const offset = Number(params.get("offset"));
       if ([-1,0,1].includes(offset)) return json(await nbaDay(addDays(date, offset)));
