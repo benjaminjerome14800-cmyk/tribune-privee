@@ -60,6 +60,9 @@ function readSession(req) {
 
 export const normCode = (c) => String(c || "").trim().toUpperCase();
 
+/** E-mails admin de départ (variable ADMIN_EMAILS, séparés par une virgule). Les autres admins sont donnés depuis la page Admin. */
+export const adminEmails = () => String(process.env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+export const isAdminAccount = (acc) => !!acc && (acc.role === "admin" || adminEmails().includes(String(acc.email || "").toLowerCase()));
 export function adminCodes() {
   return (process.env.ADMIN_CODES || "")
     .split(",")
@@ -79,7 +82,7 @@ export async function getUser(req) {
   if (!s) return null;
   if (s.role === "admin") {
     // Admin par compte e-mail : le compte doit toujours avoir le rôle admin.
-    if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return acc?.role === "admin" ? s : null; }
+    if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return isAdminAccount(acc) ? s : null; }
     // Admin principal (ADMIN_CODES) : la session n'est valable que si son code est toujours dans ADMIN_CODES.
     if (!s.ac) return s.at && adminCodes().some((c) => codeTag(c) === s.at) ? s : null;
     // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.
@@ -89,6 +92,7 @@ export async function getUser(req) {
   if (s.email) {
     const rec = await accounts().get(accountKey(s.email), { type: "json" });
     if (!rec || (rec.premium && rec.expires && rec.expires < Date.now())) return null;
+    if (isAdminAccount(rec)) return { ...s, role: "admin", email: rec.email };
     return { ...s, role: rec.premium ? "vip" : "member", email: rec.email, premium: !!rec.premium, expires: rec.expires || null };
   }
   if (s.role === "member") return siteCode() && s.at === codeTag(siteCode()) ? s : null; // invalidé si le code du site change ou est retiré
@@ -111,6 +115,8 @@ export async function guard(req, role = "vip") {
   if (!u && role === "public") return { user: { role: "public", code: "" } };
   if (!u) return { error: json({ error: role === "admin" ? "Connecte-toi avec ton code admin." : "Réservé aux membres : connecte-toi." }, 401) };
   if (role === "admin" && u.role !== "admin") return { error: json({ error: "Réservé aux admins." }, 403) };
+  // Contenu payant : abonnés et admins seulement (un compte gratuit ne suffit pas)
+  if (role === "vip" && u.role !== "vip" && u.role !== "admin" && !(u.role === "member" && u.at)) return { error: json({ error: "Réservé aux abonnés : choisis une offre pour accéder aux paris." }, 403) };
   return { user: u };
 }
 

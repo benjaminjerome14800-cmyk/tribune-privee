@@ -182,24 +182,13 @@ $("#gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
   try {
-    const codeMode = !$("#code").hidden;
-    const payload = codeMode ? { email: $("#email").value, code: $("#code").value } : { email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" };
-    if (codeMode && !payload.code.trim()) throw new Error("Entre ton code d'accès.");
+    const payload = { email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" };
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#password").value = ""; $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    $("#password").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
-});
-$("#code-mode").addEventListener("click", () => {
-  const toCode = $("#code").hidden;
-  document.querySelectorAll("#gate-form .code-only").forEach((el) => (el.hidden = !toCode));
-  document.querySelectorAll("#gate-form .pw-only").forEach((el) => (el.hidden = toCode));
-  $("#password").required = !toCode;
-  $("#code-mode").textContent = toCode ? "Se connecter avec un mot de passe" : "Se connecter avec un code";
-  $("#gate-err").textContent = "";
-  (toCode ? $("#code") : $("#password")).focus();
 });
 $("#forgot-password").addEventListener("click", async () => {
   $("#gate").hidden = true; // sinon la fenêtre s'ouvre derrière l'écran de connexion et rien n'est cliquable
@@ -278,6 +267,7 @@ setInterval(() => {
 }, 60e3);
 
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
+const loadAdmins = () => load("admins", async () => { S.admins = (await api("/api/codes?admins=1")).admins; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 const loadBilan = () => { load("bilan", async () => { const res=await api("/api/nba?r=bilan",{cache:"no-store"}); if(!res.summary)throw Error("Bilan indisponible"); S.bilan=res.summary; }, true); };
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
@@ -296,7 +286,7 @@ const LOADERS = {
   },
   proposes: () => { if (!S.standings) LOADERS.classements(); if (!S.push) pushState().then(render); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
-  admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
+  admin: () => { if (!S.admins) loadAdmins(); if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
 function nbaQuickRead(g, teams) {
@@ -867,9 +857,13 @@ function vAdmin() {
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
   <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Les abonnés qui paient par Stripe reçoivent leur code tout seuls (marqués « Stripe », avec leur e-mail) : il se prolonge à chaque mois payé et s'arrête à la résiliation. Ici, tu crées les codes à la main (offerts, associés, dépannage).</p>
-  <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-email">E-mail (obligatoire pour un admin)<input id="c-email" type="email" placeholder="associe@email.com"></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
-  <p class="muted" style="font-size:.85rem">Un code admin est lié à un e-mail : la personne se connecte avec « Se connecter avec un code » (son e-mail + le code). L'accès est à vie, sur plusieurs appareils, et reste ouvert même après fermeture du navigateur. Si cet e-mail a déjà un compte, il devient admin aussi avec son mot de passe. « Révoquer » coupe l'accès immédiatement.</p>
+  <form class="grid" id="f-code"><input type="hidden" id="c-role" value="vip"><input type="hidden" id="c-email" value=""><label for="c-label">Abonné (pseudo Telegram)<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <p class="muted" style="font-size:.85rem">Anciens codes abonnés (vente par Telegram). Les abonnés qui paient sur le site n'en ont pas besoin : ils se connectent avec leur e-mail et leur mot de passe.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
+  <h3 style="margin-top:18px">Admins</h3><p class="muted" style="font-size:.85rem">Un admin se connecte comme tout le monde, avec son e-mail et son mot de passe. S'il n'a pas encore de compte, il reçoit un e-mail l'invitant à le créer avec cette adresse. Accès à vie, retirable à tout moment.</p>
+  <form class="grid" id="f-admin"><label for="ad-email">E-mail de l'admin<input id="ad-email" type="email" required placeholder="associe@email.com"></label><div><button class="btn" type="submit">Donner l'accès admin</button></div></form>
+  <p class="muted" id="msg-admin" aria-live="polite"></p>
+  ${S.admins ? `<div class="tablewrap"><table><tbody>${S.admins.map((a) => `<tr><td>${esc(a.email)}</td><td>${a.fixed ? "admin principal" : a.invited ? "invité, compte pas encore créé" : "admin"}</td><td>${a.fixed ? "" : `<button class="btn ghost" data-adrevoke="${esc(a.email)}">Retirer</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
   <h3 style="margin-top:18px">Mot de passe oublié d'un membre</h3><form class="grid" id="f-reset-link"><label for="rl-email">E-mail du compte<input id="rl-email" type="email" required></label><div><button class="btn ghost" type="submit">Créer un lien de réinitialisation</button></div></form>
   <p class="muted" id="msg-reset" aria-live="polite"></p>
   ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}${c.source === "stripe" ? ` <span class="pill">${c.sub ? "abonnement Stripe" : "Stripe"}</span>` : ""}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
@@ -1041,6 +1035,7 @@ document.addEventListener("click", async (e) => {
     if (d.delbet) { if (!confirmClick(el)) return; await api(`/api/bets?id=${d.delbet}`, { method: "DELETE" }); S.bets = null; return loadBets(); }
     if (d.com) { el.disabled = true; el.textContent = "Rédaction…"; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "run", kind: d.com }) }); } catch (err) { el.textContent = err.message; return; } S.com = null; return loadCom(); }
     if (d.comcheck) { el.disabled = true; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "check" }) }); } catch {} S.com = null; return loadCom(); }
+    if (d.adrevoke) { if (!confirmClick(el)) return; await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "admin-revoke", email: d.adrevoke }) }); S.admins = null; return loadAdmins(); }
     if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
   } catch (err) { flash(err.message); }
@@ -1076,6 +1071,11 @@ document.addEventListener("submit", async (e) => {
         er.textContent = "Si ce compte existe, le lien vient d’être envoyé (pense à regarder les spams).";
       } catch (x) { er.textContent = x.message; }
       btn.disabled = false; return;
+    }
+    if (f.id === "f-admin") {
+      const email = v("ad-email").trim();
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "admin-grant", email }) });
+      S.admins = null; await loadAdmins(); $("#msg-admin").textContent = r.existing ? `${email} est maintenant admin.` : `Invitation envoyée à ${email} : il devient admin dès qu'il crée son compte avec cette adresse.`;
     }
     if (f.id === "f-reset-link") {
       const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "reset-link", email: v("rl-email") }) });

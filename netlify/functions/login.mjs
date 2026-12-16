@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, readBody, normCode, adminCodes, sessionCookie, ADMIN_DAYS, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
+import { json, readBody, normCode, adminCodes, sessionCookie, ADMIN_DAYS, isAdminAccount, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail, hashPassword, verifyPassword } from "../lib/accounts.mjs";
 import crypto from "node:crypto";
 
@@ -66,12 +66,16 @@ export default async (req) => {
     if (body.action === "register") {
       if (existing) return json({ error: "Un compte existe déjà avec cet e-mail. Connecte-toi." }, 409);
       const pw = hashPassword(password);
-      await store.setJSON(key, { email, ...pw, role: "member", premium: false, createdAt: Date.now(), updatedAt: Date.now() });
-      return json({ ok: true, role: "member", registered: true }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
+      const invited = await store.get("admin-invite:" + key, { type: "json" }); // accès admin donné avant la création du compte
+      const acc = { email, ...pw, role: invited ? "admin" : "member", premium: false, createdAt: Date.now(), updatedAt: Date.now() };
+      await store.setJSON(key, acc);
+      if (invited) await store.delete("admin-invite:" + key);
+      const role = isAdminAccount(acc) ? "admin" : "member";
+      return json({ ok: true, role, registered: true }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
     }
     if (!existing || !verifyPassword(password, existing)) return failLogin("E-mail ou mot de passe incorrect.");
     if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
-    const role = existing.role === "admin" ? "admin" : existing.premium ? "vip" : "member";
+    const role = isAdminAccount(existing) ? "admin" : existing.premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
     return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
   }

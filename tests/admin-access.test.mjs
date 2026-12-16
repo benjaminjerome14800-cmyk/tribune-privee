@@ -60,3 +60,18 @@ test("mot de passe oublié : un refus de Resend est signalé au lieu d'être ign
   assert.equal((await post(login, { action: "reset-request", email: "membre@exemple.fr" })).status, 200);
   delete process.env.RESEND_API_KEY;
 });
+
+test("accès admin par e-mail : invitation avant le compte, compte gratuit sans les paris", async () => {
+  const r = await post(codes, { action: "admin-grant", email: "nouvel.associe@exemple.fr" }, ADMIN);
+  assert.equal((await r.json()).existing, false);
+  const reg = await post(login, { email: "nouvel.associe@exemple.fr", password: "motdepasse9", action: "register" });
+  assert.equal((await reg.json()).role, "admin");
+  const libre = await post(login, { email: "gratuit@exemple.fr", password: "motdepasse9", action: "register" });
+  const cookie = libre.headers.get("set-cookie").split(";")[0];
+  assert.equal((await core.guard(new Request("https://site.test/api/x", { headers: { cookie } }), "vip")).error.status, 403);
+  process.env.ADMIN_EMAILS = "gratuit@exemple.fr";
+  assert.equal((await (await get(me, cookie)).json()).role, "admin");
+  delete process.env.ADMIN_EMAILS;
+  await post(codes, { action: "admin-revoke", email: "nouvel.associe@exemple.fr" }, ADMIN);
+  assert.equal((await (await post(login, { email: "nouvel.associe@exemple.fr", password: "motdepasse9" })).json()).role, "member");
+});

@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, guard, readBody, listAll, normCode, clip, makeCode } from "../lib/core.mjs";
+import { json, guard, readBody, listAll, normCode, clip, makeCode, adminEmails } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail } from "../lib/accounts.mjs";
 import crypto from "node:crypto";
 
@@ -10,6 +10,13 @@ export default async (req) => {
   const { error } = await guard(req, "admin");
   if (error) return error;
   const store = getStore("codes");
+
+  if (req.method === "GET" && new URL(req.url).searchParams.get("admins")) {
+    const all = await listAll("accounts");
+    const admins = all.filter((a) => a && a.email && a.role === "admin").map((a) => ({ email: a.email, lastLogin: a.lastLogin || null }));
+    const invites = all.filter((a) => a && a.invitedAt && !a.role).map((a) => ({ email: a.email, invited: true }));
+    return json({ admins: [...adminEmails().map((email) => ({ email, fixed: true })), ...admins.filter((a) => !adminEmails().includes(a.email)), ...invites] });
+  }
 
   if (req.method === "GET") {
     const week = Date.now() - 7 * 864e5;
@@ -30,6 +37,22 @@ export default async (req) => {
       const token = crypto.randomBytes(24).toString("hex");
       await accounts().setJSON("reset:" + token, { email, expires: Date.now() + 24 * 3600e3 });
       return json({ link: `${new URL(req.url).origin}/?reset=${token}` });
+    }
+    // Accès admin par e-mail : le compte (existant ou créé plus tard avec cet e-mail) devient admin, connexion par mot de passe
+    if (b.action === "admin-grant" || b.action === "admin-revoke") {
+      const email = normalizeEmail(b.email);
+      if (!validEmail(email)) return json({ error: "E-mail invalide." }, 400);
+      const key = accountKey(email), acc = await accounts().get(key, { type: "json" });
+      if (b.action === "admin-revoke") {
+        if (adminEmails().includes(email)) return json({ error: "Cet e-mail est admin par la configuration du site (ADMIN_EMAILS)." }, 400);
+        if (acc) await accounts().setJSON(key, { ...acc, role: "member", updatedAt: Date.now() });
+        await accounts().delete("admin-invite:" + key).catch(() => {});
+        return json({ ok: true });
+      }
+      if (acc) { await accounts().setJSON(key, { ...acc, role: "admin", updatedAt: Date.now() }); return json({ ok: true, existing: true }); }
+      await accounts().setJSON("admin-invite:" + key, { email, invitedAt: Date.now() });
+      await sendMail(email, "Ton accès admin Jeu Décisif", `<p>Tu as un accès admin sur Jeu Décisif.</p><p>Va sur <a href="https://jeudecisif.com">jeudecisif.com</a>, clique sur « Connexion », puis « Créer mon compte » avec cette adresse e-mail (${email}) et le mot de passe de ton choix.</p>`);
+      return json({ ok: true, existing: false });
     }
     const days = Math.min(Math.max(Number(b.days) || 30, 1), 366);
     const admin = b.role === "admin"; // code admin personnel (associé) : sans date d'expiration, révocable
