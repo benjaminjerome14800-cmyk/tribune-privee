@@ -60,4 +60,4 @@ export default async () => {
   await announce(date, before, n);
 };
 
-export const config = { schedule: "3,33 * * * *" };
+export const config = { schedule: "*/10 * * * *" };
