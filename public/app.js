@@ -211,6 +211,7 @@ async function boot() {
   $("#gate").hidden = true; document.body.classList.remove("locked");
   document.body.classList.toggle("public", S.me.role === "public");
   if (S.me.telegram) { $("#gate-tg").href = S.me.telegram; $("#gate-tg").hidden = false; }
+  document.body.classList.toggle("prem", S.me.role === "vip");
   if (S.me.role === "vip" || S.me.role === "member") {
     // Ne jamais intégrer de code d’accès au filigrane.
     // E-mail masqué (a•••@gmail.com) : permet de savoir d'où vient une capture qui circule, sans exposer l'adresse complète.
@@ -1348,6 +1349,13 @@ window.addEventListener("focus", show);
 document.addEventListener("visibilitychange", () => (document.hidden ? hide() : show()));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && (S.view === "accueil" || (S.view === "tennis" && S.tTab === "jour"))) { lastTLive = Date.now(); pollTennisLive(); } });
 document.addEventListener("contextmenu", (e) => { if (subscriber()) e.preventDefault(); });
+/* Premium : une analyse ne se lit qu'en maintenant le doigt ou la souris dessus (rend les captures pénibles, avec le filigrane). */
+const PEEK = ".tip,.ai-box,.tip-an";
+let peeked = null;
+const unpeek = () => { peeked?.classList.remove("peek"); peeked = null; };
+document.addEventListener("pointerdown", (e) => { if (S.me?.role !== "vip") return; const el = e.target.closest?.(PEEK); if (!el) return; const box = el.parentElement?.closest?.(PEEK) || el; unpeek(); box.classList.add("peek"); peeked = box; });
+for (const ev of ["pointerup", "pointercancel", "blur"]) window.addEventListener(ev, unpeek);
+document.addEventListener("visibilitychange", unpeek);
 document.addEventListener("copy", (e) => { if (subscriber() && !e.target.closest?.("input,textarea")) e.preventDefault(); });
 
 /* Retour de Stripe après paiement : /?paiement=cs_... → page « Merci » qui affiche le code d'accès. */
