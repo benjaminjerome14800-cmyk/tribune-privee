@@ -84,10 +84,11 @@ const I = {
   cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
 };
 const NAV = [
-  ["Analyses"], ["proposes", "Tableau du modèle", I.chart],
+  ["Nos paris"], ["proposes", "Paris du jour", I.ticket],
+  ["NBA"], ["joueurs", "Joueurs NBA", I.chart], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table],
-  ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
-  ["Suivi"], ["resultats", "Bilan des paris", I.table], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
+  ["Suivi"], ["risques", "Jeu responsable", I.heart],
+  ["Admin"], ["admin", "Espace admin", I.cog], ["resultats", "Bilan des paris", I.table],
 ];
 function renderNav() {
   const liveCount = S.live?.games.filter(g => g.status === "live").length;
@@ -95,7 +96,7 @@ function renderNav() {
   const cur = top;
   const navList = isPublic()
     ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["risques", "Jeu responsable", I.heart]]
-    : NAV.filter((n) => !["admin", "resultats"].includes(n[0]) || S.me?.role === "admin");
+    : NAV.filter((n) => !["Admin", "admin", "resultats"].includes(n[0]) || S.me?.role === "admin");
   const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /nba/i.test(g) ? "g-nba" : "g-values");
   const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
   const curG = groups.find((g) => g.items.some((n) => n[0] === cur)) || groups[0];
@@ -125,6 +126,7 @@ function route() {
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
   render(); window.scrollTo(0, 0);
   LOADERS[S.view]?.();
+  if (!isPublic() && S.me?.email) fetch("/api/me", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ view: S.view }) }).catch(() => {});
 }
 window.addEventListener("hashchange", route);
 
@@ -157,7 +159,7 @@ function render() {
   if (!S.me) return;
   renderNav();
   // On garde ouverts les blocs « Analyse complète » que le lecteur a ouverts (mise à jour automatique)
-  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",vip:"Espace membres",resultats:"Bilan des paris",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
+  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",vip:"Espace membres",joueurs:"Joueurs NBA",resultats:"Bilan des paris",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
   const open = S.view === lastView ? [...document.querySelectorAll("#view details")].map((d) => d.open) : [];
   $("#view").innerHTML = VIEWS[S.view]();
   if (open.length) document.querySelectorAll("#view details").forEach((d, i) => { if (open[i]) d.open = true; });
@@ -182,31 +184,29 @@ $("#gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
   try {
-    const codeMode = !$("#code").hidden;
-    const payload = codeMode ? { email: $("#email").value, code: $("#code").value } : { email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" };
-    if (codeMode && !payload.code.trim()) throw new Error("Entre ton code d'accès.");
+    const payload = { email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" };
     const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#password").value = ""; $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    $("#password").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    if (j.notice) flash(j.notice);
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
-});
-$("#code-mode").addEventListener("click", () => {
-  const toCode = $("#code").hidden;
-  document.querySelectorAll("#gate-form .code-only").forEach((el) => (el.hidden = !toCode));
-  document.querySelectorAll("#gate-form .pw-only").forEach((el) => (el.hidden = toCode));
-  $("#password").required = !toCode;
-  $("#code-mode").textContent = toCode ? "Se connecter avec un mot de passe" : "Se connecter avec un code";
-  $("#gate-err").textContent = "";
-  (toCode ? $("#code") : $("#password")).focus();
 });
 $("#forgot-password").addEventListener("click", async () => {
   $("#gate").hidden = true; // sinon la fenêtre s'ouvre derrière l'écran de connexion et rien n'est cliquable
   openModal(`<form id="forgot-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Récupération du compte</span><h2>Réinitialiser ton mot de passe</h2><p>Entre l’adresse de ton compte. Si elle existe, tu recevras un lien valable 30 minutes.</p><label for="forgot-email">E-mail</label><input id="forgot-email" type="email" required autocomplete="email" placeholder="vous@email.com"><button class="btn" type="submit">Envoyer le lien</button><div class="err" id="forgot-err" aria-live="polite"></div></form>`);
 });
 
+let verifyMsg = "";
 async function boot() {
+  const verify = new URLSearchParams(location.search).get("verify");
+  if (verify) {
+    history.replaceState({}, "", location.pathname + location.hash);
+    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "verify-email", token: verify }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    verifyMsg = r && r.ok ? (j.admin ? "Adresse confirmée : ton accès admin est activé. Connecte-toi si ce n'est pas déjà fait." : "Adresse confirmée.") : (j.error || "Lien de confirmation invalide.");
+  }
   try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", showMedia: true, liveRefresh: 1800 }; }
   $("#gate").hidden = true; document.body.classList.remove("locked");
   document.body.classList.toggle("public", S.me.role === "public");
@@ -217,6 +217,11 @@ async function boot() {
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   route();
+  if (verifyMsg) {
+    if (S.me.role === "public") showGate(verifyMsg, true);
+    else openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Sécurité du compte</span><h2>${S.me.role === "admin" ? "Accès admin activé" : "Confirmation"}</h2><p>${esc(verifyMsg)}</p><button class="btn" type="button" data-close>OK</button></div>`);
+    verifyMsg = "";
+  }
   const reset = new URLSearchParams(location.search).get("reset");
   if (reset) openModal(`<form id="reset-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Sécurité du compte</span><h2>Nouveau mot de passe</h2><p>Choisis un nouveau mot de passe d’au moins 8 caractères.</p><label for="reset-password">Nouveau mot de passe</label><input id="reset-password" type="password" minlength="8" required autocomplete="new-password"><label for="reset-password2">Confirmer</label><input id="reset-password2" type="password" minlength="8" required autocomplete="new-password"><button class="btn" type="submit">Enregistrer le mot de passe</button><div class="err" id="reset-err" aria-live="polite"></div></form>`);
 }
@@ -278,12 +283,15 @@ setInterval(() => {
 }, 60e3);
 
 const loadBets = () => load("bets", async () => { const r = await api("/api/bets"); S.bets = r.bets; S.history = r.history || []; S.roi = r.roi || {}; S.clv = r.clv || null; S.since = r.since || null; S.archiveRoi = r.archiveRoi || null; });
+const loadAccounts = () => load("accounts", async () => { S.accounts = (await api("/api/codes?accounts=1")).accounts; });
+const loadAdmins = () => load("admins", async () => { S.admins = (await api("/api/codes?admins=1")).admins; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 const loadBilan = () => { load("bilan", async () => { const res=await api("/api/nba?r=bilan",{cache:"no-store"}); if(!res.summary)throw Error("Bilan indisponible"); S.bilan=res.summary; }, true); };
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
   merci: () => pollPayment(),
+  joueurs: () => { if (!S.pl) load("pl", async () => { S.pl = await api("/api/nba?r=players"); }); },
   resultats: () => { if (!S.bilan) loadBilan(); },
   direct: () => {loadLive();if(!S.standings)LOADERS.classements()},
   classements: () => load("standings", async () => { S.standings = await api("/api/nba?r=standings"); }),
@@ -294,9 +302,9 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  proposes: () => { if (!S.standings) LOADERS.classements(); if (!S.push) pushState().then(render); },
+  proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }); if (!S.push) pushState().then(render); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
-  admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
+  admin: () => { if (!S.accounts) loadAccounts(); if (!S.admins) loadAdmins(); if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
 
 function nbaQuickRead(g, teams) {
@@ -327,7 +335,7 @@ function vDirect() {
     const duo=[g.home,g.away].map(n=>S.standings?.teams?.find(t=>t.name===n));
     const duel=duo.every(Boolean)?`<details style="margin-top:12px"><summary>Comparer les équipes</summary>${duo.map(t=>`<p style="margin-top:8px"><b>${esc(t.name)}</b> · ${esc(t.wins)} V / ${esc(t.losses)} D${Number.isFinite(t.pf)&&Number.isFinite(t.pa)?` · ${t.pf.toFixed(1)} points marqués et ${t.pa.toFixed(1)} encaissés par match`:""}</p>`).join("")}</details>`:"";
     return `<section class="card nba-card"><button type="button" class="game-title" data-nbadetail="${i}"><span><h2>${esc(g.home)} – ${esc(g.away)}</h2><span class="dim">Voir la fiche du match et les joueurs</span></span><b>${score}</b></button><p class="quick-read"><b>Lecture rapide</b> · ${nbaQuickRead(g, S.standings?.teams)}</p>${duel}<div id="nba-detail-${i}" class="nba-inline-detail" hidden></div>
-      ${isPublic() ? `<p class="dim">Aperçu gratuit : scores, classement et lecture statistique. Les détails joueurs et l'analyse automatique sont réservés aux membres.</p>` : `<div id="nba-${i}">${analysis ? aiBox(md(analysis)) : `<div class="ai-wait">L'analyse automatique sera générée à l'ouverture de la fiche.</div>`}</div>`}</section>`;
+      ${isPublic() ? `<p class="dim">Aperçu gratuit : scores, classement et lecture statistique. Les fiches joueurs et nos paris sont réservés aux membres.</p>` : `<div id="nba-${i}">${analysis ? aiBox(md(analysis)) : `<p class="dim">Stats des joueurs de ce match : onglet <a href="#joueurs">Joueurs NBA</a>.</p>`}</div>`}</section>`;
   }).join("") : d.message ? "" : empty("Aucun match NBA ce jour.")) +
     (d.at ? `<p class="dim">${esc(d.source)} · Relevé à ${fmtTime(d.at)}</p>` : "");
 }
@@ -358,17 +366,8 @@ function md(t) {
   return out + (inList ? "</ul>" : "");
 }
 const aiBox = (html) => `<div class="ai-box"><div class="ai-tag">${I.spark}<span>Analyse IA · basée uniquement sur nos statistiques</span></div>${html}</div>`;
-async function aiRun(payload, target) {
-  const key = JSON.stringify(payload);
-  const el = typeof target === "string" ? $(target) : target;
-  if (S.aiCache[key]) { el.innerHTML = aiBox(md(S.aiCache[key])); return; }
-  el.innerHTML = aiBox(`<div class="ai-wait"><span class="dot"></span>L'IA analyse les statistiques…</div>`);
-  try {
-    const r = await api("/api/agent", { method: "POST", body: JSON.stringify(payload) });
-    S.aiCache[key] = r.text;
-    if (el.isConnected) el.innerHTML = aiBox(md(r.text));
-  } catch (e) { if (el.isConnected) el.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
-}
+/* Plus d'analyse IA à la demande : les analyses sont rédigées à l'avance par les tâches planifiées (aucun crédit consommé par les visiteurs). */
+async function aiRun() {}
 /* ---------- Tennis ---------- */
 function vTennis() {
   const [, id] = (S.param || "").split("~");
@@ -451,7 +450,25 @@ function tennisRowFn() {
   return { row, isLive, dayLabel };
 }
 const tennisRows = (list) => { const { row } = tennisRowFn(); return list.map(row).join(""); };
-function tennisToday(list) {
+/* Matchs du jour façon matchup : filtres, groupés par tournoi avec la surface. */
+function tennisToday(all) {
+  const f = (S.tf ||= { day: "all", q: "", surf: "", sort: "heure", value: false });
+  const { row, isLive } = tennisRowFn();
+  const today = parisToday(), tomorrow = shiftDay(today, 1);
+  const valOf = (m) => (m.odds && m.prob != null ? Math.max(m.odds.o1 * m.prob / 100 - 1, m.odds.o2 * (100 - m.prob) / 100 - 1) : null);
+  const q = f.q.trim().toLowerCase();
+  let list = all.filter((m) => (f.day === "all" || (f.day === "past" ? isLive(m) || m.st === "final" : m.day === (f.day === "today" ? today : tomorrow))) && (!q || `${m.n1} ${m.n2}`.toLowerCase().includes(q)) && (!f.surf || m.s === f.surf) && (!f.value || (valOf(m) ?? 0) > 0.02));
+  list = list.sort(f.sort === "value" ? (x, y) => (valOf(y) ?? -9) - (valOf(x) ?? -9) : (x, y) => new Date(x.d || 0) - new Date(y.d || 0));
+  const surfs = [...new Set(all.map((m) => m.s).filter(Boolean))];
+  const groups = {}; for (const m of list) (groups[m.t || "Autres"] ||= []).push(m);
+  const fb = (k, v, l) => `<button type="button" class="mx-tab ${f[k] === v ? "on" : ""}" data-tf="${k}:${v}">${l}</button>`;
+  return `<div class="mx"><div class="mx-tabs">${fb("day", "all", "Tous les jours")}${fb("day", "today", "Aujourd'hui")}${fb("day", "tomorrow", "Demain")}${fb("day", "past", "🕓 En cours & passés")}</div>
+  <div class="mx-row"><input id="tf-q" type="search" placeholder="🔍 Rechercher un joueur…" value="${esc(f.q)}"><select id="tf-surf"><option value="">Toutes surfaces</option>${surfs.map((x) => `<option value="${esc(x)}" ${f.surf === x ? "selected" : ""}>${esc(surfName(x))}</option>`).join("")}</select></div>
+  <div class="mx-chips">${["heure", "value"].map((k) => `<button type="button" class="mx-chip ${f.sort === k ? "on" : ""}" data-tf="sort:${k}">${k === "heure" ? "Heure" : "Value %"}</button>`).join("")}<button type="button" class="mx-chip ${f.value ? "on" : ""}" data-tf="value:${!f.value}">✓ Value</button></div>
+  <p class="dim" style="margin:6px 0 10px">${list.length} matchs${f.day === "today" ? " · aujourd'hui" : f.day === "tomorrow" ? " · demain" : ""}</p>
+  ${Object.entries(groups).map(([t, ms]) => `<details class="mx-tourn" ${Object.keys(groups).length <= 3 ? "open" : ""}><summary><b>${esc(t)}</b>${ms[0].s ? `<span class="mx-schip s-${esc(ms[0].s)}">${esc(surfName(ms[0].s))}</span>` : ""}<span class="n">${ms.length}</span></summary><div class="tfeed">${ms.map(row).join("")}</div></details>`).join("") || empty("Aucun match pour ces filtres.")}</div>`;
+}
+function tennisTodayOld(list) {
   const { row, isLive, dayLabel } = tennisRowFn();
   // Groupes : en direct, puis par jour (heure de Paris), puis horaire à venir, puis terminés
   const groups = [];
@@ -528,7 +545,7 @@ function vTPlayer(id) {
   <section class="hero">${p.photo ? avatar(p, "xl") : `<span class="brand-mark big" style="width:96px;height:96px;font-size:2.2rem">${p.rank ?? "–"}</span>`}<div style="flex:1;min-width:220px"><span class="eyebrow">${S.tour.toUpperCase()}${p.rank ? " · n° " + p.rank : ""}${p.country ? " · " + esc(p.country) : p.ioc ? " · " + esc(p.ioc) : ""}${p.age ? " · " + p.age + " ans" : ""}</span><h1>${esc(p.name)}</h1><div class="hero-meta">${form(p.form)}${p.points ? `<span>${p.points} points</span>` : ""}${has ? `<span>Elo ${p.elo}${p.eloTrend ? ` (${p.eloTrend > 0 ? "+" : ""}${p.eloTrend} sur 10 matchs)` : ""}</span>` : ""}</div></div></section>
   <div class="kpis">${kpi((p.winPct ?? "–") + " %", "victoires 2026", true)}${kpi(`${p.w}-${p.l}`, "bilan")}${p.games != null ? kpi(p.games + " %", "jeux gagnés") : ""}${p.sets != null ? kpi(p.sets + " %", "sets gagnés") : ""}${p.tb?.w + p.tb?.l ? kpi(rec(p.tb), "tie-breaks") : ""}${p.dec?.w + p.dec?.l ? kpi(rec(p.dec), "sets décisifs") : ""}${kpi(`${p.vsTop10.w}-${p.vsTop10.l}`, "contre le top 10")}${p.comeback?.n ? kpi(rec(p.comeback), "après 1er set perdu") : ""}${sv ? kpi(sv.firstWon + " %", "points gagnés 1re balle") + kpi(sv.bpSaved + " %", "balles de break sauvées") : ""}</div>
   ${nextMatchBox(p)}
-  ${p.ai?.text ? `<section class="ai-auto"><div class="ai-auto-head">${I.spark}<b>Le portrait de l'IA</b><span class="dim">mis à jour le ${fmtDay(new Date(p.ai.t).toISOString())}</span></div>${aiBox(md(p.ai.text))}</section>` : `<div id="ai-player" class="ai-cta"><div><b>L'analyse de ce joueur par l'IA</b><span class="muted">Son style, ses forces et faiblesses, ses surfaces, sa forme et les adversaires qui le gênent.</span></div><button class="btn" data-aiplayer="${esc(p.id)}" type="button">${I.spark}Analyser ${esc(p.name.split(" ").slice(-1)[0])}</button></div>`}
+  ${p.ai?.text ? `<section class="ai-auto"><div class="ai-auto-head">${I.spark}<b>Le portrait de l'IA</b><span class="dim">mis à jour le ${fmtDay(new Date(p.ai.t).toISOString())}</span></div>${aiBox(md(p.ai.text))}</section>` : ``}
   ${styleBox(p)}
   ${has ? `<div class="grid2"><section class="card"><h2>Index de performance</h2>${bars([["Domination (jeux)", ix.domination], ["Clutch", ix.clutch], ["Forme", ix.forme], ["Global", ix.global]], "")}<p class="dim" style="font-size:.76rem">${esc(IDX_INFO.domination)} ${esc(IDX_INFO.clutch)} ${esc(IDX_INFO.global)}</p></section>
   <section class="card"><h2>Par surface</h2>${bars(Object.entries(SURF_FR).filter(([k]) => p.surf[k]).map(([k, l]) => [`${l} (${p.surf[k].w}-${p.surf[k].l})${p.eloS?.[k] ? " · Elo " + p.eloS[k] : ""}`, p.surf[k].pct, "s-" + k]))}</section></div>
@@ -559,16 +576,40 @@ function tierBox(p, surface, opp = null) {
   return `<section class="card tier"><div style="display:flex;gap:12px;align-items:center">${avatar(p)}<div><h3>${esc(p.name)}</h3><span class="muted" style="font-size:.8rem">Bilan 2026 selon le niveau de l'adversaire</span></div></div>
   <div class="tboxes">${box("Global", { w: p.w, l: p.l, pct: p.winPct })}${box("Sur " + (SURF_FR[surface] || surface).toLowerCase(), sf)}${box("Contre le top 10", t.top10)}${box("Contre les 11e-50e", t.top50)}${box("Contre les autres", t.rest)}${opp?.style?.label ? box(esc(`Face au style de ${opp.name} (${opp.style.label.toLowerCase()})`), p.vsStyle?.[opp.style.label]) : ""}</div></section>`;
 }
+/* Carte de duel façon matchup : probabilités, style, bilan contre le style adverse, forme, surface, face-à-face, Elo, value. */
+function mxDuel(h) {
+  const a = h.a, b = h.b, sf = h.surface || "Hard", pa = h.prob, pb = pa == null ? null : 100 - pa;
+  const vs = (p, q) => (p.style && q.style ? p.vsStyle?.[q.style.label] : null);
+  const form = (p) => String(p.form || "").slice(-5).split("").map((x) => `<i class="${x === "V" ? "w" : ""}">${x}</i>`).join("");
+  const today = (S.tennis[S.tour]?.today || []).find((m) => [m.p1, m.p2].map(String).sort().join() === [a.id, b.id].map(String).sort().join());
+  const oA = today?.odds ? (String(today.p1) === String(a.id) ? today.odds.o1 : today.odds.o2) : null;
+  const card = (p, q, prob, cls) => { const v = vs(p, q); return `<div class="mx-pcard ${cls}"><div class="mx-pc-top"><div><b>${esc(p.name)}</b><span class="dim">${p.style ? esc(p.style.label) : "Style non classé"}</span></div><div class="mx-pc-prob"><b>${prob == null ? "–" : prob + "%"}</b><span class="dim">probabilité</span></div></div>
+    ${v ? `<div class="mx-vs"><span class="dim">Bilan vs style <b>${esc(q.style.label)}</b></span><div class="mx-vsbar"><b>${v.w}V</b><i style="--w:${v.pct}%"></i><span class="dim">${v.l}D</span><span class="mx-tag good">${v.pct}%</span></div></div>` : ""}
+    ${p.form ? `<div class="mx-form"><span class="dim">Forme :</span>${form(p)}</div>` : ""}</div>`; };
+  const sA = a.surf?.[sf]?.pct, sB = b.surf?.[sf]?.pct, eA = a.eloS?.[sf] || a.elo, eB = b.eloS?.[sf] || b.elo;
+  const fav = pa != null && pa >= 50 ? a : b, favP = Math.max(pa ?? 0, pb ?? 0);
+  const v1 = vs(a, b);
+  return `<div class="mx mx-duel"><div class="mx-duelhead"><span class="mx-schip">${surfName(sf)}</span>${h.bestOf === 5 ? '<span class="mx-schip">Meilleur des 5 sets</span>' : ""}</div>
+  <div class="mx-pcards">${card(a, b, pa, "a")}${card(b, a, pb, "b")}</div>
+  ${pa != null ? `<div class="mx-probbar"><span>${esc(a.name.split(" ").slice(-1)[0])}</span><small>PROBABILITÉ DE VICTOIRE</small><span>${esc(b.name.split(" ").slice(-1)[0])}</span><div class="mx-pb"><i style="width:${pa}%"></i></div></div>` : ""}
+  <div class="mx-tiles4"><div><small>SURFACE (${esc(surfName(sf).toUpperCase())})</small><b class="${(sA ?? 0) >= (sB ?? 0) ? "good" : ""}">${sA != null && sB != null ? (sA >= sB ? "+" : "") + (sA - sB) + "%" : "–"}</b><span class="dim">${esc(a.name.split(" ").slice(-1)[0])} ${sA ?? "–"}% · ${esc(b.name.split(" ").slice(-1)[0])} ${sB ?? "–"}%</span></div>
+  <div><small>H2H</small><b>${h.career ? `${h.career.a}-${h.career.b}` : "–"}</b><span class="dim">carrière</span></div>
+  <div><small>ELO ${esc(surfName(sf).toUpperCase())}</small><b>${eA || "–"}</b><span class="dim">vs ${eB || "–"}</span></div>
+  <div><small>FORME (5 DERNIERS)</small><b>${String(a.form || "").slice(-5).split("").filter((x) => x === "V").length}-${String(b.form || "").slice(-5).split("").filter((x) => x === "V").length}</b><span class="dim">victoires</span></div></div>
+  <div class="mx-insights">${v1 ? `<div class="mx-card"><h3 class="blue">⚡ INSIGHT STYLE</h3><p><b class="good">${esc(a.style.label)} vs ${esc(b.style.label)}</b> : ${esc(a.name)} gagne ${v1.pct} % de ses matchs face à ce style (${v1.w}V-${v1.l}D).</p></div>` : ""}
+  ${oA && pa != null ? (() => { const fair = Math.round((100 / pa) * 100) / 100, val = Math.round((oA * pa / 100 - 1) * 100); return `<div class="mx-card"><h3 class="gold">💰 DÉTECTION DE VALUE</h3><div class="mx-line" style="border:0"><span>Cote ${esc(today.odds.book || "bookmaker")} ${esc(a.name)}</span><b>${Number(oA).toFixed(2)}</b></div><div class="mx-line"><span>Cote juste Jeu Décisif</span><b>${fair.toFixed(2)}</b></div><span class="mx-tag ${val > 0 ? "good" : "bad"}">${val > 0 ? "✓ Value positive" : "Pas de value"} (${val > 0 ? "+" : ""}${val} %)</span></div>`; })() : `<div class="mx-card"><h3 class="gold">💰 COTE JUSTE</h3><p>${pa != null ? `${esc(fav.name)} : cote juste ${(100 / favP).toFixed(2)}. Au-dessus de cette cote chez ton bookmaker, le pari a de la value.` : "Probabilité indisponible."}</p></div>`}</div></div>`;
+}
+const surfName = (s) => ({ Hard: "Dur", Clay: "Terre battue", Grass: "Gazon", Carpet: "Moquette" })[s] || s || "";
 function h2hHtml(h) {
   const a = h.a, b = h.b, sf = h.surface || "Hard";
   const wa = h.meetings.filter((m) => m.winner === a.id).length, wb = h.meetings.length - wa;
   const sp = (p, k) => p.surf?.[k]?.pct ?? null;
   const hasNew = a.idx && Object.keys(a.idx).length && b.idx && Object.keys(b.idx).length;
   const surfIdx = (p) => p.idx?.[sf] ?? null;
-  return `<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<a class="plink" href="#tennis-${S.tour}~${esc(a.id)}"><b>${esc(a.name)}</b></a><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span>${styTag(a.style?.label)}</div>
+  return `${mxDuel(h)}<div class="duel-hero"><div class="dp">${avatar(a, "lg")}<a class="plink" href="#tennis-${S.tour}~${esc(a.id)}"><b>${esc(a.name)}</b></a><span class="muted mono">${a.rank ? "n° " + a.rank : "non classé top 150"}${a.elo ? " · Elo " + a.elo : ""}</span>${styTag(a.style?.label)}</div>
   <div class="dmid">${h.prob != null ? `<div class="big mono">${h.prob}<small>%</small> <span class="dim">–</span> ${100 - h.prob}<small>%</small></div><div class="muted" style="font-size:.78rem">chances de victoire sur ${(SURF_FR[sf] || sf).toLowerCase()} ${h.model ? "(Elo + modèle point par point)" : "(modèle Elo)"}</div><div class="pbar" style="margin-top:8px"><i style="width:${h.prob}%"></i></div>` : ""}<div class="muted" style="font-size:.8rem;margin-top:8px">Face-à-face ${h.career ? `en carrière : <b style="color:var(--ink)">${h.career.a} - ${h.career.b}</b> · saison` : "2026"} : <b style="color:var(--ink)">${wa} - ${wb}</b></div></div>
   <div class="dp">${avatar(b, "lg")}<a class="plink" href="#tennis-${S.tour}~${esc(b.id)}"><b>${esc(b.name)}</b></a><span class="muted mono">${b.rank ? "n° " + b.rank : "non classé top 150"}${b.elo ? " · Elo " + b.elo : ""}</span>${styTag(b.style?.label)}</div></div>
-  ${h.ai?.text ? `<section class="ai-auto"><div class="ai-auto-head">${I.spark}<b>L'analyse de l'IA</b><span class="dim">rédigée à ${fmtTime(new Date(h.ai.t).toISOString())}, à partir de nos statistiques</span></div>${aiBox(md(h.ai.text))}</section>` : `<div id="ai-tennis" class="ai-cta"><div><b>L'analyse de ce match par l'IA</b><span class="muted">Les matchs du jour sont analysés automatiquement. Pour ce duel, l'analyse se fait à la demande.</span></div><button class="btn" data-aitennis="1" type="button">${I.spark}Analyser ce match</button></div>`}
+  ${h.ai?.text ? `<section class="ai-auto"><div class="ai-auto-head">${I.spark}<b>L'analyse de l'IA</b><span class="dim">rédigée à ${fmtTime(new Date(h.ai.t).toISOString())}, à partir de nos statistiques</span></div>${aiBox(md(h.ai.text))}</section>` : ``}
   ${a.style && b.style ? `<section class="card matchup"><h3>Le duel des styles</h3><div class="mu"><div><span class="pill gold">${esc(a.style.label)}</span><b class="mono">${a.vsStyle?.[b.style.label] ? a.vsStyle[b.style.label].pct + " %" : "–"}</b><span class="muted">de victoires de ${esc(a.name)} face aux « ${esc(b.style.label.toLowerCase())} »${a.vsStyle?.[b.style.label] ? ` (${a.vsStyle[b.style.label].w}-${a.vsStyle[b.style.label].l})` : ""}</span></div><span class="vs">vs</span><div><span class="pill gold">${esc(b.style.label)}</span><b class="mono">${b.vsStyle?.[a.style.label] ? b.vsStyle[a.style.label].pct + " %" : "–"}</b><span class="muted">de victoires de ${esc(b.name)} face aux « ${esc(a.style.label.toLowerCase())} »${b.vsStyle?.[a.style.label] ? ` (${b.vsStyle[a.style.label].w}-${b.vsStyle[a.style.label].l})` : ""}</span></div></div><p class="dim" style="font-size:.74rem">12 derniers mois. Sous 5 matchs, le pourcentage est peu fiable.</p></section>` : ""}
   ${hasNew ? `<section class="card"><h3 style="margin-bottom:6px">Index de performance</h3><div class="muted" style="display:flex;justify-content:space-between;font-size:.8rem;margin-bottom:6px"><span>${esc(a.name)}</span><span>${esc(b.name)}</span></div>
     ${duelBars([...(a.idx.service != null && b.idx.service != null ? [["Service", a.idx.service, b.idx.service, IDX_INFO.service], ["Retour", a.idx.retour, b.idx.retour, IDX_INFO.retour]] : []), ["Domination (jeux)", a.idx.domination, b.idx.domination, IDX_INFO.domination], ["Clutch", a.idx.clutch, b.idx.clutch, IDX_INFO.clutch], ["Forme", a.idx.forme, b.idx.forme, IDX_INFO.forme], ["Sur " + (SURF_FR[sf] || sf).toLowerCase(), surfIdx(a), surfIdx(b), IDX_INFO.surface], ["Global", a.idx.global, b.idx.global, IDX_INFO.global]], a, b)}</section>
@@ -650,14 +691,112 @@ function propRow(p) {
   <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
-  const teams = S.standings?.teams || [];
-  const top = [...teams].sort((a,b) => (b.pct||0)-(a.pct||0)).slice(0, 6);
-  const teamRows = top.map((t,i) => `<tr><td><b>${i+1}. ${esc(t.name)}</b></td><td>${t.wins ?? "–"}-${t.losses ?? "–"}</td><td>${t.pct == null ? "–" : (100*t.pct).toFixed(1).replace(".",",")} %</td><td>${Number.isFinite(t.pf)&&Number.isFinite(t.pa) ? (t.pf-t.pa).toFixed(1).replace(".",",") : "–"}</td></tr>`).join("");
-  return `<div class="head"><div><span class="eyebrow">Analyses statistiques</span><h1>Le tableau de bord du modèle</h1><p class="lede">Des indicateurs lisibles pour comprendre chaque match, sans afficher de bilan de paris qui pourrait induire en erreur.</p></div></div>
-  <section class="jd-panel"><div class="card-head"><div><span class="eyebrow">Méthode Jeu Décisif</span><h2>Modèle Elo + forme récente</h2></div><span class="pill safe">Mis à jour automatiquement</span></div><div class="jd-kpis">${kpi("Elo", "niveau relatif")}${kpi("Forme", "5 derniers matchs")}${kpi("Données", "scores + joueurs")}${kpi("NBA · ATP", "sports couverts")}</div><p class="dim" style="margin-top:14px">Le modèle compare la force des adversaires, la forme récente et l'avantage du terrain ou de la surface. Il produit une probabilité indicative, jamais une certitude.</p></section>
-  <section class="grid2"><article class="card"><div class="card-head"><h2>NBA · équipes en forme</h2><a class="btn ghost" href="#direct">Voir les matchs →</a></div>${teams.length ? `<table><thead><tr><th>Équipe</th><th>Bilan</th><th>Réussite</th><th>Écart</th></tr></thead><tbody>${teamRows}</tbody></table>` : skel(3)}<p class="dim" style="margin-top:10px">Écart = points marqués moins points encaissés par match. Clique sur un match pour afficher les joueurs, minutes, points, rebonds, passes et adresse.</p></article><article class="card"><div class="card-head"><h2>Tennis · lecture Elo</h2><a class="btn ghost" href="#tennis">Explorer les joueurs →</a></div><div class="vnums"><div><small>Modèle Elo</small><b>60 %</b></div><div><small>Forme récente</small><b>25 %</b></div><div><small>Surface / service</small><b>15 %</b></div></div><p class="dim" style="margin-top:14px">Chaque duel affiche l'Elo de chaque joueur, le bilan par surface, le service, le retour et une estimation de victoire.</p></article></section>
-  <section class="card"><div class="card-head"><h2>Fiches joueurs NBA</h2><a class="btn" href="#direct">Ouvrir les matchs et les stats →</a></div><p>Dans chaque fiche : titulaires, temps de jeu, points, rebonds, passes décisives, adresse au tir et source ESPN. Les données s'actualisent avec les feuilles de match officielles.</p></section>`;
+  const d = S.prop;
+  const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
+  return `<div class="head"><div><span class="eyebrow">Espace membres</span><h1>Nos paris du jour</h1><p class="lede">Au plus un pari par match, avec la cote française et l'analyse déjà prête.</p></div></div>
+  ${pushBox()}${errBox("prop")}${d?.message ? empty(d.message) : ""}
+  <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
+  <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
+    <li><b>NBA</b> · Vainqueur, handicap et total de points, prolongations comprises, à partir des points marqués et encaissés, du rythme, du repos et des absences.</li>
+    <li><b>Tennis</b> · Niveau Elo, surface, forme récente, face-à-face et statistiques de service et de retour.</li>
+    <li>La cote française est comparée à notre probabilité et au consensus des bookmakers. Les analyses sont rédigées à l'avance, avant la publication du pari.</li>
+    <li><b>Nos limites :</b> une blessure annoncée au dernier moment, la motivation ou la météo ne sont pas toujours prises en compte. Aucun pari n'est certain.</li>
+  </ul></details>
+  ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Un pari n'est publié que s'il passe tous nos filtres.")}</section>
+  ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}
+  <section class="card" style="margin-top:1.5rem"><h2>Les stats du soir</h2><p>Joueurs NBA, lignes, séries et défense adverse par poste : tout est dans l'onglet <a href="#joueurs">Joueurs NBA</a>.</p></section>`;
 }
+/* ---------- Joueurs NBA (façon matchup) : nos stats, séries par ligne, défense adverse par poste ---------- */
+const PL_STATS = [["pts","Points"],["reb","Rebonds"],["ast","Passes"],["fg3m","3 pts"],["pr","Pts+Reb"],["pa","Pts+Pas"],["ra","Reb+Pas"],["stl","Interceptions"],["blk","Contres"]];
+const PL_F = { pts:(g)=>g.pts, reb:(g)=>g.reb, ast:(g)=>g.ast, fg3m:(g)=>g.fg3m, pr:(g)=>g.pts+g.reb, pa:(g)=>g.pts+g.ast, ra:(g)=>g.reb+g.ast, stl:(g)=>g.stl, blk:(g)=>g.blk };
+const POSN = { G:"Arrières", F:"Ailiers", C:"Pivots" };
+const POS1 = { G:"arrières", F:"ailiers", C:"pivots" };
+const plS = () => (S.plv ||= { stat:"pts", game:"", q:"", b2b:false, small:true, sort:"score", inj:false, open:null, line:null });
+const nf = (v, d = 1) => v == null || !Number.isFinite(+v) ? "–" : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d });
+const tone = (s) => s >= 70 ? "good" : s >= 55 ? "mid" : "bad";
+const toneTxt = (s) => s >= 70 ? "Favorable" : s >= 55 ? "Neutre" : "Défavorable";
+const pctTone = (p) => p == null ? "" : p >= 65 ? "good" : p >= 45 ? "mid" : "bad";
+function ring(v, size = 64) {
+  const r = size / 2 - 5, c = 2 * Math.PI * r, f = Math.max(0, Math.min(100, v || 0)) / 100;
+  return `<svg class="mx-ring ${tone(v)}" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-label="Score ${v} sur 100"><circle cx="${size/2}" cy="${size/2}" r="${r}" class="bg"/><circle cx="${size/2}" cy="${size/2}" r="${r}" class="fg" stroke-dasharray="${c*f} ${c}" transform="rotate(-90 ${size/2} ${size/2})"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle">${v ?? "–"}</text></svg>`;
+}
+function plFiltered() {
+  const v = plS(), d = S.pl;
+  if (!d?.players) return [];
+  const q = v.q.trim().toLowerCase();
+  const list = d.players.filter((p) => (!v.game || String(p.game) === v.game) && (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase() === q) && (!v.b2b || p.b2b) && (!v.small || (p.min || 0) >= 18) && !(p.injury && /out/i.test(p.injury.status)));
+  const k = v.sort === "avg" ? (p) => p.stats[v.stat]?.l10 ?? -1 : v.sort === "l10" ? (p) => p.stats[v.stat]?.h.l10 ?? -1 : (p) => p.stats[v.stat]?.score ?? -1;
+  return list.sort((a, b) => k(b) - k(a));
+}
+function vJoueurs() {
+  const v = plS(), d = S.pl;
+  const head = `<div class="head"><div><span class="eyebrow">NBA · stats joueurs</span><h1>Matchups du soir</h1><p class="lede">Séries sur les 5, 10 et 20 derniers matchs, face à l'adversaire et défense adverse par poste. Calculé par Jeu Décisif à partir des feuilles de match.</p></div></div>`;
+  if (!d) return head + (errBox("pl") || skel(4));
+  if (d.error) return head + empty(d.error);
+  const list = plFiltered(), lab = PL_STATS.find((x) => x[0] === v.stat)[1];
+  const top = list.slice(0, 3);
+  const inj = d.injuries || [], b2b = d.backToBack || [];
+  return `<div class="mx">${head}
+  <div class="mx-tabs" role="tablist">${PL_STATS.map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === v.stat}" class="mx-tab ${k === v.stat ? "on" : ""}" data-plstat="${k}">${l}</button>`).join("")}</div>
+  <div class="mx-row"><select id="pl-game" aria-label="Match"><option value="">Tous les matchs</option>${(d.games || []).map((g) => `<option value="${g.id}" ${String(g.id) === v.game ? "selected" : ""}>${esc(g.away)} @ ${esc(g.home)}</option>`).join("")}</select><input id="pl-q" type="search" placeholder="Rechercher un joueur" value="${esc(v.q)}" aria-label="Rechercher un joueur"></div>
+  <div class="mx-chips"><button type="button" class="mx-chip ${v.inj ? "on" : ""}" data-pltoggle="inj">🚑 Absents <b>${inj.length}</b></button><button type="button" class="mx-chip ${v.b2b ? "on" : ""}" data-pltoggle="b2b">😴 Back-to-back <b>${b2b.length}</b></button><button type="button" class="mx-chip ${v.small ? "on" : ""}" data-pltoggle="small">👤 Masquer petits rôles</button></div>
+  ${v.inj ? `<section class="mx-card"><h3>Absents et incertains</h3>${inj.length ? inj.map((x) => `<div class="mx-line"><span><b>${esc(x.n)}</b> <span class="dim">${esc(x.team)}</span></span><span class="mx-tag ${/out/i.test(x.status) ? "bad" : "mid"}">${esc(x.status || "?")}</span></div>`).join("") : empty("Aucun absent signalé.")}</section>` : ""}
+  <div class="mx-kpis"><div><small>Matchs</small><b>${(d.games || []).length}</b><span>ce soir</span></div><div><small>Joueurs analysés</small><b>${d.players.length}</b></div><div><small>Absences</small><b>${inj.filter((x) => /out/i.test(x.status)).length}</b><span>out</span></div></div>
+  ${top.length ? `<h2 class="mx-h">🏆 Meilleurs matchups · ${lab}</h2><div class="mx-top">${top.map((p, i) => { const st = p.stats[v.stat]; return `<button type="button" class="mx-topcard ${i === 0 ? "first" : ""}" data-plopen="${p.id}"><span class="mx-medal">${["🥇","🥈","🥉"][i]}</span><b>${esc(p.name)}</b><span class="dim">${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)}</span>${ring(st.score, 78)}<span class="mx-tone ${tone(st.score)}">${toneTxt(st.score)}</span><span class="dim">Ligne ${nf(st.line)} · ${st.h.l10 ?? "–"} % sur 10</span></button>`; }).join("")}</div>` : ""}
+  <div class="mx-listhead"><h2>${list.length} joueurs</h2><label>Trier par <select id="pl-sort"><option value="score" ${v.sort === "score" ? "selected" : ""}>Score</option><option value="l10" ${v.sort === "l10" ? "selected" : ""}>% 10 derniers</option><option value="avg" ${v.sort === "avg" ? "selected" : ""}>Moyenne</option></select></label></div>
+  <div class="mx-list">${list.slice(0, 120).map((p) => { const st = p.stats[v.stat]; return `<button type="button" class="mx-player" data-plopen="${p.id}"><span class="mx-team">${esc(p.team)}</span><span class="mx-who"><b>${esc(p.name)}</b><span class="dim">${p.home ? "vs" : "@"} ${esc(p.oppName)} ${p.pos ? `<span class="mx-pos">${POSN[p.pos] || ""}</span>` : ""}${p.b2b ? ` <span class="mx-pos">B2B</span>` : ""}${p.injury ? ` <span class="mx-tag mid">${esc(p.injury.status)}</span>` : ""}</span></span><span class="mx-avg"><small>Moy. 10</small><b>${nf(st.l10)}</b><span class="dim">ligne ${nf(st.line)}</span></span><span class="mx-pct ${pctTone(st.h.l10)}">${st.h.l10 ?? "–"}%</span>${ring(st.score, 46)}</button>`; }).join("") || empty("Aucun joueur pour ces filtres.")}</div>
+  <p class="dim" style="margin-top:12px">${d.props ? "Lignes des bookmakers quand elles sont disponibles, sinon ligne de référence Jeu Décisif (moyenne des 10 derniers arrondie)." : "Ligne de référence Jeu Décisif : moyenne des 10 derniers matchs arrondie au demi-point. Ce n'est pas une cote de bookmaker."} Score sur 100 : séries sur la ligne + défense adverse au poste.</p></div>`;
+}
+function plSheet(p) {
+  const v = plS(), k = v.stat, f = PL_F[k], st = p.stats[k], lab = PL_STATS.find((x) => x[0] === k)[1];
+  const line = v.line ?? st.line, custom = v.line != null && v.line !== st.line;
+  const L = p.logs, over = (arr) => arr.length ? Math.round(arr.filter((g) => f(g) > line).length / arr.length * 100) : null;
+  const l10 = L.slice(0, 10), vsOpp = L.filter((g) => g.o === p.opp);
+  const h = custom ? { season: null, l5: over(L.slice(0, 5)), l10: over(l10), l20: over(L.slice(0, 20)), opp: vsOpp.length ? over(vsOpp) : null } : st.h;
+  const bars = l10.slice().reverse(), max = Math.max(line * 1.4, ...bars.map(f), 1), W = 320, H = 150, bw = W / Math.max(10, bars.length);
+  const y = (val) => H - (val / max) * (H - 18);
+  const chart = `<svg class="mx-chart" viewBox="0 0 ${W} ${H + 30}" role="img" aria-label="${lab} sur les ${bars.length} derniers matchs, ligne ${nf(line)}">${bars.map((g, i) => { const val = f(g), x = i * bw + 4, up = val > line; return `<rect x="${x}" y="${y(val)}" width="${bw - 8}" height="${H - y(val)}" rx="5" class="${up ? "up" : "down"}"/><text x="${x + (bw - 8) / 2}" y="${y(val) - 5}" text-anchor="middle" class="v">${val}</text><text x="${x + (bw - 8) / 2}" y="${H + 14}" text-anchor="middle" class="d">${g.h ? "" : "@"}${esc(g.o)}</text><text x="${x + (bw - 8) / 2}" y="${H + 26}" text-anchor="middle" class="d">${g.d.slice(8, 10)}/${g.d.slice(5, 7)}</text>`; }).join("")}<line x1="0" x2="${W}" y1="${y(line)}" y2="${y(line)}" class="line"/></svg>`;
+  const lines = [...new Set([-3, -2, -1, 0, 1, 2, 3].map((dlt) => st.line + dlt).filter((x) => x > 0))];
+  const def = S.pl.defense?.[p.opp] || {}, mine = def[p.pos]?.[k];
+  const tile = (t, val, sub, hl) => `<div class="mx-tile ${hl ? "hl" : ""}"><small>${t}</small><b class="${pctTone(val)}">${val == null ? "–" : val + "%"}</b><span class="dim">${sub}</span></div>`;
+  return `<div class="mx mx-sheet"><div class="mx-sheethead"><div><h2>${esc(p.name)}</h2><span class="dim">${esc(p.teamName)} · ${p.pos ? POSN[p.pos] : ""} · ${nf(p.min, 0)} min/match · ${p.home ? "vs" : "@"} ${esc(p.oppName)}</span></div>${ring(st.score, 64)}</div>
+  ${p.injury ? `<div class="mx-alert">🚑 ${esc(p.injury.status)} ${p.injury.desc ? "· " + esc(p.injury.desc) : ""}</div>` : ""}${p.b2b ? `<div class="mx-alert mid">😴 Son équipe a joué hier (back-to-back).</div>` : ""}
+  <section class="mx-card"><div class="mx-cardhead"><h3>📈 ${lab} · match par match</h3><label class="mx-lineSel">Ligne <select id="pl-line">${lines.map((x) => `<option value="${x}" ${x === line ? "selected" : ""}>${nf(x)}</option>`).join("")}</select></label></div>
+  <p class="${pctTone(h.l10)}" style="font-weight:700">${l10.filter((g) => f(g) > line).length}/${l10.length} au-dessus (${h.l10 ?? "–"} %)</p><p class="dim">Moyenne de ces 10 matchs ${nf(st.l10)} · saison ${nf(st.season)} · ${st.book ? `ligne ${esc(st.book)}` : "ligne de référence Jeu Décisif"}</p>${chart}</section>
+  <section class="mx-card"><h3>Repères · ligne ${nf(line)}</h3><div class="mx-tiles">${custom ? "" : tile("Saison", h.season, `${p.gp} matchs`)}${tile("5 derniers", h.l5, "")}${tile("10 derniers", h.l10, "", true)}${tile("20 derniers", h.l20, "")}${tile("Face à " + esc(p.opp), h.opp, `${vsOpp.length} match${vsOpp.length > 1 ? "s" : ""}`)}</div></section>
+  <section class="mx-card"><div class="mx-cardhead"><h3>🛡️ Défense adverse · ${lab}</h3>${mine ? `<span class="mx-tag ${mine.rank >= 20 ? "good" : mine.rank >= 11 ? "mid" : "bad"}">${mine.rank}e/${mine.of} vs ${POS1[p.pos] || ""}</span>` : ""}</div>
+  <p class="dim">Ce que ${esc(p.oppName)} concède par match à chaque poste. Rang 30 = défense la plus permissive.</p>
+  ${["G", "F", "C"].map((pos) => { const x = def[pos]?.[k]; if (!x) return ""; const w = Math.round((x.rank / x.of) * 100); return `<div class="mx-def ${pos === p.pos ? "mine" : ""}"><span>${POSN[pos]}${pos === p.pos ? " · son poste" : ""}</span><b>${nf(x.v)}</b><span class="mx-tag ${x.rank >= 20 ? "good" : x.rank >= 11 ? "mid" : "bad"}">Rang ${x.rank}</span><i style="--w:${w}%" class="${x.rank >= 20 ? "good" : x.rank >= 11 ? "mid" : "bad"}"></i></div>`; }).join("") || empty("Pas encore assez de matchs.")}</section>
+  <section class="mx-card"><h3>Historique</h3>${L.slice(0, 12).map((g) => { const val = f(g), up = val > line; return `<div class="mx-line"><span><span class="mx-arrow ${up ? "good" : "bad"}">${up ? "▲" : "▼"}</span> ${g.h ? "vs" : "@"} ${esc(g.o)} <span class="dim">${g.d.slice(8, 10)}/${g.d.slice(5, 7)} · ${g.min} min</span></span><b class="${up ? "good" : "bad"}">${val} <span class="dim">/ ${nf(line)}</span></b></div>`; }).join("")}</section>
+  <p class="dim">Statistiques Jeu Décisif calculées à partir des feuilles de match officielles. Aucune série ne garantit le prochain match.</p></div>`;
+}
+function plOpen(id) {
+  const p = S.pl?.players?.find((x) => String(x.id) === String(id));
+  if (!p) return;
+  plS().open = p.id; plS().line = null;
+  openModal(plSheet(p));
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tf]");
+  if (t) { const [k, v] = t.dataset.tf.split(":"); (S.tf ||= {})[k] = v === "true" ? true : v === "false" ? false : v; return render(); }
+});
+document.addEventListener("change", (e) => { if (e.target.id === "tf-surf") { S.tf.surf = e.target.value; render(); } });
+document.addEventListener("input", (e) => { if (e.target.id === "tf-q") { S.tf.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#tf-q"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-plstat],[data-pltoggle],[data-plopen]");
+  if (!el) return;
+  const v = plS();
+  if (el.dataset.plstat) { v.stat = el.dataset.plstat; return render(); }
+  if (el.dataset.pltoggle) { v[el.dataset.pltoggle] = !v[el.dataset.pltoggle]; return render(); }
+  if (el.dataset.plopen) return plOpen(el.dataset.plopen);
+});
+document.addEventListener("change", (e) => {
+  const v = plS();
+  if (e.target.id === "pl-game") { v.game = e.target.value; render(); }
+  if (e.target.id === "pl-sort") { v.sort = e.target.value; render(); }
+  if (e.target.id === "pl-line") { v.line = Number(e.target.value); const p = S.pl.players.find((x) => x.id === v.open); if (p) $("#modal-body").innerHTML = plSheet(p); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "pl-q") { plS().q = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#pl-q"); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
 /* ---------- Notifications sur le téléphone (même site fermé) ---------- */
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -830,10 +969,24 @@ function jdAudit(){
  ${m.versions.map(z=>show(z.version,z)).join('')||'Aucune série versionnée disponible.'}`:'<p>Actualise pour recalculer le suivi sur les archives disponibles.</p>'}</section>`
 }
 document.addEventListener('click',e=>{if(S.me?.role==='admin'&&e.target.closest('[data-refreshjd]'))load('jdAudit',async()=>{S.jdAudit=await api('/api/audit?refresh=1',{cache:'no-store'})})});
+const VIEW_NAMES = { accueil: "Accueil", proposes: "Espace membres", paris: "Paris", tennis: "Tennis", tournois: "Tournois", direct: "Matchs NBA", classements: "Classements", joueurs: "Joueurs NBA", resultats: "Bilan", admin: "Admin", vip: "Offres", risques: "Jeu responsable" };
+const ago = (t) => { if (!t) return "jamais"; const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+function usageBox() {
+  const a = S.accounts;
+  if (!a) return `<section class="card"><h2>Comptes et utilisation</h2>${errBox("accounts") || skel(2)}</section>`;
+  const now = Date.now(), act = (h) => a.filter((x) => x.lastSeen && now - x.lastSeen < h * 3600e3).length;
+  const views = {}; for (const x of a) for (const [k, n] of Object.entries(x.views || {})) views[k] = (views[k] || 0) + n;
+  const top = Object.entries(views).sort((x, y) => y[1] - x[1]).slice(0, 6);
+  const fav = (v) => Object.entries(v || {}).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k, n]) => `${VIEW_NAMES[k] || k} (${n})`).join(", ") || "—";
+  return `<section class="card"><h2>Comptes et utilisation</h2><p class="muted" style="font-size:.85rem">Visible uniquement par les admins. Activité enregistrée quand un compte connecté ouvre une page.</p>
+  <div class="kpis">${kpi(a.length, "comptes", true)}${kpi(a.filter((x) => x.role === "abonné").length, "abonnés")}${kpi(act(24), "actifs 24 h")}${kpi(act(168), "actifs 7 jours")}</div>
+  ${top.length ? `<p style="margin:10px 0 4px"><b>Pages les plus vues</b> · ${top.map(([k, n]) => `${VIEW_NAMES[k] || k} ${n}`).join(" · ")}</p>` : ""}
+  ${a.length ? `<div class="tablewrap"><table><thead><tr><th>Compte</th><th>Statut</th><th>Dernière visite</th><th class="num">Jours actifs</th><th>Pages préférées</th><th>Inscrit</th></tr></thead><tbody>${a.map((x) => `<tr><td>${esc(x.email)}</td><td>${esc(x.role)}${x.role === "abonné" && x.expires ? ` <span class="dim">jusqu'au ${fmtDay(new Date(x.expires).toISOString())}</span>` : ""}</td><td>${ago(x.lastSeen)}</td><td class="num">${x.days || 0}</td><td>${esc(fav(x.views))}</td><td class="mono">${x.createdAt ? fmtDay(new Date(x.createdAt).toISOString()) : "—"}</td></tr>`).join("")}</tbody></table></div>` : empty("Aucun compte pour l'instant.")}</section>`;
+}
 function vAdmin() {
   const codes = S.codes || [];
   const today = parisToday();
-  return `<div class="head"><div><span class="eyebrow">Gestion</span><h1>Administration</h1></div></div>${jdAudit()}
+  return `<div class="head"><div><span class="eyebrow">Réservé aux admins</span><h1>Espace admin</h1></div></div>${usageBox()}${jdAudit()}
   ${comBox()}
   <section class="card"><h2>Publier un pari</h2>
   <form class="grid" id="f-bet">
@@ -867,9 +1020,13 @@ function vAdmin() {
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
   <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Les abonnés qui paient par Stripe reçoivent leur code tout seuls (marqués « Stripe », avec leur e-mail) : il se prolonge à chaque mois payé et s'arrête à la résiliation. Ici, tu crées les codes à la main (offerts, associés, dépannage).</p>
-  <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-email">E-mail (obligatoire pour un admin)<input id="c-email" type="email" placeholder="associe@email.com"></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
-  <p class="muted" style="font-size:.85rem">Un code admin est lié à un e-mail : la personne se connecte avec « Se connecter avec un code » (son e-mail + le code). L'accès est à vie, sur plusieurs appareils, et reste ouvert même après fermeture du navigateur. Si cet e-mail a déjà un compte, il devient admin aussi avec son mot de passe. « Révoquer » coupe l'accès immédiatement.</p>
+  <form class="grid" id="f-code"><input type="hidden" id="c-role" value="vip"><input type="hidden" id="c-email" value=""><label for="c-label">Abonné (pseudo Telegram)<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <p class="muted" style="font-size:.85rem">Anciens codes abonnés (vente par Telegram). Les abonnés qui paient sur le site n'en ont pas besoin : ils se connectent avec leur e-mail et leur mot de passe.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
+  <h3 style="margin-top:18px">Admins</h3><p class="muted" style="font-size:.85rem">Un admin se connecte comme tout le monde, avec son e-mail et son mot de passe. S'il n'a pas encore de compte, il reçoit un e-mail l'invitant à le créer avec cette adresse. Accès à vie, retirable à tout moment.</p>
+  <form class="grid" id="f-admin"><label for="ad-email">E-mail de l'admin<input id="ad-email" type="email" required placeholder="associe@email.com"></label><div><button class="btn" type="submit">Donner l'accès admin</button></div></form>
+  <p class="muted" id="msg-admin" aria-live="polite"></p>
+  ${S.admins ? `<div class="tablewrap"><table><tbody>${S.admins.map((a) => `<tr><td>${esc(a.email)}</td><td>${a.fixed ? "admin principal" : a.invited ? "invité, compte pas encore créé" : "admin"}</td><td>${a.fixed ? "" : `<button class="btn ghost" data-adrevoke="${esc(a.email)}">Retirer</button>`}</td></tr>`).join("")}</tbody></table></div>` : ""}
   <h3 style="margin-top:18px">Mot de passe oublié d'un membre</h3><form class="grid" id="f-reset-link"><label for="rl-email">E-mail du compte<input id="rl-email" type="email" required></label><div><button class="btn ghost" type="submit">Créer un lien de réinitialisation</button></div></form>
   <p class="muted" id="msg-reset" aria-live="polite"></p>
   ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}${c.source === "stripe" ? ` <span class="pill">${c.sub ? "abonnement Stripe" : "Stripe"}</span>` : ""}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
@@ -962,7 +1119,7 @@ function jdCompare(d){
 }
 document.addEventListener('change',e=>{let i=e.target.dataset.jdplayer;if(i==null)return;jdPlayers[S.tour][+i]=+e.target.value;render();document.querySelector('[data-jdplayer="'+i+'"]')?.focus({preventScroll:true})});
 
-const VIEWS = { accueil: vAccueil, resultats: vStats, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
+const VIEWS = { joueurs: vJoueurs, accueil: vAccueil, resultats: vStats, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 async function submitResetForm(e) {
@@ -1041,6 +1198,7 @@ document.addEventListener("click", async (e) => {
     if (d.delbet) { if (!confirmClick(el)) return; await api(`/api/bets?id=${d.delbet}`, { method: "DELETE" }); S.bets = null; return loadBets(); }
     if (d.com) { el.disabled = true; el.textContent = "Rédaction…"; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "run", kind: d.com }) }); } catch (err) { el.textContent = err.message; return; } S.com = null; return loadCom(); }
     if (d.comcheck) { el.disabled = true; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "check" }) }); } catch {} S.com = null; return loadCom(); }
+    if (d.adrevoke) { if (!confirmClick(el)) return; await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "admin-revoke", email: d.adrevoke }) }); S.admins = null; return loadAdmins(); }
     if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
   } catch (err) { flash(err.message); }
@@ -1076,6 +1234,11 @@ document.addEventListener("submit", async (e) => {
         er.textContent = "Si ce compte existe, le lien vient d’être envoyé (pense à regarder les spams).";
       } catch (x) { er.textContent = x.message; }
       btn.disabled = false; return;
+    }
+    if (f.id === "f-admin") {
+      const email = v("ad-email").trim();
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "admin-grant", email }) });
+      S.admins = null; await loadAdmins(); $("#msg-admin").textContent = r.existing ? `${email} est maintenant admin.` : `Invitation envoyée à ${email} : il devient admin dès qu'il crée son compte avec cette adresse.`;
     }
     if (f.id === "f-reset-link") {
       const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "reset-link", email: v("rl-email") }) });

@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, readBody, normCode, adminCodes, sessionCookie, ADMIN_DAYS, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
+import { json, readBody, normCode, sessionCookie, ADMIN_DAYS, isAdminAccount, adminEligible, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail, hashPassword, verifyPassword } from "../lib/accounts.mjs";
 import crypto from "node:crypto";
 
@@ -11,6 +11,22 @@ async function failures(store, ip) {
   const rec = await store.get(failKey(ip), { type: "json" }).catch(() => null);
   return rec && rec.t + WINDOW_MS > Date.now() ? rec : { t: Date.now(), n: 0 };
 }
+
+/** Lien de confirmation d'adresse, envoyé avant d'ouvrir les droits admin (au plus un toutes les 5 minutes). */
+async function sendVerify(store, email, origin) {
+  const key = accountKey(email);
+  const last = await store.get("verify-sent:" + key, { type: "json" }).catch(() => null);
+  if (last && last.t + 5 * 60e3 > Date.now()) return true;
+  if (!process.env.RESEND_API_KEY) return false;
+  const token = crypto.randomBytes(24).toString("hex");
+  await store.setJSON("verify:" + token, { email, expires: Date.now() + 24 * 3600e3 });
+  await store.setJSON("verify-sent:" + key, { t: Date.now() });
+  const link = `${origin}/?verify=${token}`;
+  const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Confirme ton adresse pour l'accès admin", html: `<p>Confirme ton adresse pour activer ton accès admin Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 24 heures. Si tu n'es pas à l'origine de cette demande, ignore cet e-mail.</p>` }) }).catch(() => ({ ok: false }));
+  if (!res.ok) console.error("Resend a refusé l'e-mail de confirmation", res.status);
+  return !!res.ok;
+}
+const VERIFY_MSG = "Accès admin en attente : clique sur le lien de confirmation envoyé à ton adresse e-mail.";
 
 export default async (req) => {
   if (req.method === "DELETE") return json({ ok: true }, 200, { "set-cookie": clearCookie });
@@ -44,8 +60,17 @@ export default async (req) => {
     if (!rec || rec.expires < Date.now()) return json({ error: "Lien invalide ou expiré." }, 400);
     const key = accountKey(rec.email), account = await store.get(key, { type: "json" });
     if (!account) return json({ error: "Compte introuvable." }, 400);
-    await store.setJSON(key, { ...account, ...hashPassword(password), updatedAt: Date.now() }); await store.delete("reset:" + token);
+    await store.setJSON(key, { ...account, ...hashPassword(password), emailVerified: true, updatedAt: Date.now() }); await store.delete("reset:" + token); // le lien a été ouvert depuis la boîte mail : adresse confirmée
     return json({ ok: true });
+  }
+  if (body.action === "verify-email") {
+    const token = String(body.token || ""), store = accounts();
+    const rec = /^[a-f0-9]{48}$/.test(token) ? await store.get("verify:" + token, { type: "json" }) : null;
+    if (!rec || rec.expires < Date.now()) return json({ error: "Lien de confirmation invalide ou expiré. Reconnecte-toi pour en recevoir un nouveau." }, 400);
+    const key = accountKey(rec.email), account = await store.get(key, { type: "json" });
+    if (!account) return json({ error: "Compte introuvable." }, 400);
+    await store.setJSON(key, { ...account, emailVerified: true, updatedAt: Date.now() }); await store.delete("verify:" + token);
+    return json({ ok: true, admin: adminEligible(account) });
   }
   const { code } = body;
   const limits = getStore("login-limits");
@@ -66,14 +91,20 @@ export default async (req) => {
     if (body.action === "register") {
       if (existing) return json({ error: "Un compte existe déjà avec cet e-mail. Connecte-toi." }, 409);
       const pw = hashPassword(password);
-      await store.setJSON(key, { email, ...pw, role: "member", premium: false, createdAt: Date.now(), updatedAt: Date.now() });
-      return json({ ok: true, role: "member", registered: true }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
+      const invited = await store.get("admin-invite:" + key, { type: "json" }); // accès admin donné avant la création du compte
+      // Jamais de droits admin à l'inscription : ils s'ouvrent quand le propriétaire de l'adresse clique sur le lien reçu.
+      const acc = { email, ...pw, role: "member", adminInvited: !!invited, premium: false, createdAt: Date.now(), updatedAt: Date.now() };
+      await store.setJSON(key, acc);
+      if (invited) await store.delete("admin-invite:" + key);
+      const pending = adminEligible(acc) ? (await sendVerify(store, email, new URL(req.url).origin), VERIFY_MSG) : undefined;
+      return json({ ok: true, role: "member", registered: true, notice: pending }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
     }
     if (!existing || !verifyPassword(password, existing)) return failLogin("E-mail ou mot de passe incorrect.");
     if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
-    const role = existing.role === "admin" ? "admin" : existing.premium ? "vip" : "member";
+    const role = isAdminAccount(existing) ? "admin" : existing.premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
-    return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
+    const notice = role !== "admin" && adminEligible(existing) ? (await sendVerify(store, email, new URL(req.url).origin), VERIFY_MSG) : undefined;
+    return json({ ok: true, role, notice }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
   }
   const c = normCode(code);
   if (!c) return json({ error: "Entre ton e-mail et ton mot de passe." }, 400);
@@ -83,14 +114,6 @@ export default async (req) => {
     await limits.setJSON(failKey(ip), { t: f.t, n: f.n + 1 }).catch(() => {});
     return json({ error: msg }, 401);
   };
-
-  const admins = adminCodes();
-  const adminIndex = admins.indexOf(c);
-  if (adminIndex !== -1) {
-    return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: `Admin ${adminIndex + 1}`, at: codeTag(c) }, { days: ADMIN_DAYS }),
-    });
-  }
 
   // Code commun facultatif (SITE_CODE) : accès membre seulement, jamais admin.
   const sc = siteCode();
@@ -105,14 +128,7 @@ export default async (req) => {
   if (!rec || rec.revoked) return fail("Code invalide.");
   if (rec.expires && rec.expires < Date.now()) return fail("Code expiré. Renouvelle ton accès.");
 
-  // Code admin personnel (créé depuis la page Admin) : accès admin complet, utilisable sur plusieurs appareils.
-  if (rec.role === "admin") {
-    if (rec.email && email && email !== rec.email) return fail("Ce code ne correspond pas à cet e-mail.");
-    await store.setJSON(c, { ...rec, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
-    return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }, { days: ADMIN_DAYS }),
-    });
-  }
+  if (rec.role === "admin") return fail("Les codes admin ne sont plus acceptés : connecte-toi avec ton e-mail et ton mot de passe.");
 
   // Un code = un appareil : une nouvelle connexion déconnecte l'appareil précédent.
   // L'appareil est reconnu par un identifiant persistant (cookie d'un an, distinct de la session qui s'efface

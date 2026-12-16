@@ -122,5 +122,7 @@ npm test
 
 ## Accès admin et mot de passe oublié
 
-- **Donner un accès admin** : page Admin → « Codes » → Type « Admin », e-mail de la personne → « Générer un code ». La personne clique sur « Connexion », puis « Se connecter avec un code », et entre son e-mail et le code. Accès à vie (session de 400 jours renouvelée à chaque visite), plusieurs appareils, révocable. Si l’e-mail a déjà un compte, ce compte devient admin aussi.
-- **Mot de passe oublié** : l’envoi automatique du lien demande `RESEND_API_KEY` (et `FROM_EMAIL` avec un domaine vérifié chez Resend). Sans elle, le site affiche l’adresse de contact, et un admin peut créer un lien de réinitialisation (valable 24 h) depuis la page Admin.
+- **Connexion unique** : tout le monde (abonnés et admins) se connecte avec son e-mail et son mot de passe.
+- **Admins** : les e-mails de `ADMIN_EMAILS` (Netlify) sont admins d’office. Les autres sont ajoutés depuis la page Admin → « Admins » : si la personne a déjà un compte, elle devient admin ; sinon elle reçoit un e-mail l’invitant à créer son compte avec cette adresse. Session admin de 400 jours renouvelée à chaque visite, accès retirable.
+- **Paris réservés aux abonnés** : un compte gratuit ne voit pas les paris (`guard(req, "vip")` exige un abonnement ou le rôle admin).
+- **Mot de passe oublié** : lien envoyé par Resend depuis `FROM_EMAIL` (domaine jeudecisif.com vérifié). Un admin peut aussi créer un lien de réinitialisation depuis la page Admin.

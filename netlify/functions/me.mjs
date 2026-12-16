@@ -1,10 +1,27 @@
-import { json, guard, sessionCookie, ADMIN_DAYS } from "../lib/core.mjs";
+import { json, guard, sessionCookie, ADMIN_DAYS, readBody } from "../lib/core.mjs";
+import { accounts, accountKey } from "../lib/accounts.mjs";
+
+const VIEWS = /^[a-z]{2,20}$/;
+/** Suivi d'utilisation (pour les admins) : dernière visite, jours actifs, pages vues. Une écriture au plus par minute et par page. */
+async function track(user, view) {
+  if (!user?.email) return;
+  const store = accounts(), key = accountKey(user.email), acc = await store.get(key, { type: "json" }).catch(() => null);
+  if (!acc) return;
+  const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
+  if (!view && acc.lastSeen && now - acc.lastSeen < 60e3) return;
+  const views = { ...(acc.views || {}) };
+  if (view && VIEWS.test(view)) views[view] = (views[view] || 0) + 1;
+  const days = acc.lastDay === day ? acc.days || 1 : (acc.days || 0) + 1;
+  await store.setJSON(key, { ...acc, lastSeen: now, lastDay: day, days, views }).catch(() => {});
+}
 import { accessOpen } from "../lib/core.mjs";
 import { paymentLink, portalUrl, isSubscription } from "../lib/stripe.mjs";
 
 export default async (req) => {
   const { user, error } = await guard(req, "public");
   if (error) return error;
+  if (req.method === "POST") { await track(user, String((await readBody(req)).view || "")); return json({ ok: true }); }
+  await track(user);
   // Accès admin « à vie » : la session est prolongée de 400 jours à chaque visite (révocable depuis la page Admin).
   const { exp, ...keep } = user;
   const renew = user.role === "admin" && exp && exp - Date.now() < (ADMIN_DAYS - 1) * 864e5 ? { "set-cookie": sessionCookie(keep, { days: ADMIN_DAYS }) } : undefined;
