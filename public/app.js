@@ -314,6 +314,28 @@ function nbaQuickRead(g, teams) {
   const ap = a.pf != null && h.pa != null ? Math.round((a.pf + h.pa) / 2) : null;
   return `${esc(h.name)} ${h.wins ?? "–"}-${h.losses ?? "–"} · ${esc(a.name)} ${a.wins ?? "–"}-${a.losses ?? "–"}${hp != null ? ` · projection indicative ${hp}-${ap}` : ""}`;
 }
+/* Analyse d'un match NBA au clic : calculée à partir de nos stats joueurs (aucune IA, aucun crédit). */
+const nick = (n) => String(n || "").trim().split(" ").pop().toLowerCase();
+function nbaMatchHtml(g, pl) {
+  if (!pl || pl.error) return `<div class="mx-match"><div class="mx-card"><h3>Analyse du match</h3><p class="dim">${esc(pl?.error || "Analyse indisponible pour ce match.")}</p></div></div>`;
+  const m = (pl.games || []).find((x) => (x.homeName === g.home && x.awayName === g.away) || (nick(x.homeName) === nick(g.home) && nick(x.awayName) === nick(g.away)));
+  if (!m) return `<div class="mx-match"><div class="mx-card"><h3>Analyse du match</h3><p class="dim">Pas encore de données joueurs pour ce match.</p></div></div>`;
+  const players = (pl.players || []).filter((p) => p.game === m.id && p.min >= 15);
+  const picks = players.flatMap((p) => PL_STATS.filter(([k]) => p.stats[k]).map(([k, lab]) => ({ p, k, lab, st: p.stats[k] }))).sort((a, b) => b.st.score - a.st.score);
+  const seen = new Set(), top = picks.filter((x) => !seen.has(x.p.id) && seen.add(x.p.id)).slice(0, 6);
+  const inj = (pl.injuries || []).filter((x) => x.team === m.home || x.team === m.away);
+  const b2b = (pl.backToBack || []).filter((t) => t === m.home || t === m.away);
+  const defRow = (team, opp) => { const d = pl.defense?.[team] || {}; return ["G", "F", "C"].map((pos) => { const r = d[pos]?.pts; return r ? `<div class="mx-line"><span>${esc(team)} face aux ${POSN[pos].toLowerCase()}</span><span class="mx-tag ${r.rank >= 21 ? "good" : r.rank <= 10 ? "bad" : "mid"}">${r.v} pts · ${r.rank}e/${r.of}</span></div>` : ""; }).join(""); };
+  const leaders = (team) => players.filter((p) => p.team === team).sort((a, b) => (b.stats.pts?.l10 || 0) - (a.stats.pts?.l10 || 0)).slice(0, 3).map((p) => `<div class="mx-line"><button type="button" class="linklike" data-plopen="${p.id}" data-pldate="${esc(pl.date)}"><b>${esc(p.name)}</b></button><span class="dim">${nf(p.stats.pts?.l10)} pts · ${nf(p.stats.reb?.l10)} reb · ${nf(p.stats.ast?.l10)} pas (10 derniers)</span></div>`).join("");
+  return `<div class="mx-match">
+    <section class="mx-card"><div class="mx-cardhead"><h3>Analyse du match · ${esc(m.away)} @ ${esc(m.home)}</h3><span class="dim">Calculée par Jeu Décisif</span></div>
+      ${b2b.length ? `<div class="mx-alert mid">Back-to-back : ${b2b.map(esc).join(", ")} a joué hier.</div>` : ""}
+      <div class="mx-insights"><div><h3>${esc(m.home)} · en forme</h3>${leaders(m.home) || '<p class="dim">–</p>'}</div><div><h3>${esc(m.away)} · en forme</h3>${leaders(m.away) || '<p class="dim">–</p>'}</div></div></section>
+    ${top.length ? `<section class="mx-card"><h3>🏆 Meilleurs matchups du match</h3>${top.map(({ p, lab, st }) => `<button type="button" class="mx-player" data-plopen="${p.id}" data-pldate="${esc(pl.date)}"><span class="mx-team">${esc(p.team)}</span><span class="mx-who"><b>${esc(p.name)}</b><span class="dim">${esc(lab)} · ligne ${nf(st.line)}${p.injury ? ` · <span class="mx-tag mid">${esc(p.injury.status)}</span>` : ""}</span></span><span class="mx-avg"><small>Moy. 10</small><b>${nf(st.l10)}</b></span><span class="mx-pct ${pctTone(st.h.l10)}">${st.h.l10 ?? "–"}%</span>${ring(st.score, 46)}</button>`).join("")}</section>` : ""}
+    <section class="mx-card"><h3>Défense : points encaissés par poste</h3>${defRow(m.home)}${defRow(m.away)}<p class="dim">Rang 30 = la défense qui concède le plus (favorable aux attaquants).</p></section>
+    <section class="mx-card"><h3>🚑 Absents et incertains</h3>${inj.length ? inj.map((x) => `<div class="mx-line"><span><b>${esc(x.n)}</b> <span class="dim">${esc(x.team)}</span></span><span class="mx-tag ${/out/i.test(x.status) ? "bad" : "mid"}">${esc(x.status || "?")}</span></div>`).join("") : '<p class="dim">Aucun absent signalé.</p>'}</section>
+  </div>`;
+}
 function nbaDetailHtml(d) {
   if (!d || d.error) return `<div class="empty">${esc(d?.error || "Détails indisponibles pour ce match.")}</div>`;
   const rows = (d.players || []).sort((a,b) => Number(b.points||0)-Number(a.points||0));
@@ -733,10 +755,11 @@ function vJoueurs() {
   const head = `<div class="head"><div><span class="eyebrow">NBA · stats joueurs</span><h1>Matchups du soir</h1><p class="lede">Séries sur les 5, 10 et 20 derniers matchs, face à l'adversaire et défense adverse par poste. Calculé par Jeu Décisif à partir des feuilles de match.</p></div></div>`;
   if (!d) return head + (errBox("pl") || skel(4));
   if (d.error) return head + empty(d.error);
+  const loadNote = d.loading ? `<p class="dim" style="margin:0 0 10px">Chargement de la saison en cours (matchs jusqu'au ${esc((d.loading.done || "").split("-").reverse().join("/"))}) : les séries se complètent toutes les 5 minutes.</p>` : "";
   const list = plFiltered(), lab = PL_STATS.find((x) => x[0] === v.stat)[1];
   const top = list.slice(0, 3);
   const inj = d.injuries || [], b2b = d.backToBack || [];
-  return `<div class="mx">${head}
+  return `<div class="mx">${head}${loadNote}
   <div class="mx-tabs" role="tablist">${PL_STATS.map(([k, l]) => `<button type="button" role="tab" aria-selected="${k === v.stat}" class="mx-tab ${k === v.stat ? "on" : ""}" data-plstat="${k}">${l}</button>`).join("")}</div>
   <div class="mx-row"><select id="pl-game" aria-label="Match"><option value="">Tous les matchs</option>${(d.games || []).map((g) => `<option value="${g.id}" ${String(g.id) === v.game ? "selected" : ""}>${esc(g.away)} @ ${esc(g.home)}</option>`).join("")}</select><input id="pl-q" type="search" placeholder="Rechercher un joueur" value="${esc(v.q)}" aria-label="Rechercher un joueur"></div>
   <div class="mx-chips"><button type="button" class="mx-chip ${v.inj ? "on" : ""}" data-pltoggle="inj">🚑 Absents <b>${inj.length}</b></button><button type="button" class="mx-chip ${v.b2b ? "on" : ""}" data-pltoggle="b2b">😴 Back-to-back <b>${b2b.length}</b></button><button type="button" class="mx-chip ${v.small ? "on" : ""}" data-pltoggle="small">👤 Masquer petits rôles</button></div>
@@ -788,6 +811,7 @@ document.addEventListener("click", (e) => {
   const v = plS();
   if (el.dataset.plstat) { v.stat = el.dataset.plstat; return render(); }
   if (el.dataset.pltoggle) { v[el.dataset.pltoggle] = !v[el.dataset.pltoggle]; return render(); }
+  if (el.dataset.pldate && S.plDay?.[el.dataset.pldate]) S.pl = S.plDay[el.dataset.pldate];
   if (el.dataset.plopen) return plOpen(el.dataset.plopen);
 });
 document.addEventListener("change", (e) => {
@@ -1177,8 +1201,15 @@ document.addEventListener("click", async (e) => {
     if (d.nbadetail != null) {
       const g = S.live?.games?.[d.nbadetail]; if (!g) return;
       const target = document.querySelector(`#nba-detail-${d.nbadetail}`);
-      if (target?.hidden) { target.hidden = false; target.innerHTML = `<div class="skel"></div>`; try { const detail = await api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`); target.innerHTML = nbaDetailHtml(detail); } catch (err) { target.innerHTML = `<div class="errbox">${esc(err.message)}</div>`; } }
-      if (!isPublic()) return aiRun({mode:"nba",id:g.id,date:S.live.date}, `#nba-${d.nbadetail}`);
+      if (!target) return;
+      if (!target.hidden) { target.hidden = true; return; }
+      target.hidden = false; target.innerHTML = `<div class="skel"></div>`;
+      const date = S.live.date;
+      const [pl, detail] = await Promise.all([
+        isPublic() ? null : (S.plDay?.[date] || api(`/api/nba?r=players&date=${date}`).then((x) => ((S.plDay ||= {})[date] = x)).catch((err) => ({ error: err.message }))),
+        g.status === "scheduled" ? null : api(`/api/nba?r=detail&id=${encodeURIComponent(g.id)}`).catch((err) => ({ error: err.message })),
+      ]);
+      target.innerHTML = (isPublic() ? "" : nbaMatchHtml(g, pl)) + (detail ? nbaDetailHtml(detail) : "");
       return;
     }
     if (d.nba != null) return aiRun({mode:"nba",id:S.live.games[d.nba].id,date:S.live.date}, "#nba-"+d.nba);
