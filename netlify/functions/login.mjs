@@ -61,7 +61,7 @@ export default async (req) => {
       if (existing) return json({ error: "Un compte existe déjà avec cet e-mail. Connecte-toi." }, 409);
       const pw = hashPassword(password);
       await store.setJSON(key, { email, ...pw, role: "member", premium: false, createdAt: Date.now(), updatedAt: Date.now() });
-      return json({ ok: true, role: "member", registered: true });
+      return json({ ok: true, role: "member", registered: true }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
     }
     if (!existing || !verifyPassword(password, existing)) return failLogin("E-mail ou mot de passe incorrect.");
     if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
