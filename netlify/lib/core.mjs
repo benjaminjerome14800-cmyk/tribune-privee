@@ -90,9 +90,11 @@ export async function getUser(req) {
   }
   if (s.email) {
     const rec = await accounts().get(accountKey(s.email), { type: "json" });
-    if (!rec || (rec.premium && rec.expires && rec.expires < Date.now())) return null;
+    if (!rec) return null;
     if (isAdminAccount(rec)) return { ...s, role: "admin", email: rec.email };
-    return { ...s, role: rec.premium ? "vip" : "member", email: rec.email, premium: !!rec.premium, expires: rec.expires || null };
+    // Période payée finie : la personne reste connectée, mais redevient membre gratuit (elle peut repayer).
+    const premium = !!rec.premium && !(rec.expires && rec.expires < Date.now());
+    return { ...s, role: premium ? "vip" : "member", email: rec.email, premium, expires: premium ? rec.expires || null : null };
   }
   if (s.role === "member") return siteCode() && s.at === codeTag(siteCode()) ? s : null; // invalidé si le code du site change ou est retiré
   const rec = await getStore("codes").get(s.code, { type: "json" });

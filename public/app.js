@@ -1078,26 +1078,31 @@ function vMerci() {
   const body = p.state === "ok" ? `<h1>Compte Premium activé</h1>
     <p>Ton compte <b>${esc(p.email || "e-mail")}</b> est maintenant Premium. Connecte-toi avec ton e-mail et ton mot de passe.</p>
     <div class="lp-offer"><button class="btn" type="button" data-login>Se connecter</button>
-    <small>${p.sub ? "Ton accès se prolonge automatiquement tant que l'abonnement reste actif." : `Accès valable jusqu'au ${fmtDay(p.expires)}.`}</small>
-    ${S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>`
+    <small>${p.sub ? "Ton accès se prolonge automatiquement tant que l'abonnement reste actif." : `Paiement unique : accès Premium valable jusqu'au ${dateJD(p.expires)}, sans renouvellement automatique.`}</small>
+    ${p.sub && S.me?.portal ? `<a class="linkish" href="${esc(S.me.portal)}" rel="noopener" style="text-align:center">Gérer ou résilier mon abonnement</a>` : ""}</div>`
     : p.state === "error" ? `<h1>Paiement introuvable</h1><p>${esc(p.err)}</p><p>Écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail utilisée pour le paiement : on t'envoie ton code.</p>`
     : p.state === "slow" ? `<h1>Paiement reçu, code en préparation</h1><p>La confirmation de Stripe prend plus de temps que prévu. <button class="linkish" type="button" data-payretry>Réessayer</button></p><p class="muted">Si rien ne change d'ici quelques minutes, écris-nous à <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a> avec l'adresse e-mail du paiement.</p>`
     : `<h1>Paiement reçu</h1><p>On active ton compte Premium… (quelques secondes)</p>${skel(1)}`;
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Paiement</span>${body}</section></div>`;
 }
-const jdPlans = [[1,1399],[3,3999],[6,7499],[12,13999]];
-const eurosJD = cents => (cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+/* Offre unique, réglée dans Netlify : VIP_PRICE (prix affiché) et STRIPE_DUREE_JOURS (durée d'un paiement unique). */
+const dureeJD = d => !d ? 'Abonnement mensuel' : d>=89&&d<=93 ? '3 mois' : d>=28&&d<=31 ? '1 mois' : d>=180&&d<=184 ? '6 mois' : d>=365&&d<=366 ? '1 an' : d+' jours';
+const dateJD = t => new Date(t).toLocaleDateString('fr-FR',{...tz,day:'numeric',month:'long',year:'numeric'});
+const offreJD = () => ({ duree: dureeJD(S.me?.abonnement === false ? S.me?.duree : 0), prix: S.me?.price || '' });
 function plansJD(){
- return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Choisis ta durée, indique ton e-mail, puis règle ton pass via Stripe. Ton accès s’active sur ton compte dès la confirmation du paiement.</p>
- <div class="jd-plans">${jdPlans.map(([m,c])=>`<article><strong>${m===12?'1 an':m+' mois'}</strong><b>${eurosJD(c)}</b><span>${eurosJD(c/m)} / mois</span><small>${m===1?'Tarif de référence':'Économie de '+eurosJD(jdPlans[0][1]*m-c)}</small><button class="btn" type="button" data-buy="${m}" ${S.me?.pay?'':'disabled'}>${S.me?.pay?'Choisir cette durée':'Ouverture prochaine'}</button></article>`).join('')}</div>
- <p>Un paiement couvre toute la période sélectionnée. Les abonnements récurrents restent gérables depuis le portail Stripe lorsqu’ils sont activés.</p>
+ const o = offreJD(), unique = S.me?.abonnement === false;
+ const actif = S.me?.premium && S.me?.expires ? `<p class="muted">Ton accès Premium est actif jusqu’au ${dateJD(S.me.expires)}.</p>` : '';
+ return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Indique ton e-mail, puis règle ton accès via Stripe. Ton accès s’active sur ton compte dès la confirmation du paiement.</p>${actif}
+ <div class="jd-plans"><article><strong>${o.duree}</strong>${o.prix?`<b>${esc(o.prix)}</b>`:''}<small>${unique?'Paiement unique':'Sans engagement'}</small><button class="btn" type="button" data-buy="1" ${S.me?.pay?'':'disabled'}>${S.me?.pay?(S.me?.premium?'Prolonger mon accès':'Choisir cette offre'):'Ouverture prochaine'}</button></article></div>
+ <p>${unique?'Paiement unique, sans renouvellement automatique : l’accès Premium s’arrête tout seul à la fin de la période.':'L’abonnement se renouvelle chaque mois ; tu peux le résilier à tout moment depuis le portail Stripe.'}</p>
  <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un compte</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
 }
 function faqJD(){return `<section class="jd-panel"><h2>Questions fréquentes</h2>${[
 ['Que peut-on consulter gratuitement ?','Un pari offert chaque jour avec son analyse, les calendriers, scores et classements. Les autres paris du jour et leurs analyses sont réservés aux membres.'],
 ['Comment sont choisis les paris ?','Chaque match est analysé avec nos statistiques (forme, matchups, défense adverse, absences, surface et Elo pour le tennis). Un pari n’est proposé que si notre probabilité est supérieure à celle de la cote française.'],
 ['Pourquoi certains matchs restent-ils sans analyse ?','Une donnée absente, une composition incertaine ou un échantillon trop court peut limiter l’analyse. On précise les informations disponibles.'],
-['Comment devenir membre ?','Crée ton compte avec ton e-mail et un mot de passe. L’abonnement ouvre très bientôt : tu seras prévenu dès l’ouverture.'],
+['Comment devenir membre ?', S.me?.pay ? 'Choisis l’offre, crée ton compte avec ton e-mail et un mot de passe, puis paie via Stripe. Ton compte passe Premium dès la confirmation du paiement.' : 'Crée ton compte avec ton e-mail et un mot de passe. L’abonnement ouvre très bientôt : tu seras prévenu dès l’ouverture.'],
+['Que se passe-t-il à la fin de la période ?', S.me?.abonnement === false ? 'Rien n’est prélevé ensuite. Ton compte reste ouvert et repasse en accès gratuit ; tu peux reprendre l’offre quand tu veux.' : 'L’abonnement se renouvelle tant que tu ne le résilies pas. Après résiliation, ton compte reste ouvert en accès gratuit.'],
 ['Les résultats sont-ils garantis ?','Non. Les analyses sont des opinions. Jouer peut entraîner des pertes et une dépendance. Le site est réservé aux majeurs.']
 ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`}
 function productJD(){return `<section class="jd-panel jd-product"><span class="eyebrow">Notre méthode</span><h2>Les informations utiles, au même endroit</h2><p>Jeu Décisif rassemble les éléments qui aident à comprendre une rencontre avant de prendre une décision : forme, contexte, opposition et données disponibles.</p><div class="jd-feature-grid"><article><span class="eyebrow">NBA</span><h3>Matchup et rotation</h3><p>Calendrier, absences, rythme, temps de jeu et comparaison des profils pour lire la soirée avec plus de contexte.</p><a href="#direct">Explorer la NBA ↗</a></article><article><span class="eyebrow">Tennis ATP</span><h3>Surface et duel</h3><p>Classement, forme récente, historique face-à-face et repères par surface pour comparer les joueurs.</p><a href="#tennis">Explorer le tennis ↗</a></article><article><span class="eyebrow">Suivi</span><h3>Nos paris</h3><p>Au plus un pari par match, seulement quand nos statistiques et la cote française vont dans le même sens. Un pari offert chaque jour sur l’accueil.</p><a href="#vip">Accès membres ↗</a></article></div></section>`}
@@ -1181,9 +1186,9 @@ document.addEventListener("click", async (e) => {
   if (!S.me) return;
   try {
     if (d.buy != null) {
-      const plan = jdPlans.find(([m]) => String(m) === String(d.buy));
-      if (!plan || !S.me?.pay) return flash("Le paiement sera bientôt disponible.");
-      openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Premium · ${plan[0] === 12 ? "1 an" : plan[0] + " mois"} · ${eurosJD(plan[1])}</span><h2>Crée ton compte et paie</h2><p>Ton compte est lié à ton e-mail. Après confirmation Stripe, l’accès Premium sera activé automatiquement.</p><form id="pay-form"><label for="pay-email">E-mail</label><input id="pay-email" name="email" type="email" autocomplete="email" placeholder="vous@email.com" required><label for="pay-password">Mot de passe</label><input id="pay-password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères minimum" required><label class="pay-consent"><input name="consent" type="checkbox" required> J’accepte de recevoir les informations liées à mon compte et de gérer mes préférences à tout moment.</label><button class="btn" type="submit">Créer mon compte et payer</button><small>🔒 Paiement sécurisé via Stripe. Aucun numéro de carte n’est conservé sur le site.</small></form></div>`);
+      const plan = offreJD();
+      if (!S.me?.pay) return flash("Le paiement sera bientôt disponible.");
+      openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Premium · ${plan.duree}${plan.prix ? " · " + esc(plan.prix) : ""}</span><h2>Crée ton compte et paie</h2><p>Ton compte est lié à ton e-mail. Après confirmation Stripe, l’accès Premium sera activé automatiquement.</p><form id="pay-form"><label for="pay-email">E-mail</label><input id="pay-email" name="email" type="email" autocomplete="email" placeholder="vous@email.com" required><label for="pay-password">Mot de passe</label><input id="pay-password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères minimum" required><label class="pay-consent"><input name="consent" type="checkbox" required> J’accepte de recevoir les informations liées à mon compte et de gérer mes préférences à tout moment.</label><button class="btn" type="submit">Créer mon compte et payer</button><small>🔒 Paiement sécurisé via Stripe. Aucun numéro de carte n’est conservé sur le site.</small></form></div>`);
       return;
     }
     if (el.id === "login-btn" || el.id === "vip-login" || el.id === "bottom-login" || el.dataset.login != null) return showGate("", true);
@@ -1286,6 +1291,13 @@ document.addEventListener("submit", async (e) => {
       if (account.status === 409) {
         const login = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password, action: "login" }) });
         if (!login.ok) throw new Error("Un compte existe déjà : vérifie ton mot de passe.");
+      }
+      if (S.me.pay === "checkout") {
+        const r = await fetch("/api/checkout", { method: "POST", credentials: "same-origin" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.url) throw new Error(j.error || "Paiement indisponible, réessaie dans un instant.");
+        location.href = j.url;
+        return;
       }
       const url = new URL(S.me.pay, location.origin);
       url.searchParams.set("prefilled_email", email);
