@@ -746,6 +746,7 @@ h3,h4{font-family:var(--body);font-weight:700;letter-spacing:0}
 .ptip{border:0;border-radius:22px 22px 6px 22px;box-shadow:var(--shadow)}
 .ptip.pending{background:var(--accent);--card2:rgba(14,27,61,.1);--line:rgba(14,27,61,.22);--line2:rgba(14,27,61,.3);--muted:#27335A;--dim:#34406A;--gold:#0E1B3D;--win:#0B5A35;--loss:#8E1F18}
 .ptip.pending .ptag{color:#0E1B3D}
+.ptip.pending,.ptip.pending .pwhy,.ptip.pending .ptip-match,.ptip.pending .plines,.ptip.pending .pmore summary{color:#0E1B3D;--ink:#0E1B3D}
 .ptip.pending .btn.ghost{background:#0E1B3D;color:#fff;border-color:#0E1B3D}
 .ptip.won{box-shadow:0 0 0 2px var(--win),var(--shadow)}
 .kpi{border:0;border-radius:18px}
