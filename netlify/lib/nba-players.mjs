@@ -53,30 +53,38 @@ const compact = (r) => {
     pts: num(r.pts) || 0, reb: num(r.reb) || 0, ast: num(r.ast) || 0, fg3m: num(r.fg3m) || 0, stl: num(r.stl) || 0, blk: num(r.blk) || 0, w: g.home_team_score != null ? ((home ? g.home_team_score > g.visitor_team_score : g.visitor_team_score > g.home_team_score) ? 1 : 0) : null };
 };
 
-/** Récupère les jours manquants (matchs terminés) puis reconstruit l'agrégat. Reprend là où il s'est arrêté. */
+/** Récupère les jours manquants (matchs terminés) puis reconstruit l'agrégat. Reprend là où il s'est arrêté :
+    la progression est enregistrée après chaque jour, même si la fonction est coupée en cours de route. */
 export async function syncPlayers(budgetMs = 20000) {
   if (!playersEnabled()) return { ok: false, reason: "BALLDONTLIE_KEY manquante" };
   const t0 = Date.now(), s = store();
   const meta = (await s.get("meta", { type: "json" })) || { done: addDays(SEASON_START(), -1) };
   const last = addDays(parisDate(), -1); // jour US de la veille : matchs terminés
-  let day = meta.done, fetched = 0;
-  await teams();
-  while (day < last && Date.now() - t0 < budgetMs - 4000) {
+  let day = meta.done, fetched = 0, error = null;
+  await teams().catch((e) => { error = String(e.message || e); });
+  while (!error && day < last && Date.now() - t0 < budgetMs - 3000) {
     const next = addDays(day, 1);
     try {
       const rows = (await bdl(`/v1/stats?dates[]=${next}&per_page=100`)).map(compact).filter(Boolean);
       await s.setJSON("day-" + next, rows);
       day = next; fetched++;
-    } catch { break; }
+      await s.setJSON("meta", { done: day, at: Date.now(), error: null });
+    } catch (e) { error = String(e.message || e); }
   }
   // Rejoue la veille une fois de plus (feuilles de match parfois complétées tard)
-  if (day === last && meta.done !== last) {
+  if (!error && day === last && meta.done !== last) {
     try { await s.setJSON("day-" + last, (await bdl(`/v1/stats?dates[]=${last}&per_page=100`)).map(compact).filter(Boolean)); } catch {}
   }
-  const changed = fetched > 0 || !(await s.get("agg", { type: "json" }));
-  await s.setJSON("meta", { done: day, at: Date.now() });
-  if (changed) await buildAgg();
-  return { ok: true, done: day, fetched, complete: day >= last };
+  await s.setJSON("meta", { done: day, at: Date.now(), error });
+  const agg = await s.get("agg", { type: "json" });
+  if (fetched > 0 || !agg || !Object.keys(agg.players || {}).length) await buildAgg();
+  return { ok: !error, done: day, fetched, complete: day >= last, error };
+}
+
+/** Avancement du chargement de la saison (affiché tant que la page n'a pas de données). */
+export async function syncStatus() {
+  const meta = (await store().get("meta", { type: "json" })) || null;
+  return { start: SEASON_START(), done: meta?.done || null, last: addDays(parisDate(), -1), error: meta?.error || null, at: meta?.at || null };
 }
 
 /** Agrégat : historique par joueur (récent d'abord) et stats concédées par équipe et par poste. */
@@ -117,9 +125,12 @@ const refLine = (v) => (v == null ? null : Math.max(0.5, Math.round(v) - 0.5));
 export async function playersDay(date = parisDate()) {
   if (!playersEnabled()) return { error: "Statistiques joueurs indisponibles : BALLDONTLIE_KEY manquante." };
   const s = store();
-  let agg = await s.get("agg", { type: "json" });
-  if (!agg) { await syncPlayers(9000); agg = await s.get("agg", { type: "json" }); }
-  if (!agg) return { error: "Statistiques en cours de chargement, réessaie dans quelques minutes." };
+  let st = await syncStatus();
+  // Saison pas encore entièrement chargée : on avance un peu à l'ouverture de la page (aucun coût IA, abonnement BALLDONTLIE à forfait).
+  if (!st.done || st.done < st.last) { await syncPlayers(8000).catch(() => {}); st = await syncStatus(); }
+  const agg = await s.get("agg", { type: "json" });
+  const loading = !st.done || st.done < st.last ? { done: st.done, start: st.start, last: st.last, error: st.error } : null;
+  if (!agg || !Object.keys(agg.players || {}).length) return { error: st.error ? `Chargement des stats bloqué (${st.error}).` : `Chargement de la saison en cours${st.done ? ` : matchs chargés jusqu'au ${st.done.split("-").reverse().join("/")}` : ""}. Reviens dans quelques minutes.`, loading };
   const T = Object.fromEntries((await teams()).map((t) => [t.id, t]));
   const cache = await s.get("today-" + date, { type: "json" });
   let games, injuries, props = {};
@@ -159,5 +170,5 @@ export async function playersDay(date = parisDate()) {
   });
   const defense = {};
   for (const g of games) for (const t of [g.home, g.away]) defense[T[t]?.abbr || t] = agg.defense[t] || {};
-  return { date, at: agg.at, games: games.map((g) => ({ ...g, home: T[g.home]?.abbr, away: T[g.away]?.abbr, homeName: T[g.home]?.name, awayName: T[g.away]?.name })), players: out, injuries: injuries.filter((x) => games.some((g) => g.home === x.t || g.away === x.t)).map((x) => ({ ...x, team: T[x.t]?.abbr || "" })), defense, backToBack: [...yesterday].filter((t) => games.some((g) => g.home === t || g.away === t)).map((t) => T[t]?.abbr), props: Object.keys(props).length > 0 };
+  return { date, at: agg.at, games: games.map((g) => ({ ...g, home: T[g.home]?.abbr, away: T[g.away]?.abbr, homeName: T[g.home]?.name, awayName: T[g.away]?.name })), players: out, injuries: injuries.filter((x) => games.some((g) => g.home === x.t || g.away === x.t)).map((x) => ({ ...x, team: T[x.t]?.abbr || "" })), defense, loading, backToBack: [...yesterday].filter((t) => games.some((g) => g.home === t || g.away === t)).map((t) => T[t]?.abbr), props: Object.keys(props).length > 0 };
 }
