@@ -84,7 +84,7 @@ const I = {
   cog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
 };
 const NAV = [
-  ["Nos paris"], ["proposes", "Nos paris proposés", I.ticket],
+  ["Analyses"], ["proposes", "Tableau du modèle", I.chart],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table],
   ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
   ["Suivi"], ["risques", "Jeu responsable", I.heart], ["admin", "Admin", I.cog],
@@ -295,7 +295,7 @@ const LOADERS = {
     if (!S.tennis[S.tour]) loadTennis(S.tour);
     if (id && !S.tPlayer[id]) loadTPlayer(S.tour, id);
   },
-  proposes: () => { if (!S.prop) load("prop", async () => { S.prop = await api("/api/nba?r=proposes"); }); if (!S.push) pushState().then(render); },
+  proposes: () => { if (!S.standings) LOADERS.classements(); if (!S.push) pushState().then(render); },
   tournois: () => { if (!S.tours) load("tours", async () => { S.tours = (await api("/api/tennis?tournois=1")).tours; }); if (S.param && !S.tourDetail[S.param]) load("td" + S.param, async () => { S.tourDetail[S.param] = await api(`/api/tennis?tid=${encodeURIComponent(S.param)}`); }); },
   admin: () => { if (!S.codes) loadCodes(); if (!S.bets) loadBets(); if (!S.com) loadCom(); },
 };
@@ -651,20 +651,13 @@ function propRow(p) {
   <details class="pmore"><summary>Analyse complète</summary><div class="tip-an">${md(p.analysis || "")}</div></details></article>`;
 }
 function vProposes() {
-  const d = S.prop, s = d?.summary;
-  const today = d?.today?.list || [], yest = d?.yesterday?.list || [];
-  return `<div class="head"><div><span class="eyebrow">Pronostics</span><h1>Nos paris proposés</h1><p class="lede">Au plus un pari par match, selon les cotes et les statistiques disponibles.</p></div></div>
-  ${pushBox()}${errBox("prop")}${d?.message ? empty(d.message) : ""}
-  <details class="ai-details method"><summary><b>Comment on choisit nos paris</b></summary>
-  <ul style="margin:.6rem 0 .2rem;padding-left:1.1rem;line-height:1.55">
-    <li><b>NBA</b> · Vainqueur, handicap et total de points, prolongations comprises. La projection croise les points marqués et encaissés par match après cinq rencontres par équipe. Une ligne atteinte exactement est remboursée.</li>
-    <li><b>Tennis</b> · Niveau Elo, surface et, selon les sources, statistiques de service et de retour.</li>
-    <li>Nous comparons la cote française à une estimation qui combine le modèle et les probabilités du marché hors marge. Les analyses sans IA sont signalées.</li>
-    <li><b>Nos limites :</b> une blessure annoncée le jour même, la motivation ou la météo ne sont pas prises en compte. Aucun pari n'est certain.</li>
-  </ul></details>
-  ${s?.paris ? `<div class="kpis">${kpi(s.paris, "paris réglés", true)}${kpi(s.reussite + " %", "réussite")}${kpi((s.roi > 0 ? "+" : "") + String(s.roi).replace(".", ",") + " %", "rendement sur les mises indicatives")}${kpi((s.bankroll > 0 ? "+" : "") + String(s.bankroll).replace(".", ",") + " %", "bilan cumulé (en % d'unité)")}${s.cote_moyenne ? kpi(String(s.cote_moyenne).replace(".", ","), "cote moyenne") : ""}${s.forme ? kpi(s.forme.split("").map((x) => (x === "V" ? "✅" : "✖️")).join(""), "10 derniers paris") : ""}</div>` : ""}${errBox("prop")}${pushBox()}
-  ${!d ? skel(3) : `<section><h2>Aujourd'hui</h2>${today.length ? `<div class="tips">${today.map(propRow).join("")}</div>` : empty("Pas encore de pari proposé aujourd'hui.", "Un pari n'est publié que s'il passe la vérification complète.")}</section>
-  ${yest.length ? `<section style="margin-top:1.5rem"><h2>Hier</h2><div class="tips">${yest.map(propRow).join("")}</div></section>` : ""}`}`;
+  const teams = S.standings?.teams || [];
+  const top = [...teams].sort((a,b) => (b.pct||0)-(a.pct||0)).slice(0, 6);
+  const teamRows = top.map((t,i) => `<tr><td><b>${i+1}. ${esc(t.name)}</b></td><td>${t.wins ?? "–"}-${t.losses ?? "–"}</td><td>${t.pct == null ? "–" : (100*t.pct).toFixed(1).replace(".",",")} %</td><td>${Number.isFinite(t.pf)&&Number.isFinite(t.pa) ? (t.pf-t.pa).toFixed(1).replace(".",",") : "–"}</td></tr>`).join("");
+  return `<div class="head"><div><span class="eyebrow">Analyses statistiques</span><h1>Le tableau de bord du modèle</h1><p class="lede">Des indicateurs lisibles pour comprendre chaque match, sans afficher de bilan de paris qui pourrait induire en erreur.</p></div></div>
+  <section class="jd-panel"><div class="card-head"><div><span class="eyebrow">Méthode Jeu Décisif</span><h2>Modèle Elo + forme récente</h2></div><span class="pill safe">Mis à jour automatiquement</span></div><div class="jd-kpis">${kpi("Elo", "niveau relatif")}${kpi("Forme", "5 derniers matchs")}${kpi("Données", "scores + joueurs")}${kpi("NBA · ATP", "sports couverts")}</div><p class="dim" style="margin-top:14px">Le modèle compare la force des adversaires, la forme récente et l'avantage du terrain ou de la surface. Il produit une probabilité indicative, jamais une certitude.</p></section>
+  <section class="grid2"><article class="card"><div class="card-head"><h2>NBA · équipes en forme</h2><a class="btn ghost" href="#direct">Voir les matchs →</a></div>${teams.length ? `<table><thead><tr><th>Équipe</th><th>Bilan</th><th>Réussite</th><th>Écart</th></tr></thead><tbody>${teamRows}</tbody></table>` : skel(3)}<p class="dim" style="margin-top:10px">Écart = points marqués moins points encaissés par match. Clique sur un match pour afficher les joueurs, minutes, points, rebonds, passes et adresse.</p></article><article class="card"><div class="card-head"><h2>Tennis · lecture Elo</h2><a class="btn ghost" href="#tennis">Explorer les joueurs →</a></div><div class="vnums"><div><small>Modèle Elo</small><b>60 %</b></div><div><small>Forme récente</small><b>25 %</b></div><div><small>Surface / service</small><b>15 %</b></div></div><p class="dim" style="margin-top:14px">Chaque duel affiche l'Elo de chaque joueur, le bilan par surface, le service, le retour et une estimation de victoire.</p></article></section>
+  <section class="card"><div class="card-head"><h2>Fiches joueurs NBA</h2><a class="btn" href="#direct">Ouvrir les matchs et les stats →</a></div><p>Dans chaque fiche : titulaires, temps de jeu, points, rebonds, passes décisives, adresse au tir et source ESPN. Les données s'actualisent avec les feuilles de match officielles.</p></section>`;
 }
 /* ---------- Notifications sur le téléphone (même site fermé) ---------- */
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
