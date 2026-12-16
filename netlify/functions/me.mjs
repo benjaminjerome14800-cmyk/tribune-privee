@@ -37,6 +37,8 @@ export default async (req) => {
     // bouton de paiement : « checkout » = paiement intégré (clé Stripe), sinon lien de paiement Stripe, vide = pas encore branché
     pay: secretKey() && priceCents() ? "checkout" : paymentLink(),
     portal: portalUrl(), // gérer ou résilier son abonnement (portail client Stripe)
+    adresse: (process.env.LEGAL_ADRESSE || "").slice(0, 200), // adresse de l'éditeur (mentions légales)
+    mediateur: (process.env.LEGAL_MEDIATEUR || "").slice(0, 300), // médiateur de la consommation (CGV)
     abonnement: secretKey() && priceCents() ? false : isSubscription(),
     duree: (secretKey() && priceCents()) || !isSubscription() ? oneTimeDays() : 0, // durée d'un achat unique (jours)
     expires: user.premium ? user.expires || null : null,
