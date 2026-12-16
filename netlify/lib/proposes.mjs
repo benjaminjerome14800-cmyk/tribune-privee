@@ -7,6 +7,7 @@ import { analyse, aiEnabled } from "./ai.mjs";
 import { matchAi, pickPlayer } from "./tennis-ai.mjs";
 import { statsStart } from "./core.mjs";
 import { resultsPage } from "./audit.mjs";
+import { settlePlayer } from "./player-bets.mjs";
 
 
 const store = () => getStore({ name: "proposes", consistency: "strong" });
@@ -345,6 +346,7 @@ async function settleLeg(l, date, getGames, getAtp, old) {
     if (!m || !(m.st === "F" || m.st === "R") || !m.w) return null;
     return settleTennis(l, m, atp.stats?.[id]) || (old ? { status: "void" } : null);
   }
+  if (l.fam === "player") return settlePlayer(l, date);
   if (l.sport === "NBA") return settleNba(l, await getGames());
   return null;
 }

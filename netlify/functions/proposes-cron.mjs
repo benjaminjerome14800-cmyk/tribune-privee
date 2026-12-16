@@ -7,6 +7,7 @@ import { pushAll } from "../lib/push.mjs";
 import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
 import { attachPapi } from "../lib/oddspapi.mjs";
+import { addPlayerBets } from "../lib/player-bets.mjs";
 
 /** Fenêtre de publication des paris NBA de la nuit : de 11 h à 21 h UTC (12 h-22 h à Paris en hiver, 13 h-23 h en été). */
 export const nbaCatchUp = (now) => now.getUTCHours() >= 11 && now.getUTCHours() <= 21;
@@ -46,6 +47,9 @@ export default async () => {
         await meta().setJSON("proposesRunNight", { t: Date.now(), date: next, before: nightBefore, after: n }).catch(() => {});
         await announce(next, nightBefore, n);
       }
+      // Paris joueurs de la nuit (stats du jour US = date de Paris d'aujourd'hui), sur les seuls chiffres
+      const np = await addPlayerBets(next, date).catch(() => 0);
+      if (np) await announce(next, 0, np);
     }
   }
 
