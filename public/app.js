@@ -94,8 +94,8 @@ function renderNav() {
   const top = S.view.split("-")[0];
   const cur = top;
   const navList = isPublic()
-    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["resultats", "Bilan des paris", I.table], ["risques", "Jeu responsable", I.heart]]
-    : NAV.filter((n) => n[0] !== "admin" || S.me?.role === "admin");
+    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["risques", "Jeu responsable", I.heart]]
+    : NAV.filter((n) => !["admin", "resultats"].includes(n[0]) || S.me?.role === "admin");
   const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /nba/i.test(g) ? "g-nba" : "g-values");
   const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
   const curG = groups.find((g) => g.items.some((n) => n[0] === cur)) || groups[0];
@@ -113,13 +113,14 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "resultats", "direct", "classements", "tennis", "tournois", "risques", "legal", "vip", "merci"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
   const { view, param } = parseHash();
   S.view = Object.hasOwn(VIEWS,view) ? view : isPublic() ? "accueil" : "proposes";
   S.param = param; if(S.view==="direct" && S.offset!==0 && lastView!=="direct"){S.offset=0;S.live=null;}
+  if (S.view === "resultats" && S.me?.role !== "admin") S.view = isPublic() ? "accueil" : "proposes";
   if (isPublic() && !PUBLIC_VIEWS.has(S.view)) { S.locked = S.view; S.view = "vip"; } else S.locked = null;
   if (S.view === "admin" && S.me.role !== "admin") { location.hash = "direct"; return; }
   render(); window.scrollTo(0, 0);
@@ -705,7 +706,7 @@ const proofUrl = (b) => `/api/proof?id=${b.id}&v=${b.proofAt}`;
 let jdMonth='',jdSport='';
 function vStats(){
  const b=S.bilan;
- const head='<section class="jd-panel"><span class="eyebrow">Tennis ATP + NBA · Suivi statistique</span><h1>Bilan des paris</h1><p>Tous nos paris réglés, gagnés et perdus, depuis le lancement. Rien n’est effacé.</p></section>';
+ const head='<section class="jd-panel"><span class="eyebrow">Tennis ATP + NBA · Suivi statistique</span><h1>Bilan des paris</h1><p>Suivi interne, visible uniquement par les admins.</p></section>';
  if(!b)return head+(S.errors.bilan?'<div class="jd-panel">Données indisponibles. <button class="btn" data-jdretry>Réessayer</button></div>':skel(2));
  const statNum=(v,s='')=>v==null||!Number.isFinite(+v)?'–':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:2})+s;
  const num=(v,s='')=>v==null||!Number.isFinite(+v)?'–':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:2})+s;
@@ -920,29 +921,28 @@ function plansJD(){
  <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un code</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
 }
 function faqJD(){return `<section class="jd-panel"><h2>Questions fréquentes</h2>${[
-['Que peut-on consulter gratuitement ?','Un pari offert chaque jour, le bilan complet de nos paris, les calendriers, scores et classements. Les autres paris du jour et leurs analyses sont réservés aux membres.'],
+['Que peut-on consulter gratuitement ?','Un pari offert chaque jour avec son analyse, les calendriers, scores, classements et statistiques des joueurs. Les autres paris du jour et leurs analyses sont réservés aux membres.'],
 ['Que mesure le rendement ?','Le résultat net divisé par la somme des mises simulées. Il dépend des cotes et des mises, pas seulement du nombre de succès.'],
 ['Pourquoi certains matchs restent-ils sans analyse ?','Une donnée absente, une composition incertaine ou un échantillon trop court peut limiter l’analyse. On précise les informations disponibles.'],
 ['Comment rejoindre le test ?','Les ventes ne sont pas ouvertes. Si vous avez déjà reçu un code, utilisez le bouton de connexion. En cas de problème, contactez-nous sans communiquer votre code.'],
 ['Les résultats sont-ils garantis ?','Non. Les analyses sont des opinions. Jouer peut entraîner des pertes et une dépendance. Le site est réservé aux majeurs.']
 ].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>`}
-function productJD(){return `<section class="jd-panel jd-product"><span class="eyebrow">Notre méthode</span><h2>Les informations utiles, au même endroit</h2><p>Jeu Décisif rassemble les éléments qui aident à comprendre une rencontre avant de prendre une décision : forme, contexte, opposition et données disponibles.</p><div class="jd-feature-grid"><article><span class="eyebrow">NBA</span><h3>Matchup et rotation</h3><p>Calendrier, absences, rythme, temps de jeu et comparaison des profils pour lire la soirée avec plus de contexte.</p><a href="#direct">Explorer la NBA ↗</a></article><article><span class="eyebrow">Tennis ATP</span><h3>Surface et duel</h3><p>Classement, forme récente, historique face-à-face et repères par surface pour comparer les joueurs.</p><a href="#tennis">Explorer le tennis ↗</a></article><article><span class="eyebrow">Suivi</span><h3>Un bilan public</h3><p>Chaque pari est enregistré avant le match et réglé après, gagné ou perdu. Le bilan complet est consultable par tous.</p><a href="#resultats">Voir le bilan ↗</a></article></div></section>`}
+function productJD(){return `<section class="jd-panel jd-product"><span class="eyebrow">Notre méthode</span><h2>Les informations utiles, au même endroit</h2><p>Jeu Décisif rassemble les éléments qui aident à comprendre une rencontre avant de prendre une décision : forme, contexte, opposition et données disponibles.</p><div class="jd-feature-grid"><article><span class="eyebrow">NBA</span><h3>Matchup et rotation</h3><p>Calendrier, absences, rythme, temps de jeu et comparaison des profils pour lire la soirée avec plus de contexte.</p><a href="#direct">Explorer la NBA ↗</a></article><article><span class="eyebrow">Tennis ATP</span><h3>Surface et duel</h3><p>Classement, forme récente, historique face-à-face et repères par surface pour comparer les joueurs.</p><a href="#tennis">Explorer le tennis ↗</a></article><article><span class="eyebrow">Suivi</span><h3>Nos paris</h3><p>Au plus un pari par match, seulement quand nos statistiques et la cote française vont dans le même sens. Un pari offert chaque jour sur l’accueil.</p><a href="#vip">Accès membres ↗</a></article></div></section>`}
 function howJD(){return `<section class="jd-panel jd-how"><span class="eyebrow">Comment ça marche</span><h2>Trois étapes avant de décider</h2><div class="jd-feature-grid"><article><b>01</b><h3>Choisis ton sport</h3><p>Ouvre le programme NBA ou la page Tennis ATP, puis sélectionne la rencontre qui t’intéresse.</p></article><article><b>02</b><h3>Compare les éléments</h3><p>Lis les données disponibles dans leur contexte : forme, opposition, surface, absences et rythme.</p></article><article><b>03</b><h3>Garde ton jugement</h3><p>Jeu Décisif fournit une analyse, jamais une promesse. Tu restes seul décisionnaire de tes mises.</p></article></div></section>`}
 function statsJD(){return `<section class="jd-kpis"><div class="kpi"><b>2</b><small>sports suivis</small></div><div class="kpi"><b>ATP</b><small>tournois et joueurs</small></div><div class="kpi"><b>NBA</b><small>matchs et rotations</small></div><div class="kpi"><b>18+</b><small>jeu responsable</small></div></section>`}
 function freeJD(){
- const f=S.free, p=f?.today, y=f?.yesterday;
+ const f=S.free, p=f?.today;
  const head='<span class="eyebrow">Pari gratuit du jour</span>';
  if(!f)return `<section class="jd-panel">${head}${S.errors.free?'<p>Pari du jour momentanément indisponible.</p>':skel(1)}</section>`;
- const prev=y?`<p class="dim" style="margin-top:12px">Pari gratuit d’hier : ${esc(y.legs.map(l=>l.market).join(' + '))} · ${({won:'gagné ✅',lost:'perdu ✖️',void:'remboursé'})[y.status]||'en attente'}</p>`:'';
- return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${propRow(p)}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}${prev}<a href="#resultats">Voir le bilan de tous nos paris →</a></section>`;
+ return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${propRow(p)}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}<a href="#vip">Recevoir tous les paris du jour →</a></section>`;
 }
 function vAccueil(){
  const atp=S.tennis.atp?.today, games=S.jdToday?.games;
  const topGames=games?.slice().sort((a,b)=>['live','scheduled','final','void'].indexOf(a.status)-['live','scheduled','final','void'].indexOf(b.status)).slice(0,3);
  return `<div class="lp jd-home">
- <section class="jd-cover"><div><span class="eyebrow">Jeu Décisif &nbsp; / &nbsp; Tennis ATP + NBA</span><h1>Nos paris tennis<br>et NBA.<br><em>Bilan public,<br>gains et pertes.</em></h1>
- <p>Chaque jour, des paris sélectionnés par les statistiques et comparés aux cotes des bookmakers français. Un pari offert chaque jour, tous les résultats affichés.</p>
- <div class="jd-actions"><a class="btn" href="#resultats">Voir notre bilan</a><a href="#vip">Accès membres ↗</a></div></div>
+ <section class="jd-cover"><div><span class="eyebrow">Jeu Décisif &nbsp; / &nbsp; Tennis ATP + NBA</span><h1>Analyses tennis<br>et NBA.<br><em>Nos paris<br>du jour.</em></h1>
+ <p>Chaque jour, on analyse les matchs avec nos statistiques et on propose les paris qu’on en tire, avec les cotes des bookmakers français. Un pari offert chaque jour.</p>
+ <div class="jd-actions"><a class="btn" href="#vip">Accès membres</a><a href="#tennis">Voir le circuit ATP ↗</a></div></div>
  <div class="jd-art">${ART.tennis}${ART.nba}</div></section>
  <div class="jd-pair">${[['tennis','Tennis ATP','Voir le circuit',atp?.length?atp.length+' rencontres au programme':atp?(S.tennis.atp?.tournaments?.length?'Pas de match suivi aujourd’hui. Explore les tournois.':'Trêve du circuit ATP : le suivi reprend avec la nouvelle saison.'):S.errors.tnatp?'Programme indisponible':'Chargement du programme…'],['direct','NBA','Matchs et scores',games?.length?games.length+' matchs au calendrier':games?'Aucun match aujourd’hui. Voir demain.':S.errors.jdtoday?'Calendrier indisponible':'Chargement du calendrier…']].map(([url,n,cta,msg])=>`<a class="jd-tile" href="#${url}"><span class="eyebrow">${n}</span><strong>${cta} ↗</strong><span>${msg}</span></a>`).join('')}</div>
  ${statsJD()}
@@ -952,7 +952,7 @@ function vAccueil(){
  <section class="jd-panel"><h2>Qui sommes-nous ?</h2><p>Deux associés derrière Jeu Décisif, un même rendez-vous avant et après les rencontres. Nous séparons les observations de terrain, les estimations statistiques et les simulations.</p><a href="https://x.com/JeuDecisifprono" target="_blank" rel="noopener">Retrouve-nous sur X · @JeuDecisifprono ↗</a></section>
  ${plansJD()}${faqJD()}</div>`;
 }
-function vVip(){return `<div class="lp"><section class="jd-panel"><span class="eyebrow">Tennis ATP + NBA</span><h1>Espace membres</h1><p>Analyses détaillées selon les données disponibles, suivi des sélections et notifications facultatives. Les scores et classements restent gratuits.</p><a href="#resultats">Voir le bilan de tous nos paris →</a></section>${plansJD()}${faqJD()}</div>`}
+function vVip(){return `<div class="lp"><section class="jd-panel"><span class="eyebrow">Tennis ATP + NBA</span><h1>Espace membres</h1><p>Analyses détaillées selon les données disponibles, suivi des sélections et notifications facultatives. Les scores et classements restent gratuits.</p></section>${plansJD()}${faqJD()}</div>`}
 
 const jdPlayers={};
 function jdCompare(d){

@@ -7,9 +7,9 @@ Hébergé sur Netlify : une page unique (`public/`), des fonctions serverless (`
 
 | Qui | Accès |
 |---|---|
-| Visiteur | Accueil avec **le pari gratuit du jour** (le premier publié), **bilan de tous les paris réglés** (page « Bilan des paris », gagnés et perdus), matchs de tennis du jour, tournois, scores NBA, classements, jeu responsable, mentions légales et CGV |
+| Visiteur | Accueil avec **le pari gratuit du jour** (le premier publié), matchs de tennis du jour, tournois, scores NBA, classements, jeu responsable, mentions légales et CGV. **Aucune statistique de résultats** : le bilan est partagé sur les réseaux |
 | Membre (code personnel) | En plus : les paris proposés du jour, leurs analyses, les notifications. Un code = un appareil à la fois, filigrane avec le code sur l'écran |
-| Admin | En plus : page Admin (codes, paris, captures, agent communication) et diagnostic `/api/health` |
+| Admin | En plus : page « Bilan des paris » (statistiques, `/api/nba?r=bilan` et `/api/bets` réservés aux admins), page Admin (codes, paris, captures, agent communication) et diagnostic `/api/health` |
 
 ## Mise en ligne
 

@@ -25,7 +25,8 @@ export default async (req) => {
   const url = new URL(req.url);
 
   if (req.method === "GET") {
-    const { user, error } = await guard(req, "public");
+    // Historique et rendement : réservés aux admins (les statistiques sont partagées sur les réseaux, pas sur le site)
+    const { user, error } = await guard(req, "admin");
     if (error) return error;
     const start = statsStart();
     const raw = (await listAll("bets")).filter(b => ["Tennis","NBA","Multi"].includes(b.sport));
