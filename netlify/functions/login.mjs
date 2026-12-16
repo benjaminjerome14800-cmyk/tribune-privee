@@ -1,5 +1,5 @@
 import { getStore } from "@netlify/blobs";
-import { json, readBody, normCode, adminCodes, sessionCookie, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
+import { json, readBody, normCode, adminCodes, sessionCookie, ADMIN_DAYS, clearCookie, newId, siteCode, codeTag, clientIp, deviceSwitches } from "../lib/core.mjs";
 import { accounts, accountKey, normalizeEmail, validEmail, hashPassword, verifyPassword } from "../lib/accounts.mjs";
 import crypto from "node:crypto";
 
@@ -19,6 +19,7 @@ export default async (req) => {
 
   const body = await readBody(req);
   if (body.action === "reset-request") {
+    if (!process.env.RESEND_API_KEY) return json({ error: "L'envoi d'e-mails n'est pas encore activé. Écris-nous à jeudecisif.contact@gmail.com pour recevoir un lien de réinitialisation." }, 503);
     const email = normalizeEmail(body.email);
     if (!validEmail(email)) return json({ ok: true });
     const store = accounts(), existing = await store.get(accountKey(email), { type: "json" });
@@ -52,7 +53,7 @@ export default async (req) => {
   };
   const email = normalizeEmail(body.email);
   const password = String(body.password || "");
-  if (email || password) {
+  if (!body.code && (email || password)) {
     if (!validEmail(email) || password.length < 8) return failLogin("E-mail ou mot de passe invalide.");
     const store = accounts();
     const key = accountKey(email);
@@ -67,7 +68,7 @@ export default async (req) => {
     if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
     const role = existing.role === "admin" ? "admin" : existing.premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
-    return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }) });
+    return json({ ok: true, role }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
   }
   const c = normCode(code);
   if (!c) return json({ error: "Entre ton e-mail et ton mot de passe." }, 400);
@@ -82,7 +83,7 @@ export default async (req) => {
   const adminIndex = admins.indexOf(c);
   if (adminIndex !== -1) {
     return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: `Admin ${adminIndex + 1}`, at: codeTag(c) }),
+      "set-cookie": sessionCookie({ role: "admin", code: `Admin ${adminIndex + 1}`, at: codeTag(c) }, { days: ADMIN_DAYS }),
     });
   }
 
@@ -101,9 +102,10 @@ export default async (req) => {
 
   // Code admin personnel (créé depuis la page Admin) : accès admin complet, utilisable sur plusieurs appareils.
   if (rec.role === "admin") {
+    if (rec.email && email && email !== rec.email) return fail("Ce code ne correspond pas à cet e-mail.");
     await store.setJSON(c, { ...rec, lastLogin: Date.now(), logins: (rec.logins || 0) + 1 });
     return json({ ok: true, role: "admin" }, 200, {
-      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }),
+      "set-cookie": sessionCookie({ role: "admin", code: "Admin · " + (rec.label || "associé"), ac: c }, { days: ADMIN_DAYS }),
     });
   }
 

@@ -833,3 +833,4 @@ details.notice.push div{margin-top:8px;line-height:1.6}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:900px){body.public .sportsw{gap:4px}body.public .sportsw a{padding:0 3px;flex:1 1 auto;justify-content:center;letter-spacing:0;font-size:clamp(.8rem,4vw,1.05rem);white-space:nowrap}body.public .sportsw a::before{display:none}.side nav .nav-item{padding-inline:10px;font-size:.86rem}}
 .jd-pick{background:#fff;color:#0a1735;padding:16px;border-radius:12px;min-width:0}.jd-pick select{max-width:100%;width:100%;font-size:16px;background:#eff3fc;color:#102144;padding:9px 5px;margin:6px 0 12px}.jd-pick p{color:#263b57;line-height:1.75}.jd-pick b{color:#0a1735}
+.gate-box [hidden]{display:none!important}

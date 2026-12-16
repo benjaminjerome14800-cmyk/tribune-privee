@@ -7,6 +7,7 @@ export function getStore(name) {
     async get(key) { return structuredClone(data.get(key) ?? null); },
     async set(key, value) { data.set(key,value); },
     async setJSON(key, value) { data.set(key,structuredClone(value)); },
+    async delete(key) { data.delete(key); },
     async list() { return { blobs: [...data.keys()].map(key => ({key})) }; },
   };
 }

@@ -182,14 +182,27 @@ $("#gate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = e.submitter || e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#gate-err").textContent = "";
   try {
-    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" }) });
+    const codeMode = !$("#code").hidden;
+    const payload = codeMode ? { email: $("#email").value, code: $("#code").value } : { email: $("#email").value, password: $("#password").value, action: btn.dataset.auth || "login" };
+    if (codeMode && !payload.code.trim()) throw new Error("Entre ton code d'accès.");
+    const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
-    $("#password").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    $("#password").value = ""; $("#code").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
+$("#code-mode").addEventListener("click", () => {
+  const toCode = $("#code").hidden;
+  document.querySelectorAll("#gate-form .code-only").forEach((el) => (el.hidden = !toCode));
+  document.querySelectorAll("#gate-form .pw-only").forEach((el) => (el.hidden = toCode));
+  $("#password").required = !toCode;
+  $("#code-mode").textContent = toCode ? "Se connecter avec un mot de passe" : "Se connecter avec un code";
+  $("#gate-err").textContent = "";
+  (toCode ? $("#code") : $("#password")).focus();
+});
 $("#forgot-password").addEventListener("click", async () => {
+  $("#gate").hidden = true; // sinon la fenêtre s'ouvre derrière l'écran de connexion et rien n'est cliquable
   openModal(`<form id="forgot-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Récupération du compte</span><h2>Réinitialiser ton mot de passe</h2><p>Entre l’adresse de ton compte. Si elle existe, tu recevras un lien valable 30 minutes.</p><label for="forgot-email">E-mail</label><input id="forgot-email" type="email" required autocomplete="email" placeholder="vous@email.com"><button class="btn" type="submit">Envoyer le lien</button><div class="err" id="forgot-err" aria-live="polite"></div></form>`);
 });
 
@@ -214,22 +227,6 @@ async function pollTennisLive() {
   if (tLiveBusy || !d?.today) return;
   tLiveBusy = true;
   try {
-    if (f.id === "forgot-form") {
-      const email = $("#forgot-email").value.trim(), er = $("#forgot-err");
-      const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-request", email }) });
-      if (!r.ok) throw new Error("Demande impossible pour le moment.");
-      if (er) er.textContent = "Si ce compte existe, le lien vient d’être envoyé.";
-      btn.disabled = false; return;
-    }
-    if (f.id === "reset-form") {
-      const p = $("#reset-password").value, p2 = $("#reset-password2").value;
-      if (p.length < 8) throw new Error("Le mot de passe doit contenir au moins 8 caractères.");
-      if (p !== p2) throw new Error("Les mots de passe ne correspondent pas.");
-      const token = new URLSearchParams(location.search).get("reset");
-      const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-password", token, password: p }) });
-      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Lien invalide ou expiré.");
-      closeModal(); history.replaceState({}, "", location.pathname); showGate("Mot de passe modifié. Connecte-toi avec ton nouvel accès.", true); return;
-    }
     const r = await api("/api/tennis?live=1");
     const by = Object.fromEntries((r.matches || []).map((m) => [String(m.id), m]));
     let changed = false, reload = false;
@@ -870,9 +867,11 @@ function vAdmin() {
     <div><button class="btn" type="submit">Enregistrer le joueur</button></div>
   </form><p class="muted" id="msg-tennis" aria-live="polite"></p></section>
   <section class="card"><h2>Codes VIP</h2><p class="muted" style="font-size:.85rem">Les abonnés qui paient par Stripe reçoivent leur code tout seuls (marqués « Stripe », avec leur e-mail) : il se prolonge à chaque mois payé et s'arrête à la résiliation. Ici, tu crées les codes à la main (offerts, associés, dépannage).</p>
-  <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
-  <p class="muted" style="font-size:.85rem">Un code admin donne le même accès que toi (paris, codes, agent communication), sans date d'expiration et sur plusieurs appareils. « Révoquer » le coupe immédiatement.</p>
+  <form class="grid" id="f-code"><label for="c-role">Type<select id="c-role"><option value="vip">Abonné VIP</option><option value="admin">Admin (associé)</option></select></label><label for="c-email">E-mail (obligatoire pour un admin)<input id="c-email" type="email" placeholder="associe@email.com"></label><label for="c-label">Abonné (pseudo Telegram) ou nom de l'admin<input id="c-label" placeholder="@pseudo"></label><label for="c-days">Durée (jours, abonnés)<input id="c-days" type="number" min="1" max="366" value="30"></label><div><button class="btn" type="submit">Générer un code</button></div></form>
+  <p class="muted" style="font-size:.85rem">Un code admin est lié à un e-mail : la personne se connecte avec « Se connecter avec un code » (son e-mail + le code). L'accès est à vie, sur plusieurs appareils, et reste ouvert même après fermeture du navigateur. Si cet e-mail a déjà un compte, il devient admin aussi avec son mot de passe. « Révoquer » coupe l'accès immédiatement.</p>
   <p class="muted" id="msg-code" aria-live="polite"></p>
+  <h3 style="margin-top:18px">Mot de passe oublié d'un membre</h3><form class="grid" id="f-reset-link"><label for="rl-email">E-mail du compte<input id="rl-email" type="email" required></label><div><button class="btn ghost" type="submit">Créer un lien de réinitialisation</button></div></form>
+  <p class="muted" id="msg-reset" aria-live="polite"></p>
   ${codes.length ? `<div class="tablewrap"><table><thead><tr><th>Code</th><th>Abonné</th><th>Expire</th><th class="num">Connexions</th><th>État</th><th></th></tr></thead><tbody>${codes.map((c) => `<tr><td class="mono">${esc(c.code)}</td><td>${c.role === "admin" ? "<b>Admin</b> · " : ""}${esc(c.label)}${c.source === "stripe" ? ` <span class="pill">${c.sub ? "abonnement Stripe" : "Stripe"}</span>` : ""}</td><td class="mono">${c.expires ? fmtDay(c.expires) : "—"}</td><td class="num">${c.logins || 0}</td><td class="${c.active ? "st-won" : "st-lost"}">${c.revoked ? "Révoqué" : c.active ? "Actif" : "Expiré"}${c.active && c.shared ? ` <span class="pill fun" title="${c.switches} changements d'appareil en 7 jours">partage ?</span>` : ""}</td><td><div class="row-actions"><button class="btn ghost" data-copy="${esc(c.code)}">Copier</button>${c.revoked ? "" : `<button class="btn ghost" data-revoke="${esc(c.code)}">Révoquer</button>`}</div></td></tr>`).join("")}</tbody></table></div>` : ""}</section>`;
 }
 
@@ -981,7 +980,7 @@ async function submitResetForm(e) {
   } catch (x) { if (err) err.textContent = x.message; btn.disabled = false; }
 }
 function openModal(html) { $("#modal-body").innerHTML = html; const reset = $("#reset-form"); if (reset) reset.addEventListener("submit", submitResetForm); $("#modal").hidden = false; document.body.style.overflow = "hidden"; }
-function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; }
+function closeModal() { $("#modal").hidden = true; document.body.style.overflow = ""; if (document.body.classList.contains("locked") && $("#gate").hidden && S.me?.role === "public") $("#gate").hidden = false; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
@@ -1044,7 +1043,7 @@ document.addEventListener("click", async (e) => {
     if (d.comcheck) { el.disabled = true; try { await api("/api/com", { method: "POST", body: JSON.stringify({ action: "check" }) }); } catch {} S.com = null; return loadCom(); }
     if (d.revoke) { if (!confirmClick(el)) return; await api(`/api/codes?code=${encodeURIComponent(d.revoke)}`, { method: "DELETE" }); S.codes = null; return loadCodes(); }
     if (d.copy) { try { await navigator.clipboard.writeText(d.copy); el.textContent = "Copié"; } catch { el.textContent = d.copy; } }
-  } catch (err) { if (f.id === "reset-form") { const er = $("#reset-err"); if (er) er.textContent = err.message; } else flash(err.message); }
+  } catch (err) { flash(err.message); }
 });
 function flash(msg) { const el = document.createElement("div"); el.className = "errbox"; el.textContent = msg; $("#view").prepend(el); setTimeout(() => el.remove(), 6000); }
 document.addEventListener("input", (e) => {
@@ -1068,6 +1067,20 @@ document.addEventListener("submit", async (e) => {
   const v = (id) => $("#" + id).value;
   const btn = f.querySelector("button[type=submit]"); btn.disabled = true;
   try {
+    if (f.id === "forgot-form") {
+      const er = $("#forgot-err");
+      try {
+        const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset-request", email: v("forgot-email").trim() }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Demande impossible pour le moment.");
+        er.textContent = "Si ce compte existe, le lien vient d’être envoyé (pense à regarder les spams).";
+      } catch (x) { er.textContent = x.message; }
+      btn.disabled = false; return;
+    }
+    if (f.id === "f-reset-link") {
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ action: "reset-link", email: v("rl-email") }) });
+      $("#msg-reset").innerHTML = `Lien valable 24 h, à envoyer à la personne : <span class="mono">${esc(r.link)}</span> <button class="btn ghost" type="button" data-copy="${esc(r.link)}">Copier</button>`;
+    }
     if (f.id === "pay-form") {
       const email = String(v("pay-email") || "").trim();
       const password = String(v("pay-password") || "");
@@ -1102,8 +1115,8 @@ document.addEventListener("submit", async (e) => {
       S.tennis = {}; S.tPlayer = {}; f.reset(); $("#msg-tennis").textContent = "Joueur enregistré.";
     }
     if (f.id === "f-code") {
-      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ role: v("c-role"), label: v("c-label"), days: v("c-days") }) });
-      S.codes = null; await loadCodes(); $("#msg-code").textContent = `Code créé : ${r.code.code}`;
+      const r = await api("/api/codes", { method: "POST", body: JSON.stringify({ role: v("c-role"), email: v("c-email"), label: v("c-label"), days: v("c-days") }) });
+      S.codes = null; await loadCodes(); $("#msg-code").textContent = `Code créé : ${r.code.code}` + (r.code.role === "admin" ? (r.mailed ? ` (envoyé par e-mail à ${r.code.email})` : ` · à envoyer à ${r.code.email} : l'envoi d'e-mails n'est pas branché`) : "");
     }
   } catch (err) { flash(err.message); }
   const b2 = document.querySelector(`#${f.id} button[type=submit]`); if (b2) b2.disabled = false;

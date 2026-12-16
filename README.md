@@ -119,3 +119,8 @@ npm test
 - `netlify/functions/` : l'API (`/api/...`) et les tâches planifiées (`*-cron.mjs`).
 - `netlify/lib/` : le code partagé (modèles tennis et NBA, cotes, IA, communication, notifications).
 - `tests/` : tests de sécurité, Stripe, audit, NBA et tennis.
+
+## Accès admin et mot de passe oublié
+
+- **Donner un accès admin** : page Admin → « Codes » → Type « Admin », e-mail de la personne → « Générer un code ». La personne clique sur « Connexion », puis « Se connecter avec un code », et entre son e-mail et le code. Accès à vie (session de 400 jours renouvelée à chaque visite), plusieurs appareils, révocable. Si l’e-mail a déjà un compte, ce compte devient admin aussi.
+- **Mot de passe oublié** : l’envoi automatique du lien demande `RESEND_API_KEY` (et `FROM_EMAIL` avec un domaine vérifié chez Resend). Sans elle, le site affiche l’adresse de contact, et un admin peut créer un lien de réinitialisation (valable 24 h) depuis la page Admin.
