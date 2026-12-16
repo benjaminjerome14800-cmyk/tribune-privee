@@ -931,7 +931,7 @@ details.notice.push div{margin-top:8px;line-height:1.6}
 .mx-tourn summary b{flex:1;font-size:1.05rem}.mx-tourn summary .n{color:var(--mu-dim);font-weight:800}
 .mx-tourn summary::after{content:"›";color:var(--mu-dim);font-size:1.4rem;transition:transform .2s}.mx-tourn[open] summary::after{transform:rotate(90deg)}
 .mx-tourn .tfeed{padding:0 10px 10px;background:var(--mu-soft)}
-.mx-schip.s-Hard{border-color:#1F5FA8;color:#1F5FA8}.mx-schip.s-Clay{border-color:#ff8a3d;color:#ff8a3d}.mx-schip.s-Grass{border-color:#16794A;color:#16794A}
+.mx-schip.s-Hard,.mx-schip.s-Clay,.mx-schip.s-Grass,.mx-schip.s-Carpet{color:#fff;border-color:transparent}
 .mx{min-width:0;max-width:100%}.mx>*{min-width:0}.mx-tabs,.mx-chips,.mx-row,.mx-kpis,.mx-top,.mx-list{max-width:100%}@media (max-width:640px){.mx-kpis b{font-size:1.4rem}.mx-kpis div{padding:10px}.mx-chip{padding:7px 10px;font-size:.85rem}}
 @media (max-width:640px){.mx-medal{position:static}.mx-topcard b{font-size:.9rem}}
 
