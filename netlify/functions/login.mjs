@@ -28,7 +28,12 @@ export default async (req) => {
       await store.setJSON("reset:" + token, { email, expires: Date.now() + 30 * 60e3 });
       const base = new URL(req.url).origin;
       const link = `${base}/?reset=${token}`;
-      if (process.env.RESEND_API_KEY) await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Réinitialiser ton mot de passe", html: `<p>Réinitialise ton mot de passe Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 30 minutes.</p>` }) }).catch(() => {});
+      // Envoi par Resend : en cas de refus (adresse d'envoi non vérifiée, clé invalide…), l'erreur est notée dans les logs Netlify et affichée.
+      const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ from: process.env.FROM_EMAIL || "Jeu Décisif <onboarding@resend.dev>", to: [email], subject: "Réinitialiser ton mot de passe", html: `<p>Réinitialise ton mot de passe Jeu Décisif :</p><p><a href="${link}">${link}</a></p><p>Ce lien expire dans 30 minutes.</p>` }) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+      if (!res.ok) {
+        console.error("Resend a refusé l'envoi", res.status, (await res.text().catch(() => "")).slice(0, 300));
+        return json({ error: "L'e-mail n'a pas pu être envoyé. Écris-nous à jeudecisif.contact@gmail.com pour recevoir un lien." }, 502);
+      }
     }
     return json({ ok: true });
   }

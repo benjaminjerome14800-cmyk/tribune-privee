@@ -49,3 +49,14 @@ test("mot de passe oublié : message clair sans envoi d'e-mail, lien créé par 
   assert.equal((await post(login, { action: "reset-password", token, password: "nouveau-mdp" })).status, 200);
   assert.equal((await post(login, { email: "membre@exemple.fr", password: "nouveau-mdp" })).status, 200);
 });
+
+test("mot de passe oublié : un refus de Resend est signalé au lieu d'être ignoré", async (t) => {
+  process.env.RESEND_API_KEY = "re_test";
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ message: "You can only send testing emails to your own email address" }), { status: 403 }));
+  t.mock.method(console, "error", () => {});
+  const r = await post(login, { action: "reset-request", email: "membre@exemple.fr" });
+  assert.equal(r.status, 502);
+  t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
+  assert.equal((await post(login, { action: "reset-request", email: "membre@exemple.fr" })).status, 200);
+  delete process.env.RESEND_API_KEY;
+});
