@@ -25,7 +25,7 @@ test("budget de 31 jours pour les sept jours de départ possibles",t=>{
     for (let d=0;d<31;d++) {
       const slots = hours.map(h=>oddsSlot(new Date(Date.UTC(2026,0,start+d,h,48))));
       assert.equal(slots.filter(s=>s==="tennis").length,1);
-      credits += 3*slots.filter(s=>s==="nba").length+1;
+      credits += 3*slots.filter(s=>s==="nba").length+1+3; // +3 : rattrapage NBA de proposes-cron (au plus un par jour)
     }
     totals.push(credits);
   }
@@ -66,4 +66,12 @@ test("le limiteur NBA libère les places après une minute glissante",async t=>{
   now++;
   nbaFetch("test");
   assert.equal(mock.mock.callCount(),59);
+});
+
+test("rattrapage des cotes NBA seulement en journée, avant les matchs du soir",async ()=>{
+  const {nbaCatchUp} = await import("../netlify/functions/proposes-cron.mjs");
+  assert.equal(nbaCatchUp(new Date("2026-12-16T10:59Z")),false);
+  assert.equal(nbaCatchUp(new Date("2026-12-16T11:03Z")),true);
+  assert.equal(nbaCatchUp(new Date("2026-12-16T21:33Z")),true);
+  assert.equal(nbaCatchUp(new Date("2026-12-16T22:03Z")),false);
 });

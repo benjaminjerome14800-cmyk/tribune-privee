@@ -7,7 +7,7 @@ import { addDays, parisDate } from "../lib/dates.mjs";
 export function oddsSlot(now) {
   const h = now.getUTCHours();
   if (h === 6) return "tennis";
-  if ([0,2,16,22].includes(h)) return "nba";
+  if ([0,16,22].includes(h)) return "nba"; // 2 h UTC retiré (matchs en cours) : remplacé par le rattrapage de proposes-cron avant 15 h
   if (h === 19 && bdlKey() && ![1,4].includes(now.getUTCDay())) return "nba";
 }
 
@@ -26,4 +26,4 @@ export default async () => {
   if (sport==="nba" && !await upcoming(now).catch(()=>true)) return;
   await refreshOdds(sport,now);
 };
-export const config = { schedule: "48 0,2,6,16,19,22 * * *" };
+export const config = { schedule: "48 0,6,16,19,22 * * *" };
