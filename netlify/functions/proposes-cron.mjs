@@ -48,7 +48,9 @@ export default async () => {
         await announce(next, nightBefore, n);
       }
       // Paris joueurs de la nuit (stats du jour US = date de Paris d'aujourd'hui), sur les seuls chiffres
-      const np = await addPlayerBets(next, date).catch(() => 0);
+      const np = await addPlayerBets(next, date).catch((e) => { console.log("paris joueurs : erreur", String(e).slice(0, 200)); return 0; });
+      const night = (await getProposes(next)).list.filter(activeBet);
+      console.log("proposes-cron nuit", next, JSON.stringify({ equipes: night.filter((p) => p.legs[0].fam !== "player").length, joueurs: night.filter((p) => p.legs[0].fam === "player").length, nouveaux_joueurs: np, paris: night.map((p) => p.legs.map((l) => l.market).join(" + ")) }));
       if (np) await announce(next, 0, np);
     }
   }
