@@ -1,4 +1,4 @@
-import { parisDate, meta } from "../lib/dates.mjs";
+import { parisDate, addDays, meta } from "../lib/dates.mjs";
 import { nbaDay, standings } from "../lib/nba.mjs";
 import { analysisCards, goatEnabled } from "../lib/nba-goat.mjs";
 import { cachedOdds, refreshOdds } from "../lib/tennis-odds.mjs";
@@ -7,30 +7,57 @@ import { pushAll } from "../lib/push.mjs";
 import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
 import { attachPapi } from "../lib/oddspapi.mjs";
+
+/** Fenêtre de publication des paris NBA de la nuit : de 11 h à 21 h UTC (12 h-22 h à Paris en hiver, 13 h-23 h en été). */
+export const nbaCatchUp = (now) => now.getUTCHours() >= 11 && now.getUTCHours() <= 21;
+
+const announce = async (date, before, n) => {
+  if (n <= before) return;
+  await postBets([date]).catch(() => {}); // annoncé sur Telegram (accroche seulement si le canal est public)
+  await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} publié${n - before > 1 ? "s" : ""} · un pari par match`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
+};
+
+async function nbaCards(date, odds, table) {
+  const day = await nbaDay(date).catch(() => null);
+  if (!day || day.message || (table?.message && !goatEnabled())) return [];
+  const games = (day.games || []).filter((g) => g.status === "scheduled");
+  return games.length ? analysisCards(games, table?.message ? [] : table?.teams || [], odds?.events || []) : [];
+}
+
 export default async () => {
-  const date = parisDate();
+  const now = new Date(), date = parisDate(now), t0 = Date.now();
   const before = (await getProposes(date)).list.filter(activeBet).length;
-  if (before >= MAX_PUB) return;
-  const t0 = Date.now();
   let odds = await cachedOdds("nba").catch(() => null);
-  // Paris NBA publiés avant 15 h (heure de Paris) : si aucune cote NBA récente n'est en cache alors que des matchs
-  // sont prévus ce soir, on relève les cotes françaises une fois (créneau horaire réservé dans refreshOdds).
-  if (!odds?.events?.length && nbaCatchUp(new Date())) {
-    const games = (await nbaDay(date).catch(() => null))?.games || [];
-    if (games.some((g) => g.status === "scheduled")) { await refreshOdds("nba").catch(() => {}); odds = await cachedOdds("nba").catch(() => null); }
+
+  /* Paris NBA de la nuit prochaine, publiés dans la journée (avant 15 h à Paris).
+     Les matchs NBA du soir commencent après minuit à Paris : ils appartiennent à la date du lendemain
+     (même clé que leur règlement), mais sont analysés et publiés dès midi. */
+  const next = addDays(date, 1);
+  if (nbaCatchUp(now)) {
+    const nightBefore = (await getProposes(next)).list.filter(activeBet).length;
+    const nightGames = ((await nbaDay(next).catch(() => null))?.games || []).filter((g) => g.status === "scheduled");
+    if (nightGames.length && nightBefore < MAX_PUB) {
+      // Aucune cote NBA récente : on relève les cotes françaises une fois (créneau horaire réservé dans refreshOdds)
+      if (!odds?.events?.length) { await refreshOdds("nba", now).catch(() => {}); odds = await cachedOdds("nba").catch(() => null); }
+      if (goatEnabled() || odds?.events?.length) {
+        const table = await standings().catch(() => null);
+        const cards = await nbaCards(next, odds, table);
+        const n = await generateProposes(next, cards, [], 0.5, 13000, []);
+        await meta().setJSON("proposesRunNight", { t: Date.now(), date: next, before: nightBefore, after: n }).catch(() => {});
+        await announce(next, nightBefore, n);
+      }
+    }
   }
-  const [day, table] = goatEnabled() || odds?.events?.length ? await Promise.all([nbaDay(date), standings()]).catch(() => []) : [];
-  const cards = day?.message || (table?.message && !goatEnabled()) ? [] : await analysisCards((day?.games || []).filter(g=>g.status==="scheduled"), table?.message ? [] : table?.teams || [], odds?.events || []);
+
+  if (before >= MAX_PUB) return;
+  const table = goatEnabled() || odds?.events?.length ? await standings().catch(() => null) : null;
+  const cards = table || goatEnabled() ? await nbaCards(date, odds, table) : [];
   let atpRows = [], players = [];
   try { const t = await combined("atp"); if (t?.today) { atpRows = t.today || []; players = t.players || []; } } catch {}
   try { await attachPapi(atpRows, 9000); } catch {} // toutes les cotes tennis (OddsPapi), si la clé est réglée
-  const n = await generateProposes(date, cards, atpRows, 0.5, Math.max(9000, 22000 - (Date.now() - t0)), players);
+  const n = await generateProposes(date, cards, atpRows, 0.5, Math.max(6000, 24000 - (Date.now() - t0)), players);
   await meta().setJSON("proposesRun", { t: Date.now(), before, after: n }).catch(() => {});
-  if (n > before) await postBets([date]).catch(() => {}); // annoncé sur Telegram (accroche seulement si le canal est public)
-  if (n > before) await pushAll({ title: "Nouveau pari proposé", body: `${n - before} pari${n - before > 1 ? "s" : ""} publié${n - before > 1 ? "s" : ""} · un pari par match`, url: "/#proposes", tag: "prop-" + date }).catch(() => {});
+  await announce(date, before, n);
 };
-
-/** Rattrapage des cotes NBA entre 11 h et 21 h UTC (12 h-22 h à Paris en hiver), avant les matchs du soir. */
-export const nbaCatchUp = (now) => now.getUTCHours() >= 11 && now.getUTCHours() <= 21;
 
 export const config = { schedule: "3,33 * * * *" };
