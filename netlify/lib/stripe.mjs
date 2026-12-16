@@ -6,7 +6,9 @@
    - STRIPE_PAYMENT_LINK   lien https://buy.stripe.com/... affiché sur le bouton « S'abonner »
    - STRIPE_WEBHOOK_SECRET clé whsec_... du webhook (sans elle, aucun paiement n'est pris en compte)
    - STRIPE_PORTAL_URL     lien https://billing.stripe.com/p/login/... où l'abonné gère et résilie son abonnement
-   - STRIPE_PAIEMENT_UNIQUE=1 si le lien de paiement est un achat unique de 30 jours (pas un abonnement) */
+   - STRIPE_PAIEMENT_UNIQUE=1 si le lien de paiement est un achat unique (pas un abonnement) : pas de renouvellement,
+                           l'accès Premium repasse tout seul en gratuit à la fin de la période
+   - STRIPE_DUREE_JOURS    durée d'accès d'un achat unique, en jours (1 à 400, défaut 30 ; 92 = 3 mois) */
 import crypto from "node:crypto";
 import { accounts, accountKey, normalizeEmail } from "./accounts.mjs";
 
@@ -20,6 +22,11 @@ const okUrl = (v, prefix) => { const s = String(v || "").trim(); return s.starts
 export const paymentLink = () => okUrl(process.env.STRIPE_PAYMENT_LINK, "https://buy.stripe.com/");
 export const portalUrl = () => okUrl(process.env.STRIPE_PORTAL_URL, "https://billing.stripe.com/");
 export const isSubscription = () => process.env.STRIPE_PAIEMENT_UNIQUE !== "1";
+/** Durée d'un achat unique (jours), réglable par STRIPE_DUREE_JOURS. */
+export const oneTimeDays = () => {
+  const n = Number(String(process.env.STRIPE_DUREE_JOURS || "").trim());
+  return Number.isInteger(n) && n >= 1 && n <= 400 ? n : ONE_TIME_DAYS;
+};
 
 /** Vérifie la signature Stripe (en-tête Stripe-Signature : t=...,v1=...). Renvoie l'événement, ou null. */
 export function verifyEvent(payload, header, secret, now = Date.now()) {
@@ -59,6 +66,8 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     const accountStore = accounts();
     const account = email && await accountStore.get(accountKey(normalizeEmail(email)), { type: "json" });
     const code = await makeCode();
+    // Achat unique : les jours s'ajoutent à un accès encore valable (repayer avant la fin ne fait rien perdre).
+    const left = account?.premium && account.expires > now ? account.expires : now;
     const rec = {
       code,
       label: (email || "abonné Stripe").slice(0, 60),
@@ -67,7 +76,7 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
       ...(sub ? { sub } : {}),
       customer: idOf(o.customer),
       createdAt: now,
-      expires: now + (sub ? FIRST_DAYS : ONE_TIME_DAYS) * DAY,
+      expires: sub ? now + FIRST_DAYS * DAY : left + oneTimeDays() * DAY,
       revoked: false,
       logins: 0,
     };

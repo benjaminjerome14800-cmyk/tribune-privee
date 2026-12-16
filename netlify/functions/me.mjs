@@ -15,7 +15,7 @@ async function track(user, view) {
   await store.setJSON(key, { ...acc, lastSeen: now, lastDay: day, days, views }).catch(() => {});
 }
 import { accessOpen } from "../lib/core.mjs";
-import { paymentLink, portalUrl, isSubscription } from "../lib/stripe.mjs";
+import { paymentLink, portalUrl, isSubscription, oneTimeDays } from "../lib/stripe.mjs";
 
 export default async (req) => {
   const { user, error } = await guard(req, "public");
@@ -37,6 +37,8 @@ export default async (req) => {
     pay: paymentLink(), // bouton « S'abonner » (lien de paiement Stripe), vide = pas encore branché
     portal: portalUrl(), // gérer ou résilier son abonnement (portail client Stripe)
     abonnement: isSubscription(),
+    duree: isSubscription() ? 0 : oneTimeDays(), // durée d'un achat unique (jours)
+    expires: user.premium ? user.expires || null : null,
   }, 200, renew);
 };
 

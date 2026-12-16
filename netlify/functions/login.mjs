@@ -100,8 +100,9 @@ export default async (req) => {
       return json({ ok: true, role: "member", registered: true, notice: pending }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
     }
     if (!existing || !verifyPassword(password, existing)) return failLogin("E-mail ou mot de passe incorrect.");
-    if (existing.premium && existing.expires && existing.expires < Date.now()) return json({ error: "Ton accès Premium a expiré." }, 403);
-    const role = isAdminAccount(existing) ? "admin" : existing.premium ? "vip" : "member";
+    // Accès Premium expiré : connexion acceptée en membre gratuit (contenu gratuit + offre pour repayer).
+    const premium = !!existing.premium && !(existing.expires && existing.expires < Date.now());
+    const role = isAdminAccount(existing) ? "admin" : premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
     const notice = role !== "admin" && adminEligible(existing) ? (await sendVerify(store, email, new URL(req.url).origin), VERIFY_MSG) : undefined;
     return json({ ok: true, role, notice }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
