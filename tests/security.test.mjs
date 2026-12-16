@@ -25,12 +25,9 @@ test("visiteur sans cookie : rôle public, refusé en admin", async () => {
   assert.equal(adm.error.status, 401);
 });
 
-test("session admin valable tant que le code est dans ADMIN_CODES", async () => {
+test("les anciennes sessions admin par code sont refusées (e-mail + mot de passe uniquement)", async () => {
   const c = cookieOf(core.sessionCookie({ role: "admin", code: "Admin 1", at: core.codeTag("ADMIN-LONG-CODE-1") }));
-  assert.ok((await core.guard(reqWith(c), "admin")).user);
-  process.env.ADMIN_CODES = "UN-AUTRE-CODE-ADMIN";
   assert.equal((await core.guard(reqWith(c), "admin")).error.status, 401);
-  process.env.ADMIN_CODES = "ADMIN-LONG-CODE-1";
 });
 
 test("ancienne session admin sans empreinte refusée", async () => {

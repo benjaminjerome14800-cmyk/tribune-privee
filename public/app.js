@@ -189,6 +189,7 @@ $("#gate-form").addEventListener("submit", async (e) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "Connexion impossible");
     $("#password").value = ""; S.bets = null; S.tennis = {}; S.live = null; await boot(); if (S.view === "vip") location.hash = S.locked || "tennis";
+    if (j.notice) flash(j.notice);
   } catch (err) { $("#gate-err").textContent = err.message; }
   btn.disabled = false;
 });
@@ -197,7 +198,15 @@ $("#forgot-password").addEventListener("click", async () => {
   openModal(`<form id="forgot-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Récupération du compte</span><h2>Réinitialiser ton mot de passe</h2><p>Entre l’adresse de ton compte. Si elle existe, tu recevras un lien valable 30 minutes.</p><label for="forgot-email">E-mail</label><input id="forgot-email" type="email" required autocomplete="email" placeholder="vous@email.com"><button class="btn" type="submit">Envoyer le lien</button><div class="err" id="forgot-err" aria-live="polite"></div></form>`);
 });
 
+let verifyMsg = "";
 async function boot() {
+  const verify = new URLSearchParams(location.search).get("verify");
+  if (verify) {
+    history.replaceState({}, "", location.pathname + location.hash);
+    const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "verify-email", token: verify }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    verifyMsg = r && r.ok ? (j.admin ? "Adresse confirmée : ton accès admin est activé. Connecte-toi si ce n'est pas déjà fait." : "Adresse confirmée.") : (j.error || "Lien de confirmation invalide.");
+  }
   try { S.me = await api("/api/me"); } catch { S.me = { role: "public", code: "", showMedia: true, liveRefresh: 1800 }; }
   $("#gate").hidden = true; document.body.classList.remove("locked");
   document.body.classList.toggle("public", S.me.role === "public");
@@ -208,6 +217,11 @@ async function boot() {
     $("#mark").innerHTML = Array(140).fill(`<span>${esc(stamp)}</span>`).join("");
   } else $("#mark").innerHTML = "";
   route();
+  if (verifyMsg) {
+    if (S.me.role === "public") showGate(verifyMsg, true);
+    else openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Sécurité du compte</span><h2>${S.me.role === "admin" ? "Accès admin activé" : "Confirmation"}</h2><p>${esc(verifyMsg)}</p><button class="btn" type="button" data-close>OK</button></div>`);
+    verifyMsg = "";
+  }
   const reset = new URLSearchParams(location.search).get("reset");
   if (reset) openModal(`<form id="reset-form" class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Sécurité du compte</span><h2>Nouveau mot de passe</h2><p>Choisis un nouveau mot de passe d’au moins 8 caractères.</p><label for="reset-password">Nouveau mot de passe</label><input id="reset-password" type="password" minlength="8" required autocomplete="new-password"><label for="reset-password2">Confirmer</label><input id="reset-password2" type="password" minlength="8" required autocomplete="new-password"><button class="btn" type="submit">Enregistrer le mot de passe</button><div class="err" id="reset-err" aria-live="polite"></div></form>`);
 }

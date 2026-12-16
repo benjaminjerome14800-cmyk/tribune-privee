@@ -62,7 +62,10 @@ export const normCode = (c) => String(c || "").trim().toUpperCase();
 
 /** E-mails admin de départ (variable ADMIN_EMAILS, séparés par une virgule). Les autres admins sont donnés depuis la page Admin. */
 export const adminEmails = () => String(process.env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-export const isAdminAccount = (acc) => !!acc && (acc.role === "admin" || adminEmails().includes(String(acc.email || "").toLowerCase()));
+/** Compte autorisé à devenir admin (ADMIN_EMAILS, rôle donné depuis la page Admin, ou invitation). */
+export const adminEligible = (acc) => !!acc && (acc.role === "admin" || !!acc.adminInvited || adminEmails().includes(String(acc.email || "").toLowerCase()));
+/** Droits admin effectifs : seulement après confirmation de l'adresse e-mail (lien reçu dans la boîte mail). */
+export const isAdminAccount = (acc) => adminEligible(acc) && !!acc.emailVerified;
 export function adminCodes() {
   return (process.env.ADMIN_CODES || "")
     .split(",")
@@ -83,11 +86,7 @@ export async function getUser(req) {
   if (s.role === "admin") {
     // Admin par compte e-mail : le compte doit toujours avoir le rôle admin.
     if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return isAdminAccount(acc) ? s : null; }
-    // Admin principal (ADMIN_CODES) : la session n'est valable que si son code est toujours dans ADMIN_CODES.
-    if (!s.ac) return s.at && adminCodes().some((c) => codeTag(c) === s.at) ? s : null;
-    // Admin ajouté depuis la page Admin : le code doit toujours exister et ne pas être révoqué.
-    const rec = await getStore("codes").get(s.ac, { type: "json" });
-    return rec && rec.role === "admin" && !rec.revoked ? s : null;
+    return null; // les anciennes sessions admin par code ne sont plus acceptées : e-mail + mot de passe uniquement
   }
   if (s.email) {
     const rec = await accounts().get(accountKey(s.email), { type: "json" });
