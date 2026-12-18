@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { getStore } from "@netlify/blobs";
 import { bestRung, settlePlayer, fairOdd } from "../netlify/lib/player-bets.mjs";
+import { rungPick } from "../netlify/lib/player-rungs.mjs";
+import { parisDate, addDays } from "../netlify/lib/dates.mjs";
+import api from "../netlify/functions/nba.mjs";
 
 const logs = (pts) => pts.map((p, i) => ({ d: `2026-12-${String(15 - (i % 14)).padStart(2, "0")}`, pts: p, reb: 3, ast: 2, min: 32 }));
 
@@ -31,4 +34,23 @@ test("règlement d'un pari joueur depuis la feuille de match", async () => {
   assert.equal((await settlePlayer({ ...leg, need: 25 }, "2026-12-17")).status, "lost");
   assert.equal(await settlePlayer({ ...leg, gd: "2026-12-17", game: 100 }, "2026-12-17"), null);
   assert.equal((await settlePlayer({ ...leg, gd: "2026-12-10", game: 100 }, "2026-12-17")).status, "void");
+});
+
+test("page Joueurs NBA : palier conseillé à 1,50+ ou rien", () => {
+  const pts = [30, 28, 25, 31, 22, 17, 29, 16, 24, 18, 21, 25, 28, 17, 23, 26, 19, 29, 18, 25];
+  const pk = rungPick(logs(pts), "pts");
+  assert.equal(pk.n, 20);
+  assert.ok(pk.fair >= 1.5);
+  assert.equal(rungPick(logs(pts), "stl"), null);
+});
+
+test("pari gratuit du jour : un pari en attente sous 1,50 n'est plus affiché", async () => {
+  const d = parisDate(), legs = [{ sport: "NBA", market: "x", match: "A – B" }];
+  await getStore("proposes").setJSON(addDays(d, 1), { date: addDays(d, 1), list: [] });
+  await getStore("proposes").setJSON(d, { date: d, list: [
+    { id: "bas", legs, status: "pending", odd: null, fair: 1.14, at: 1 },
+    { id: "ok", legs, status: "pending", odd: 1.6, fair: 1.6, at: 2 },
+  ] });
+  const r = await (await api(new Request("https://site.test/api/nba?r=gratuit"))).json();
+  assert.equal(r.today.id, "ok");
 });
