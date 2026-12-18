@@ -148,7 +148,7 @@ export const MAX_PUB = Number(process.env.PROPOSES_MAX || 10);
    - nos propres chances ne filtrent plus (EV_MIN = 0) : sur l'historique, l'espérance annoncée ne prédisait rien.
    Tous les seuils se règlent par variables d'environnement. Résultat à confirmer sur les paris à venir. */
 export const VALUE_MKT = Number(process.env.VALUE_MKT || 0.94);
-const ODD_MIN = Number(process.env.ODD_MIN || 1.3), ODD_MAX = Number(process.env.ODD_MAX || 2.8);
+const ODD_MIN = Number(process.env.ODD_MIN || 1.5), ODD_MAX = Number(process.env.ODD_MAX || 2.8);
 const EV_MIN = Number(process.env.EV_MIN || 0);
 const CONF_ONLY = process.env.CONF_ONLY ?? (aiEnabled() ? "moyenne" : ""); // vide = toute confiance sauf « faible »
 const confOk = (v) => (CONF_ONLY ? v?.confiance === CONF_ONLY : v?.confiance !== "faible");
@@ -222,7 +222,8 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, budgetMs =
   // Un seul pari par rencontre : un match déjà utilisé (même dans un combiné) n'est plus proposé
   const usedM = new Set(published.flatMap((p) => p.legs.map((l) => l.mk || matchKey(l))));
   const queue = props
-    .filter((p) => p.ladder || (p.legs.length === 1 ? p.fair >= 1.3 : p.prob >= 0.45 && p.ev >= COMBO_EV && p.fair >= 1.5 && p.fair <= 3.5))
+    .filter((p) => !p.ladder || p.legs.every((l) => (l.odd || l.fair) >= ODD_MIN))
+    .filter((p) => p.ladder || (p.legs.length === 1 ? p.fair >= ODD_MIN : p.prob >= 0.45 && p.ev >= COMBO_EV && p.fair >= 1.5 && p.fair <= 3.5))
     .filter((p) => !p.ladder || day.list.filter((x) => x.ladder).length < 2)
     .filter((p) => !day.rejected.includes(sig(p.legs)) && !p.legs.some((l) => usedM.has(l.mk)))
     // Les meilleures espérances d'abord ; à espérance proche, les simples puis les plus probables
@@ -246,7 +247,7 @@ export async function generateProposes(date, cards, atpRows, w = 0.5, budgetMs =
      (vainqueur, 1er set, sets, jeux, handicaps, tie-break, aces ; NBA : vainqueur, handicap et total)
      - d'abord les marchés qui ont une vraie cote française, classés par ce que la cote paie par rapport à nos chances ;
      - sinon le marché le plus probable d'après nos statistiques, affiché avec sa « cote mini » à exiger ;
-     - 55 à 88 % de chances, cote de 1,30 à 2,80 ;
+     - 55 à 88 % de chances, cote de 1,50 (ODD_MIN, depuis le 18/12/2026) à 2,80 ;
      - vérifié par l'IA ; refusé → on essaie le marché suivant du même match ; après 2 refus, publié en « avis partagé » à petite mise ;
      - match dans moins de 90 minutes ou IA indisponible : publié sur les chiffres.
      Depuis le 30/11/2026 : plus de pari « obligatoire » par match. Seuls les marchés avec vraie cote française proche du consensus
