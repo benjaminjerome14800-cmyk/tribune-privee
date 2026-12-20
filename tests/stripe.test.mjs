@@ -91,7 +91,9 @@ test("paiement intégré : mauvais montant, autre devise ou autre produit n'ouvr
   assert.match(await applyEvent(pay({ amount_total: 0, payment_status: "no_payment_required" }), c), /ignoré/);
   assert.match(await applyEvent(pay({ currency: "usd" }), c), /ignoré/);
   const saved = process.env.STRIPE_PAYMENT_LINK; delete process.env.STRIPE_PAYMENT_LINK;
-  assert.match(await applyEvent(pay({ metadata: {} }), c), /autre produit/);
+  const savedPrice = process.env.VIP_PRICE; process.env.VIP_PRICE = "8 €";
+  assert.match(await applyEvent(pay({ metadata: {}, amount_total: 100 }), c), /autre produit/);
+  if (savedPrice === undefined) delete process.env.VIP_PRICE; else process.env.VIP_PRICE = savedPrice;
   process.env.STRIPE_PAYMENT_LINK = saved;
   assert.equal(c.codes.m.size, 0);
   assert.match(await applyEvent(pay({}), c), /créé/);
