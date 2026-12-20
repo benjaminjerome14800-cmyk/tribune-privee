@@ -10,6 +10,7 @@
                            l'accès Premium repasse tout seul en gratuit à la fin de la période
    - STRIPE_DUREE_JOURS    durée d'accès d'un achat unique, en jours (1 à 400, défaut 30 ; 92 = 3 mois)
    - VIP_PRICE             prix de l'offre de lancement (ex. « 8 € » pour STRIPE_DUREE_JOURS), vide = pas d'offre de lancement
+                           (après tout changement de variable Netlify, redéployer le site : les fonctions lisent les variables du dernier déploiement)
 
    Paiement intégré (STRIPE_SECRET_KEY) : cinq offres au choix, prix fixés ici côté serveur
    (tarifs de base 1 mois / 3 mois / 6 mois / 1 an + offre de lancement VIP_PRICE). */
