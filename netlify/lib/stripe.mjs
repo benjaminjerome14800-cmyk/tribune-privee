@@ -8,7 +8,11 @@
    - STRIPE_PORTAL_URL     lien https://billing.stripe.com/p/login/... où l'abonné gère et résilie son abonnement
    - STRIPE_PAIEMENT_UNIQUE=1 si le lien de paiement est un achat unique (pas un abonnement) : pas de renouvellement,
                            l'accès Premium repasse tout seul en gratuit à la fin de la période
-   - STRIPE_DUREE_JOURS    durée d'accès d'un achat unique, en jours (1 à 400, défaut 30 ; 92 = 3 mois) */
+   - STRIPE_DUREE_JOURS    durée d'accès d'un achat unique, en jours (1 à 400, défaut 30 ; 92 = 3 mois)
+   - VIP_PRICE             prix de l'offre de lancement (ex. « 8 € » pour STRIPE_DUREE_JOURS), vide = pas d'offre de lancement
+
+   Paiement intégré (STRIPE_SECRET_KEY) : cinq offres au choix, prix fixés ici côté serveur
+   (tarifs de base 1 mois / 3 mois / 6 mois / 1 an + offre de lancement VIP_PRICE). */
 import crypto from "node:crypto";
 import { accounts, accountKey, normalizeEmail } from "./accounts.mjs";
 
@@ -39,6 +43,21 @@ export const priceCents = (v = process.env.VIP_PRICE) => {
 };
 /** Libellé de la durée (« 3 mois ») pour la page Stripe. */
 export const dureeLabel = (d = oneTimeDays()) => (d >= 89 && d <= 93 ? "3 mois" : d >= 28 && d <= 31 ? "1 mois" : d >= 180 && d <= 184 ? "6 mois" : d >= 365 && d <= 366 ? "1 an" : `${d} jours`);
+/** Tarifs de base (centimes, jours d'accès). Le navigateur n'envoie que l'identifiant de l'offre. */
+export const BASE_OFFERS = [
+  { id: "1m", days: 31, cents: 1399 },
+  { id: "3m", days: 92, cents: 3999 },
+  { id: "6m", days: 183, cents: 7499 },
+  { id: "12m", days: 365, cents: 13999 },
+];
+/** Offres proposées : l'offre de lancement (VIP_PRICE + STRIPE_DUREE_JOURS) en premier si elle est réglée, puis les tarifs de base. */
+export const offers = () => {
+  const promo = priceCents();
+  const list = BASE_OFFERS.map((o) => ({ ...o, label: dureeLabel(o.days) }));
+  return promo ? [{ id: "lancement", days: oneTimeDays(), cents: promo, label: dureeLabel(), promo: true }, ...list] : list;
+};
+/** Offre demandée (identifiant inconnu ou absent : l'offre de lancement si elle existe, sinon 1 mois). */
+export const offerById = (id) => { const l = offers(); return l.find((o) => o.id === id) || l[0]; };
 const STRIPE_API = "https://api.stripe.com/v1/";
 async function stripeCall(path, { method = "GET", form } = {}) {
   const r = await fetch(STRIPE_API + path, {
@@ -51,21 +70,23 @@ async function stripeCall(path, { method = "GET", form } = {}) {
   return j;
 }
 /** Crée la page de paiement Stripe (achat unique) pour un compte e-mail. Renvoie l'adresse où envoyer l'acheteur. */
-export async function createCheckout({ email, origin }) {
-  const cents = priceCents();
+export async function createCheckout({ email, origin, offre }) {
+  const o = offerById(offre);
+  const cents = o.cents;
   if (!secretKey() || !cents) throw new Error("Paiement pas encore configuré.");
   const s = await stripeCall("checkout/sessions", { method: "POST", form: {
     mode: "payment",
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "eur",
     "line_items[0][price_data][unit_amount]": String(cents),
-    "line_items[0][price_data][product_data][name]": `Jeu Décisif Premium · ${dureeLabel()}`,
+    "line_items[0][price_data][product_data][name]": `Jeu Décisif Premium · ${o.label}${o.promo ? " (offre de lancement)" : ""}`,
     "line_items[0][price_data][product_data][description]": "Accès aux analyses Premium, paiement unique sans renouvellement automatique. 18+",
     customer_email: email,
     client_reference_id: email.slice(0, 200),
     "metadata[email]": email,
     "metadata[jd]": "premium", // marque des paiements créés par le site : montant attendu vérifié au retour
     "metadata[cents]": String(cents),
+    "metadata[offre]": o.id,
     locale: "fr",
     success_url: `${origin}/?paiement={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/#vip`,
@@ -117,6 +138,10 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     }
     const done = await pay.get("cs:" + o.id, { type: "json" });
     if (done?.code) return "déjà traité"; // Stripe renvoie parfois le même événement
+    // Paiement intégré : durée selon l'offre achetée (le montant a été vérifié plus haut).
+    const offre = o.metadata?.offre ? offers().find((x) => x.id === o.metadata.offre) : null;
+    if (o.metadata?.offre && !offre) return "offre inconnue";
+    const days = offre ? offre.days : oneTimeDays();
     const sub = o.mode === "subscription" ? idOf(o.subscription) : null;
     const email = String(o.customer_details?.email || o.customer_email || "").slice(0, 120);
     const accountStore = accounts();
@@ -132,7 +157,7 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
       ...(sub ? { sub } : {}),
       customer: idOf(o.customer),
       createdAt: now,
-      expires: sub ? now + FIRST_DAYS * DAY : left + oneTimeDays() * DAY,
+      expires: sub ? now + FIRST_DAYS * DAY : left + days * DAY,
       revoked: false,
       logins: 0,
     };

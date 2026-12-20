@@ -74,3 +74,39 @@ test("retour après paiement : le site vérifie chez Stripe et active 92 jours, 
   await ask();
   assert.equal((await accounts().get(accountKey(EMAIL), { type: "json" })).expires, again);
 });
+
+/* Tarifs de base + offre de lancement : cinq offres, prix fixés côté serveur. */
+test("/api/me liste l'offre de lancement puis les tarifs de base", async () => {
+  const j = await (await me(new Request("https://site.test/api/me", { headers: { cookie: COOKIE } }))).json();
+  assert.deepEqual(j.offres.map((o) => [o.id, o.duree, o.cents]), [["lancement", 92, 800], ["1m", 31, 1399], ["3m", 92, 3999], ["6m", 183, 7499], ["12m", 365, 13999]]);
+  assert.equal(j.offres[0].promo, true);
+});
+
+test("paiement d'une offre de base : prix du serveur, offre notée dans la session", async (t) => {
+  let sent;
+  t.mock.method(globalThis, "fetch", async (url, o) => { sent = new URLSearchParams(o.body); return new Response(JSON.stringify({ id: "cs_test_y", url: "https://checkout.stripe.com/c/pay/cs_test_y" }), { status: 200 }); });
+  const r = await checkout(new Request("https://site.test/api/checkout", { method: "POST", headers: { cookie: COOKIE, "content-type": "application/json" }, body: JSON.stringify({ offre: "12m", cents: 1 }) }));
+  assert.equal(r.status, 200);
+  assert.equal(sent.get("line_items[0][price_data][unit_amount]"), "13999");
+  assert.equal(sent.get("metadata[offre]"), "12m");
+  assert.match(sent.get("line_items[0][price_data][product_data][name]"), /1 an/);
+  // Offre inconnue : on retombe sur l'offre de lancement.
+  await checkout(new Request("https://site.test/api/checkout", { method: "POST", headers: { cookie: COOKIE, "content-type": "application/json" }, body: JSON.stringify({ offre: "gratuit" }) }));
+  assert.equal(sent.get("line_items[0][price_data][unit_amount]"), "800");
+  assert.equal(sent.get("metadata[offre]"), "lancement");
+});
+
+test("retour après paiement d'1 an : 365 jours ; montant trop faible refusé", async (t) => {
+  const email = "annuel@exemple.fr";
+  await accounts().setJSON(accountKey(email), { email, ...hashPassword("motdepasse1"), role: "member", premium: false, createdAt: Date.now() });
+  const session = (id, amount) => ({ id, mode: "payment", payment_status: "paid", amount_total: amount, currency: "eur", metadata: { jd: "premium", cents: "13999", offre: "12m" }, customer: "cus_2", customer_details: { email } });
+  const low = "cs_test_" + "c".repeat(20), ok = "cs_test_" + "d".repeat(20);
+  t.mock.method(globalThis, "fetch", async (url) => new Response(JSON.stringify(String(url).includes(low) ? session(low, 800) : session(ok, 13999)), { status: 200 }));
+  assert.equal((await (await paiement(new Request("https://site.test/api/paiement?session=" + low))).json()).status, "pending");
+  assert.equal((await accounts().get(accountKey(email), { type: "json" })).premium, false);
+  const before = Date.now();
+  assert.equal((await (await paiement(new Request("https://site.test/api/paiement?session=" + ok))).json()).status, "ok");
+  const acc = await accounts().get(accountKey(email), { type: "json" });
+  assert.equal(acc.premium, true);
+  assert.ok(acc.expires >= before + 365 * DAY && acc.expires <= Date.now() + 365 * DAY);
+});
