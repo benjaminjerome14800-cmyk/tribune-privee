@@ -14,4 +14,5 @@ export const verifyPassword = (password, rec) => {
   const got = crypto.scryptSync(String(password), salt, 32).toString("hex");
   return got.length === expected.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expected));
 };
-export const accounts = () => getStore("accounts");
+// Lecture « strong » : une écriture est visible tout de suite (évite d'appliquer deux fois un même paiement).
+export const accounts = () => getStore({ name: "accounts", consistency: "strong" });

@@ -11,10 +11,10 @@ export default async (req) => {
   const payload = await req.text();
   const ev = verifyEvent(payload, req.headers.get("stripe-signature"), secret);
   if (!ev) return json({ error: "Signature Stripe invalide" }, 400);
-  const codes = getStore("codes");
+  const codes = getStore({ name: "codes", consistency: "strong" });
   const newCode = async () => { let c = makeCode(); while (await codes.get(c)) c = makeCode(); return c; };
   try {
-    const done = await applyEvent(ev, { codes, pay: getStore("stripe"), makeCode: newCode });
+    const done = await applyEvent(ev, { codes, pay: getStore({ name: "stripe", consistency: "strong" }), makeCode: newCode });
     console.log(`[stripe] ${ev.type} ${ev.id} : ${done}`);
     return json({ ok: true, done });
   } catch (e) {

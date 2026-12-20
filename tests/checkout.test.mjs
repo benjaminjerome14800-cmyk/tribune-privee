@@ -110,3 +110,36 @@ test("retour après paiement d'1 an : 365 jours ; montant trop faible refusé", 
   assert.equal(acc.premium, true);
   assert.ok(acc.expires >= before + 365 * DAY && acc.expires <= Date.now() + 365 * DAY);
 });
+
+/* Paiement compté deux fois (retour + revérification avant que l'écriture soit visible) : bloqué, et l'ancien doublon corrigé. */
+test("un même paiement n'ajoute qu'une fois ses jours au compte, même si le magasin « stripe » l'a oublié", async () => {
+  const { applyEvent } = await import("../netlify/lib/stripe.mjs");
+  const { getStore } = await import("@netlify/blobs");
+  const email = "double@exemple.fr";
+  await accounts().setJSON(accountKey(email), { email, ...hashPassword("motdepasse1"), role: "member", premium: false, createdAt: Date.now() });
+  const ev = { type: "checkout.session.completed", data: { object: { id: "cs_test_double", mode: "payment", payment_status: "paid", amount_total: 3999, currency: "eur", metadata: { jd: "premium", cents: "3999", offre: "3m" }, customer_details: { email } } } };
+  let n = 0; const makeCode = async () => "TPDBL" + ++n;
+  const forgetful = { get: async () => null, setJSON: async () => {} }; // magasin qui ne voit pas encore l'écriture
+  const before = Date.now();
+  await applyEvent(ev, { codes: getStore("codes"), pay: forgetful, makeCode });
+  assert.equal(await applyEvent(ev, { codes: getStore("codes"), pay: forgetful, makeCode }), "déjà traité (compte)");
+  const acc = await accounts().get(accountKey(email), { type: "json" });
+  assert.ok(acc.expires <= Date.now() + 92 * DAY && acc.expires >= before + 92 * DAY);
+});
+
+test("correction unique des comptes doublés : retour à achat + 92 jours, une seule fois", async () => {
+  const { fixDoubleStripe } = await import("../netlify/lib/stripe.mjs");
+  const { getStore } = await import("@netlify/blobs");
+  const codes = getStore("codes-fix"), pay = getStore("stripe-fix");
+  const t0 = Date.now() - 2 * DAY, email = "doublé@exemple.fr", solo = "solo@exemple.fr";
+  await codes.setJSON("A1", { code: "A1", source: "stripe", email, createdAt: t0, expires: t0 + 92 * DAY });
+  await codes.setJSON("A2", { code: "A2", source: "stripe", email, createdAt: t0 + 5000, expires: t0 + 184 * DAY });
+  await codes.setJSON("B1", { code: "B1", source: "stripe", email: solo, createdAt: t0, expires: t0 + 92 * DAY });
+  await accounts().setJSON(accountKey(email), { email, premium: true, expires: t0 + 184 * DAY });
+  await accounts().setJSON(accountKey(solo), { email: solo, premium: true, expires: t0 + 92 * DAY });
+  assert.equal(await fixDoubleStripe({ codes, pay }), "1 compte(s) corrigé(s)");
+  assert.equal((await accounts().get(accountKey(email), { type: "json" })).expires, t0 + 92 * DAY);
+  assert.equal((await accounts().get(accountKey(solo), { type: "json" })).expires, t0 + 92 * DAY);
+  assert.equal((await codes.get("A2", { type: "json" })).expires, t0 + 92 * DAY);
+  assert.equal(await fixDoubleStripe({ codes, pay }), "déjà fait");
+});
