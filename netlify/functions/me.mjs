@@ -39,7 +39,7 @@ export default async (req) => {
     // offres au choix du paiement intégré (prix fixés côté serveur)
     offres: secretKey() ? offers().map(({ id, days, cents, promo }) => ({ id, duree: days, cents, ...(promo ? { promo: true } : {}) })) : [],
     portal: portalUrl(), // gérer ou résilier son abonnement (portail client Stripe)
-    adresse: (process.env.LEGAL_ADRESSE || "").slice(0, 200), // adresse de l'éditeur (mentions légales)
+    adresse: (process.env.LEGAL_ADRESSE || "").slice(0, 200), // adresse de l'éditeur (mentions légales), vide = « communiquée sur simple demande »
     mediateur: (process.env.LEGAL_MEDIATEUR || "").slice(0, 300), // médiateur de la consommation (CGV)
     abonnement: secretKey() ? false : isSubscription(),
     duree: secretKey() || !isSubscription() ? oneTimeDays() : 0, // durée d'un achat unique (jours)
