@@ -147,6 +147,8 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     const email = String(o.customer_details?.email || o.customer_email || "").slice(0, 120);
     const accountStore = accounts();
     const account = email && await accountStore.get(accountKey(normalizeEmail(email)), { type: "json" });
+    // Un même paiement ne compte qu'une fois sur le compte, même si le retour sur le site et le webhook arrivent ensemble.
+    if (account?.paid?.includes(o.id)) return "déjà traité (compte)";
     const code = await makeCode();
     // Achat unique : les jours s'ajoutent à un accès encore valable (repayer avant la fin ne fait rien perdre).
     const left = account?.premium && account.expires > now ? account.expires : now;
@@ -165,7 +167,7 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
     await codes.setJSON(code, rec);
     await pay.setJSON("cs:" + o.id, { code, t: now });
     if (sub) await pay.setJSON("sub:" + sub, { code });
-    if (account) await accountStore.setJSON(accountKey(account.email), { ...account, premium: true, expires: rec.expires, sub: sub || account.sub || null, updatedAt: now });
+    if (account) await accountStore.setJSON(accountKey(account.email), { ...account, premium: true, expires: rec.expires, sub: sub || account.sub || null, paid: [...(account.paid || []).slice(-30), o.id], updatedAt: now });
     return `code ${code} créé`;
   }
 
@@ -202,4 +204,31 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
   }
 
   return "ignoré";
+}
+
+/**
+ * Correction unique (20/12) : avant cette version, un même paiement pouvait être compté deux fois
+ * (retour sur le site + nouvelle vérification avant que la première écriture soit visible), ce qui doublait la durée.
+ * Deux codes Stripe du même e-mail créés à moins de 30 minutes d'écart = le même paiement : on retire le doublon.
+ */
+export async function fixDoubleStripe({ codes, pay, accountStore = accounts(), now = Date.now() }) {
+  const FLAG = "fix:double-1220";
+  if (await pay.get(FLAG, { type: "json" })) return "déjà fait";
+  const { blobs } = await codes.list();
+  const recs = (await Promise.all(blobs.map((b) => codes.get(b.key, { type: "json" })))).filter((r) => r?.source === "stripe" && r.email && !r.sub);
+  const byEmail = new Map();
+  for (const r of recs) { const k = normalizeEmail(r.email); byEmail.set(k, [...(byEmail.get(k) || []), r]); }
+  const fixed = [];
+  for (const [email, list] of byEmail) {
+    list.sort((a, b) => a.createdAt - b.createdAt);
+    let keep = list[0], end = keep.expires;
+    for (const r of list.slice(1)) {
+      if (r.createdAt - keep.createdAt < 30 * 60e3) { await codes.setJSON(r.code, { ...r, expires: keep.expires, doublon: true }); continue; }
+      keep = r; end = Math.max(end, r.expires);
+    }
+    const key = accountKey(email), acc = await accountStore.get(key, { type: "json" });
+    if (acc?.premium && acc.expires > end) { await accountStore.setJSON(key, { ...acc, expires: end, updatedAt: now }); fixed.push(email); }
+  }
+  await pay.setJSON(FLAG, { t: now, fixed: fixed.length });
+  return `${fixed.length} compte(s) corrigé(s)`;
 }

@@ -10,7 +10,7 @@ const MAX_AGE = 48 * 3600e3;
 export default async (req) => {
   const id = new URL(req.url).searchParams.get("session") || "";
   if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(id)) return json({ error: "Lien de paiement invalide." }, 400);
-  const pay = getStore("stripe"), codes = getStore("codes");
+  const pay = getStore({ name: "stripe", consistency: "strong" }), codes = getStore({ name: "codes", consistency: "strong" });
   let link = await pay.get("cs:" + id, { type: "json" });
   if (!link && secretKey()) {
     // Paiement intégré : on demande directement à Stripe si la session est payée (le webhook n'est pas indispensable).
