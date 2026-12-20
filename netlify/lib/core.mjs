@@ -79,18 +79,21 @@ export const codeTag = (c) => crypto.createHmac("sha256", secret()).update("tag|
 /** IP du visiteur, fournie par Netlify (non falsifiable, contrairement à x-forwarded-for). */
 export const clientIp = (req) => req.headers.get("x-nf-client-connection-ip") || "anon";
 
+/** Après un changement de mot de passe (pwAt), les sessions ouvertes avant sont refusées. */
+const samePassword = (s, acc) => !acc?.pwAt || s.pwAt === acc.pwAt;
+
 /** Session valide : admin, ou abonné dont le code est actif et lié à cet appareil. */
 export async function getUser(req) {
   const s = readSession(req);
   if (!s) return null;
   if (s.role === "admin") {
     // Admin par compte e-mail : le compte doit toujours avoir le rôle admin.
-    if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return isAdminAccount(acc) ? s : null; }
+    if (s.email) { const acc = await accounts().get(accountKey(s.email), { type: "json" }); return isAdminAccount(acc) && samePassword(s, acc) ? s : null; }
     return null; // les anciennes sessions admin par code ne sont plus acceptées : e-mail + mot de passe uniquement
   }
   if (s.email) {
     const rec = await accounts().get(accountKey(s.email), { type: "json" });
-    if (!rec) return null;
+    if (!rec || !samePassword(s, rec)) return null;
     if (isAdminAccount(rec)) return { ...s, role: "admin", email: rec.email };
     // Période payée finie : la personne reste connectée, mais redevient membre gratuit (elle peut repayer).
     const premium = !!rec.premium && !(rec.expires && rec.expires < Date.now());

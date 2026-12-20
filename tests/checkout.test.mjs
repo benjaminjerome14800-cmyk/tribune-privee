@@ -58,7 +58,7 @@ test("pas connecté : pas de page de paiement", async () => {
 test("retour après paiement : le site vérifie chez Stripe et active 92 jours, même sans webhook", async (t) => {
   const id = "cs_test_" + "b".repeat(20);
   let paid = false;
-  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ id, mode: "payment", payment_status: paid ? "paid" : "unpaid", customer: "cus_1", customer_details: { email: EMAIL } }), { status: 200 }));
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ id, mode: "payment", payment_status: paid ? "paid" : "unpaid", currency: "eur", amount_total: 800, metadata: { jd: "premium", cents: "800" }, customer: "cus_1", customer_details: { email: EMAIL } }), { status: 200 }));
   const ask = async () => (await paiement(new Request("https://site.test/api/paiement?session=" + id))).json();
   assert.equal((await ask()).status, "pending");
   paid = true;

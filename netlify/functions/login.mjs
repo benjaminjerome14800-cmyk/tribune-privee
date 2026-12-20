@@ -11,6 +11,16 @@ async function failures(store, ip) {
   const rec = await store.get(failKey(ip), { type: "json" }).catch(() => null);
   return rec && rec.t + WINDOW_MS > Date.now() ? rec : { t: Date.now(), n: 0 };
 }
+/** Compteur générique : renvoie true si la limite est déjà atteinte, sinon compte cette demande. */
+async function overLimit(store, key, max, windowMs) {
+  const rec = await store.get(key, { type: "json" }).catch(() => null);
+  const cur = rec && rec.t + windowMs > Date.now() ? rec : { t: Date.now(), n: 0 };
+  if (cur.n >= max) return true;
+  await store.setJSON(key, { t: cur.t, n: cur.n + 1 }).catch(() => {});
+  return false;
+}
+const ipKey = (prefix, ip) => prefix + ip.replace(/[^a-zA-Z0-9:._-]/g, "_").slice(0, 80);
+const TOO_MANY = () => json({ error: "Trop de demandes. Réessaie dans un moment." }, 429);
 
 /** Lien de confirmation d'adresse, envoyé avant d'ouvrir les droits admin (au plus un toutes les 5 minutes). */
 async function sendVerify(store, email, origin) {
@@ -34,10 +44,15 @@ export default async (req) => {
   if ((process.env.SESSION_SECRET || "").length < 32) return json({ error: "Connexion indisponible : configuration du site incomplète." }, 503);
 
   const body = await readBody(req);
+  const limits = getStore("login-limits");
+  const ip = clientIp(req);
   if (body.action === "reset-request") {
     if (!process.env.RESEND_API_KEY) return json({ error: "L'envoi d'e-mails n'est pas encore activé. Écris-nous à jeudecisif.contact@gmail.com pour recevoir un lien de réinitialisation." }, 503);
     const email = normalizeEmail(body.email);
     if (!validEmail(email)) return json({ ok: true });
+    // Au plus 5 demandes par heure et par IP, et un e-mail toutes les 5 minutes par adresse (pas d'avalanche d'e-mails).
+    if (await overLimit(limits, ipKey("reset-ip:", ip), 5, 3600e3)) return TOO_MANY();
+    if (await overLimit(limits, "reset-mail:" + accountKey(email), 1, 5 * 60e3)) return json({ ok: true });
     const store = accounts(), existing = await store.get(accountKey(email), { type: "json" });
     if (existing) {
       const token = crypto.randomBytes(24).toString("hex");
@@ -60,7 +75,8 @@ export default async (req) => {
     if (!rec || rec.expires < Date.now()) return json({ error: "Lien invalide ou expiré." }, 400);
     const key = accountKey(rec.email), account = await store.get(key, { type: "json" });
     if (!account) return json({ error: "Compte introuvable." }, 400);
-    await store.setJSON(key, { ...account, ...hashPassword(password), emailVerified: true, updatedAt: Date.now() }); await store.delete("reset:" + token); // le lien a été ouvert depuis la boîte mail : adresse confirmée
+    // pwAt change : toutes les sessions ouvertes avant le nouveau mot de passe sont déconnectées.
+    await store.setJSON(key, { ...account, ...hashPassword(password), pwAt: Date.now(), emailVerified: true, updatedAt: Date.now() }); await store.delete("reset:" + token); // le lien a été ouvert depuis la boîte mail : adresse confirmée
     return json({ ok: true });
   }
   if (body.action === "verify-email") {
@@ -73,8 +89,6 @@ export default async (req) => {
     return json({ ok: true, admin: adminEligible(account) });
   }
   const { code } = body;
-  const limits = getStore("login-limits");
-  const ip = clientIp(req);
   const f = await failures(limits, ip);
   const failLogin = async (msg) => {
     if (f.n >= MAX_FAILS) return json({ error: "Trop d'essais. Réessaie dans 15 minutes." }, 429);
@@ -89,6 +103,7 @@ export default async (req) => {
     const key = accountKey(email);
     const existing = await store.get(key, { type: "json" });
     if (body.action === "register") {
+      if (await overLimit(limits, ipKey("register:", ip), 5, 3600e3)) return TOO_MANY(); // 5 comptes par heure et par IP
       if (existing) return json({ error: "Un compte existe déjà avec cet e-mail. Connecte-toi." }, 409);
       const pw = hashPassword(password);
       const invited = await store.get("admin-invite:" + key, { type: "json" }); // accès admin donné avant la création du compte
@@ -97,15 +112,23 @@ export default async (req) => {
       await store.setJSON(key, acc);
       if (invited) await store.delete("admin-invite:" + key);
       const pending = adminEligible(acc) ? (await sendVerify(store, email, new URL(req.url).origin), VERIFY_MSG) : undefined;
-      return json({ ok: true, role: "member", registered: true, notice: pending }, 200, { "set-cookie": sessionCookie({ role: "member", email }) });
+      return json({ ok: true, role: "member", registered: true, notice: pending }, 200, { "set-cookie": sessionCookie({ role: "member", email, pwAt: acc.pwAt || 0 }) });
     }
-    if (!existing || !verifyPassword(password, existing)) return failLogin("E-mail ou mot de passe incorrect.");
+    // Limite vérifiée AVANT le mot de passe : après 10 échecs (par IP ou sur ce compte), même le bon mot de passe est refusé 15 minutes.
+    const acctFail = "fail-acct:" + key;
+    const fa = await limits.get(acctFail, { type: "json" }).catch(() => null);
+    const faCur = fa && fa.t + WINDOW_MS > Date.now() ? fa : { t: Date.now(), n: 0 };
+    if (f.n >= MAX_FAILS || faCur.n >= MAX_FAILS) return json({ error: "Trop d'essais. Réessaie dans 15 minutes." }, 429);
+    if (!existing || !verifyPassword(password, existing)) {
+      await limits.setJSON(acctFail, { t: faCur.t, n: faCur.n + 1 }).catch(() => {});
+      return failLogin("E-mail ou mot de passe incorrect.");
+    }
     // Accès Premium expiré : connexion acceptée en membre gratuit (contenu gratuit + offre pour repayer).
     const premium = !!existing.premium && !(existing.expires && existing.expires < Date.now());
     const role = isAdminAccount(existing) ? "admin" : premium ? "vip" : "member";
     await store.setJSON(key, { ...existing, lastLogin: Date.now() });
     const notice = role !== "admin" && adminEligible(existing) ? (await sendVerify(store, email, new URL(req.url).origin), VERIFY_MSG) : undefined;
-    return json({ ok: true, role, notice }, 200, { "set-cookie": sessionCookie({ role, email }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
+    return json({ ok: true, role, notice }, 200, { "set-cookie": sessionCookie({ role, email, pwAt: existing.pwAt || 0 }, role === "admin" ? { days: ADMIN_DAYS } : {}) });
   }
   const c = normCode(code);
   if (!c) return json({ error: "Entre ton e-mail et ton mot de passe." }, 400);

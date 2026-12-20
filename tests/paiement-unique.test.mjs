@@ -15,7 +15,7 @@ const DAY = 864e5;
 const memStore = () => { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, setJSON: async (k, v) => void m.set(k, structuredClone(v)) }; };
 let n = 0;
 const ctx = (now) => ({ codes: memStore(), pay: memStore(), makeCode: async () => `TP-UNIQ-${++n}`, now });
-const achat = (id, email) => ({ id: "evt_" + id, type: "checkout.session.completed", data: { object: { id, mode: "payment", payment_status: "paid", customer: "cus_1", customer_details: { email } } } });
+const achat = (id, email) => ({ id: "evt_" + id, type: "checkout.session.completed", data: { object: { id, mode: "payment", payment_status: "paid", currency: "eur", amount_total: 800, metadata: { jd: "premium", cents: "800" }, customer: "cus_1", customer_details: { email } } } });
 const post = (fn, body) => fn(new Request("https://site.test/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 const meWith = (cookie) => me(new Request("https://site.test/api/me", { headers: { cookie } }));
 const newAccount = (email, extra = {}) => accounts().setJSON(accountKey(email), { email, ...hashPassword("motdepasse1"), role: "member", premium: false, createdAt: Date.now(), ...extra });
