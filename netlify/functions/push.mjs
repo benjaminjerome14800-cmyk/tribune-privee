@@ -7,7 +7,7 @@ export default async (req) => {
   if (error) return error;
   if (req.method === "GET") return json({ key: (await vapidKeys()).pub });
   const b = await readBody(req);
-  if (req.method === "DELETE") { await removeSub(b?.endpoint); return json({ ok: true }); }
+  if (req.method === "DELETE") { await removeSub(b?.endpoint, user.code || user.role, user.role === "admin"); return json({ ok: true }); }
   if (req.method === "POST") {
     try { await addSub(b?.sub, user.code || user.role, user.role); } catch (e) { return json({ error: e.message }, 400); }
     return json({ ok: true });

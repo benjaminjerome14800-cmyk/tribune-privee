@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { verifyEvent, signPayload, applyEvent, GRACE_DAYS, FIRST_DAYS, ONE_TIME_DAYS, paymentLink, portalUrl } from "../netlify/lib/stripe.mjs";
 
+// Ancien mode « lien de paiement Stripe » (abonnement) : les paiements sans marque du site sont acceptés.
+process.env.STRIPE_PAYMENT_LINK = "https://buy.stripe.com/test_abc";
 const SECRET = "whsec_test_123";
 const DAY = 864e5;
 const memStore = () => { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, setJSON: async (k, v) => void m.set(k, structuredClone(v)) }; };
@@ -80,4 +82,19 @@ test("liens Stripe : seules les adresses Stripe sont acceptées", () => {
   assert.equal(portalUrl(), "");
   process.env.STRIPE_PAYMENT_LINK = "https://evil.example/buy.stripe.com/";
   assert.equal(paymentLink(), "");
+});
+
+test("paiement intégré : mauvais montant, autre devise ou autre produit n'ouvrent rien", async () => {
+  const pay = (over) => ev("checkout.session.completed", { id: "cs_test_" + Math.random(), mode: "payment", payment_status: "paid", currency: "eur", amount_total: 800, metadata: { jd: "premium", cents: "800" }, customer_details: { email: "x@example.com" }, ...over });
+  const c = ctx();
+  assert.match(await applyEvent(pay({ amount_total: 100 }), c), /ignoré/);
+  assert.match(await applyEvent(pay({ amount_total: 0, payment_status: "no_payment_required" }), c), /ignoré/);
+  assert.match(await applyEvent(pay({ currency: "usd" }), c), /ignoré/);
+  const saved = process.env.STRIPE_PAYMENT_LINK; delete process.env.STRIPE_PAYMENT_LINK;
+  const savedPrice = process.env.VIP_PRICE; process.env.VIP_PRICE = "8 €";
+  assert.match(await applyEvent(pay({ metadata: {}, amount_total: 100 }), c), /autre produit/);
+  if (savedPrice === undefined) delete process.env.VIP_PRICE; else process.env.VIP_PRICE = savedPrice;
+  process.env.STRIPE_PAYMENT_LINK = saved;
+  assert.equal(c.codes.m.size, 0);
+  assert.match(await applyEvent(pay({}), c), /créé/);
 });

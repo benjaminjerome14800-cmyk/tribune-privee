@@ -64,6 +64,8 @@ export async function createCheckout({ email, origin }) {
     customer_email: email,
     client_reference_id: email.slice(0, 200),
     "metadata[email]": email,
+    "metadata[jd]": "premium", // marque des paiements créés par le site : montant attendu vérifié au retour
+    "metadata[cents]": String(cents),
     locale: "fr",
     success_url: `${origin}/?paiement={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/#vip`,
@@ -105,6 +107,14 @@ export async function applyEvent(ev, { codes, pay, makeCode, now = Date.now() })
 
   if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") {
     if (!["paid", "no_payment_required"].includes(o.payment_status)) return "paiement pas encore encaissé";
+    // Seuls les paiements du site ouvrent le Premium : bon produit, bonne devise, montant complet.
+    // (Un autre lien de paiement du même compte Stripe, un don ou un test à 1 € ne donne rien.)
+    if (o.metadata?.jd === "premium") {
+      const cents = Number(o.metadata.cents) || 0;
+      if (String(o.currency || "").toLowerCase() !== "eur" || !cents || Number(o.amount_total) !== cents) return "montant ou devise inattendu : ignoré";
+    } else if (!paymentLink() && !(o.mode === "payment" && String(o.currency || "").toLowerCase() === "eur" && priceCents() && Number(o.amount_total) === priceCents())) {
+      return "paiement d'un autre produit : ignoré"; // sans marque du site : accepté seulement au prix exact de l'offre (paiements commencés avant cette version)
+    }
     const done = await pay.get("cs:" + o.id, { type: "json" });
     if (done?.code) return "déjà traité"; // Stripe renvoie parfois le même événement
     const sub = o.mode === "subscription" ? idOf(o.subscription) : null;

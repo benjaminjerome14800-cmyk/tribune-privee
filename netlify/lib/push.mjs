@@ -55,7 +55,13 @@ export async function addSub(sub, who = "", role = "") {
   if (!sub?.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) throw new Error("Abonnement invalide.");
   await store().setJSON(subKey(sub.endpoint), { sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, who, role, at: Date.now() });
 }
-export async function removeSub(endpoint) { if (endpoint) await store().delete(subKey(endpoint)); }
+/** Désabonne un appareil : seulement le sien (même compte ou même code), sauf pour un admin. */
+export async function removeSub(endpoint, who = "", admin = false) {
+  if (!endpoint) return;
+  const rec = await store().get(subKey(endpoint), { type: "json" }).catch(() => null);
+  if (!rec || (!admin && String(rec.who || "") !== String(who))) return;
+  await store().delete(subKey(endpoint));
+}
 
 /** L'appareil a-t-il encore droit aux notifications ? Un code VIP expiré ou révoqué les coupe,
     comme le retrait du code commun pour les membres. Les admins gardent l'accès. */
