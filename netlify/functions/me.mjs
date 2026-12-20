@@ -15,7 +15,7 @@ async function track(user, view) {
   await store.setJSON(key, { ...acc, lastSeen: now, lastDay: day, days, views }).catch(() => {});
 }
 import { accessOpen } from "../lib/core.mjs";
-import { paymentLink, portalUrl, isSubscription, oneTimeDays, secretKey, priceCents } from "../lib/stripe.mjs";
+import { paymentLink, portalUrl, isSubscription, oneTimeDays, secretKey, offers } from "../lib/stripe.mjs";
 
 export default async (req) => {
   const { user, error } = await guard(req, "public");
@@ -35,12 +35,14 @@ export default async (req) => {
     telegram: process.env.TELEGRAM_URL || "",
     price: (process.env.VIP_PRICE || "").slice(0, 20), // prix affiché sur l'offre (ex. « 19 € »), vide = non affiché
     // bouton de paiement : « checkout » = paiement intégré (clé Stripe), sinon lien de paiement Stripe, vide = pas encore branché
-    pay: secretKey() && priceCents() ? "checkout" : paymentLink(),
+    pay: secretKey() ? "checkout" : paymentLink(),
+    // offres au choix du paiement intégré (prix fixés côté serveur)
+    offres: secretKey() ? offers().map(({ id, days, cents, promo }) => ({ id, duree: days, cents, ...(promo ? { promo: true } : {}) })) : [],
     portal: portalUrl(), // gérer ou résilier son abonnement (portail client Stripe)
     adresse: (process.env.LEGAL_ADRESSE || "").slice(0, 200), // adresse de l'éditeur (mentions légales)
     mediateur: (process.env.LEGAL_MEDIATEUR || "").slice(0, 300), // médiateur de la consommation (CGV)
-    abonnement: secretKey() && priceCents() ? false : isSubscription(),
-    duree: (secretKey() && priceCents()) || !isSubscription() ? oneTimeDays() : 0, // durée d'un achat unique (jours)
+    abonnement: secretKey() ? false : isSubscription(),
+    duree: secretKey() || !isSubscription() ? oneTimeDays() : 0, // durée d'un achat unique (jours)
     expires: user.premium ? user.expires || null : null,
   }, 200, renew);
 };

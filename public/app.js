@@ -958,6 +958,8 @@ function vLegal() {
   const adr = S.me?.adresse ? esc(S.me.adresse) : "adresse communiquée sur simple demande à l’adresse de contact";
   const prix = S.me?.price ? esc(S.me.price) : "le prix affiché sur la page Espace membres";
   const duree = S.me?.duree || 92;
+  const liste = (S.me?.offres||[]).map(o=>`${o.duree} jours pour ${eurosJD(o.cents)}${o.promo?' (offre de lancement)':''}`);
+  const offreTxt = liste.length ? `pendant la durée choisie à compter du paiement, selon l'offre retenue : ${liste.join(' ; ')}, prix TTC` : `pendant ${duree} jours à compter du paiement, pour ${prix} TTC`;
   return `<section class="prose"><h1>Mentions légales</h1>
   <h2>Éditeur</h2><p>Jeu Décisif est édité par Benjamin Jérôme, entrepreneur individuel (micro-entreprise), nom commercial « Jeu Décisif ». SIREN 133 622 696. Adresse : ${adr}. TVA non applicable, art. 293 B du CGI. Directeur de la publication : Benjamin Jérôme. Contact : <a href="mailto:jeudecisif.contact@gmail.com">jeudecisif.contact@gmail.com</a>.</p>
   <h2>Hébergeur</h2><p>Netlify, Inc. · 101 2nd Street, San Francisco, CA 94105, États-Unis · www.netlify.com</p>
@@ -972,7 +974,7 @@ function vLegal() {
   <li><b>Paiement :</b> traité par Stripe (Stripe Payments Europe, Ltd., Irlande), qui ne transmet jamais tes coordonnées bancaires au site. Le site garde seulement l'adresse e-mail du paiement et la référence Stripe de l'achat.</li></ul>
   <p>Les données d'un compte sont conservées tant que le compte existe, puis supprimées dans les 3 ans suivant la dernière connexion ; les pièces comptables liées aux paiements sont gardées 10 ans (obligation légale). Tu peux demander l'accès, la rectification ou la suppression de tes données à l'adresse de contact, et saisir la CNIL (www.cnil.fr).</p>
   <h2 id="cgv">Conditions générales de vente</h2>
-  <p><b>Offre.</b> L'accès Premium donne accès aux analyses réservées aux membres pendant ${duree} jours à compter du paiement, pour ${prix} TTC (TVA non applicable, art. 293 B du CGI). Il s'agit d'un <b>paiement unique, sans renouvellement automatique</b> : à la fin de la période, le compte repasse en accès gratuit, sans aucun prélèvement. Un nouveau paiement avant la fin ajoute ${duree} jours à la date de fin.</p>
+  <p><b>Offre.</b> L'accès Premium donne accès aux analyses réservées aux membres ${offreTxt} (TVA non applicable, art. 293 B du CGI). Il s'agit d'un <b>paiement unique, sans renouvellement automatique</b> : à la fin de la période, le compte repasse en accès gratuit, sans aucun prélèvement. Un nouveau paiement avant la fin ajoute la durée achetée à la date de fin.</p>
   <p><b>Commande et paiement.</b> La commande se fait depuis la page Espace membres, avec un compte e-mail. Le paiement par carte est traité par Stripe. L'accès est activé dès la confirmation du paiement.</p>
   <p><b>Droit de rétractation.</b> L'accès Premium est un contenu numérique fourni immédiatement. Au moment de payer, tu demandes expressément cet accès immédiat et reconnais perdre ton droit de rétractation de 14 jours (article L221-28, 13° du Code de la consommation).</p>
   <p><b>Absence de garantie de résultat.</b> Les analyses sont des opinions. Aucun gain n'est garanti ni promis ; les pertes éventuelles liées aux paris restent à la charge du parieur. Service réservé aux majeurs.</p>
@@ -1103,15 +1105,26 @@ function vMerci() {
     : `<h1>Paiement reçu</h1><p>On active ton compte Premium… (quelques secondes)</p>${skel(1)}`;
   return `<div class="lp"><section class="lp-sec"><span class="eyebrow">Paiement</span>${body}</section></div>`;
 }
-/* Offre unique, réglée dans Netlify : VIP_PRICE (prix affiché) et STRIPE_DUREE_JOURS (durée d'un paiement unique). */
+/* Offres : avec le paiement intégré, /api/me renvoie la liste (tarifs de base + offre de lancement VIP_PRICE / STRIPE_DUREE_JOURS),
+   prix fixés côté serveur. Sans clé Stripe, une seule offre (lien de paiement). */
 const dureeJD = d => !d ? 'Abonnement mensuel' : d>=89&&d<=93 ? '3 mois' : d>=28&&d<=31 ? '1 mois' : d>=180&&d<=184 ? '6 mois' : d>=365&&d<=366 ? '1 an' : d+' jours';
 const dateJD = t => new Date(t).toLocaleDateString('fr-FR',{...tz,day:'numeric',month:'long',year:'numeric'});
-const offreJD = () => ({ duree: dureeJD(S.me?.abonnement === false ? S.me?.duree : 0), prix: S.me?.price || '' });
+const eurosJD = cents => (cents/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const offresJD = () => (S.me?.offres||[]).length ? S.me.offres.map(o=>({ id:o.id, duree:dureeJD(o.duree), prix:eurosJD(o.cents), cents:o.cents, jours:o.duree, promo:!!o.promo }))
+ : [{ id:'', duree: dureeJD(S.me?.abonnement === false ? S.me?.duree : 0), prix: S.me?.price || '' }];
+const offreJD = id => offresJD().find(o=>o.id===id) || offresJD()[0];
 function plansJD(){
- const o = offreJD(), unique = S.me?.abonnement === false;
+ const unique = S.me?.abonnement === false, list = offresJD();
+ const ref = list.find(o=>o.id==='1m'); // tarif de référence (1 mois) pour afficher l'économie
  const actif = S.me?.premium && S.me?.expires ? `<p class="muted">Ton accès Premium est actif jusqu’au ${dateJD(S.me.expires)}.</p>` : '';
- return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Indique ton e-mail, puis règle ton accès via Stripe. Ton accès s’active sur ton compte dès la confirmation du paiement.</p>${actif}
- <div class="jd-plans"><article><strong>${o.duree}</strong>${o.prix?`<b>${esc(o.prix)}</b>`:''}<small>${unique?'Paiement unique':'Sans engagement'}</small><button class="btn" type="button" data-buy="1" ${S.me?.pay?'':'disabled'}>${S.me?.pay?(S.me?.premium?'Prolonger mon accès':'Choisir cette offre'):'Ouverture prochaine'}</button></article></div>
+ const card = o => {
+  const mois = o.jours ? Math.max(1, Math.round(o.jours/30.4)) : 0;
+  const parMois = mois > 1 && o.cents ? `<span>${eurosJD(o.cents/mois)} / mois</span>` : '';
+  const eco = o.promo ? 'Offre de lancement' : o.id==='1m' ? 'Tarif de référence' : ref && mois > 1 && ref.cents*mois > o.cents ? 'Économie de '+eurosJD(ref.cents*mois-o.cents) : (unique?'Paiement unique':'Sans engagement');
+  return `<article${o.promo?' class="jd-promo"':''}><strong>${o.duree}</strong>${o.prix?`<b>${esc(o.prix)}</b>`:''}${parMois}<small>${eco}</small><button class="btn" type="button" data-buy="${esc(o.id)}" ${S.me?.pay?'':'disabled'}>${S.me?.pay?(S.me?.premium?'Prolonger mon accès':'Choisir cette offre'):'Ouverture prochaine'}</button></article>`;
+ };
+ return `<section class="jd-panel"><span class="eyebrow">Premium · 18+</span><h2>Crée ton accès membre</h2><p>Choisis ta durée, indique ton e-mail, puis règle ton accès via Stripe. Ton accès s’active sur ton compte dès la confirmation du paiement.</p>${actif}
+ <div class="jd-plans">${list.map(card).join('')}</div>
  <p>${unique?'Paiement unique, sans renouvellement automatique : l’accès Premium s’arrête tout seul à la fin de la période.':'L’abonnement se renouvelle chaque mois ; tu peux le résilier à tout moment depuis le portail Stripe.'}</p>
  <div class="jd-actions"><button class="btn ghost" type="button" data-login>J’ai déjà un compte</button><a href="mailto:jeudecisif.contact@gmail.com">Nous contacter</a></div></section>`
 }
@@ -1204,8 +1217,9 @@ document.addEventListener("click", async (e) => {
   if (!S.me) return;
   try {
     if (d.buy != null) {
-      const plan = offreJD();
+      const plan = offreJD(d.buy);
       if (!S.me?.pay) return flash("Le paiement sera bientôt disponible.");
+      S.buy = plan.id;
       openModal(`<div class="pay-modal"><button class="modal-x" type="button" data-close aria-label="Fermer">×</button><span class="eyebrow">Premium · ${plan.duree}${plan.prix ? " · " + esc(plan.prix) : ""}</span><h2>Crée ton compte et paie</h2><p>Ton compte est lié à ton e-mail. Après confirmation Stripe, l’accès Premium sera activé automatiquement.</p><form id="pay-form"><label for="pay-email">E-mail</label><input id="pay-email" name="email" type="email" autocomplete="email" placeholder="vous@email.com" required><label for="pay-password">Mot de passe</label><input id="pay-password" name="password" type="password" minlength="8" autocomplete="new-password" placeholder="8 caractères minimum" required><label class="pay-consent"><input name="consent" type="checkbox" required> J’accepte de recevoir les informations liées à mon compte et de gérer mes préférences à tout moment.</label><label class="pay-consent"><input name="retract" type="checkbox" required> Je demande l’accès immédiat à mon accès Premium et reconnais perdre mon droit de rétractation de 14 jours. J’accepte les <a href="#legal" data-close>conditions de vente</a>, je suis majeur.</label><button class="btn" type="submit">Créer mon compte et payer</button><small>🔒 Paiement sécurisé via Stripe. Aucun numéro de carte n’est conservé sur le site.</small></form></div>`);
       return;
     }
@@ -1311,7 +1325,7 @@ document.addEventListener("submit", async (e) => {
         if (!login.ok) throw new Error("Un compte existe déjà : vérifie ton mot de passe.");
       }
       if (S.me.pay === "checkout") {
-        const r = await fetch("/api/checkout", { method: "POST", credentials: "same-origin" });
+        const r = await fetch("/api/checkout", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ offre: S.buy || "" }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.url) throw new Error(j.error || "Paiement indisponible, réessaie dans un instant.");
         location.href = j.url;
