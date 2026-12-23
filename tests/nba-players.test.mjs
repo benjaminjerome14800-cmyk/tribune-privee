@@ -5,6 +5,7 @@ import { parisDate, addDays } from "../netlify/lib/dates.mjs";
 
 process.env.BALLDONTLIE_KEY = "test";
 const today = parisDate();
+const noon = Date.parse(today + "T12:00:00Z");
 process.env.NBA_SEASON_START = addDays(today, -3);
 const { syncPlayers, playersDay } = await import("../netlify/lib/nba-players.mjs");
 
@@ -17,12 +18,13 @@ test("synchronise les jours terminés puis calcule séries, ligne et défense pa
     const u = String(url);
     if (u.includes("/v1/teams")) return page(TEAMS);
     if (u.includes("/v1/stats")) { const d = new URL(u).searchParams.get("dates[]"); const k = d.slice(-2) % 7; return page([stat(d, 10, "Jay", "F", 1, 20 + k, 8), stat(d, 20, "Bam", "C", 2, 12, 10 + k)]); }
+    if (u.includes("/v1/games") && !u.includes(today)) return page([{ id: 5, status: "Final" }]);
     if (u.includes("/v1/games")) return page([{ id: 99, datetime: today + "T00:30:00Z", status: "scheduled", home_team: { id: 1 }, visitor_team: { id: 2 } }]);
     if (u.includes("/v1/player_injuries")) return page([{ player: { id: 20, first_name: "Bam", last_name: "X", team_id: 2 }, status: "Day-To-Day", description: "genou" }]);
     if (u.includes("player_props")) return new Response("{}", { status: 401 });
     return page([]);
   });
-  const r = await syncPlayers(20000);
+  const r = await syncPlayers(20000, noon);
   assert.equal(r.complete, true);
   const d = await playersDay(today);
   assert.equal(d.games.length, 1);

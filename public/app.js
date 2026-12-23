@@ -87,7 +87,7 @@ const NAV = [
   ["Nos paris"], ["proposes", "Paris du jour", I.ticket],
   ["NBA"], ["joueurs", "Joueurs NBA", I.chart], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table],
   ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table],
-  ["Suivi"], ["risques", "Jeu responsable", I.heart],
+  ["Suivi"], ["bilan", "Nos résultats", I.table], ["risques", "Jeu responsable", I.heart],
   ["Admin"], ["admin", "Espace admin", I.cog], ["resultats", "Bilan des paris", I.table],
 ];
 function renderNav() {
@@ -95,7 +95,7 @@ function renderNav() {
   const top = S.view.split("-")[0];
   const cur = top;
   const navList = isPublic()
-    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["risques", "Jeu responsable", I.heart]]
+    ? [["Jeu Décisif"], ["accueil", "Accueil", I.spark], ["vip", "Espace membres", I.ticket], ["Tennis"], ["tennis", "Matchs du jour", I.ball], ["tournois", "Tournois", I.table], ["NBA"], ["direct", "Matchs et scores", I.live], ["classements", "Classements", I.table], ["Suivi"], ["bilan", "Nos résultats", I.table], ["risques", "Jeu responsable", I.heart]]
     : NAV.filter((n) => !["Admin", "admin", "resultats"].includes(n[0]) || S.me?.role === "admin");
   const gcls = (g) => (/tennis/i.test(g) ? "g-tennis" : /nba/i.test(g) ? "g-nba" : "g-values");
   const groups = []; for (const n of navList) { if (n.length === 1) groups.push({ name: n[0], items: [] }); else (groups[groups.length - 1] || groups[groups.push({ name: "", items: [] }) - 1]).items.push(n); }
@@ -114,7 +114,7 @@ function parseHash() {
   return { view, param: rest.join("-") };
 }
 /* Partie publique : le minimum (scores, classements, équipes, résultats). Tout le reste demande une connexion. */
-const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "risques", "legal", "vip", "merci"]);
+const PUBLIC_VIEWS = new Set(["accueil", "direct", "classements", "tennis", "tournois", "bilan", "risques", "legal", "vip", "merci"]);
 const isPublic = () => S.me?.role === "public";
 function route() {
   if (!S.me) return;
@@ -131,7 +131,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 /* ---------- Illustrations des en-têtes (dessins maison, par rubrique) ---------- */
-const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", direct: "nba", classements: "nba", proposes: "values", paris: "values" };
+const SPORT_OF = { accueil: "tennis", vip: "values", merci: "values", bilan: "values", risques: "values", legal: "values", admin: "values", tennis: "tennis", tournois: "tennis", direct: "nba", classements: "nba", proposes: "values", paris: "values" };
 const ART = {
   tennis: `<svg viewBox="0 0 360 200" aria-hidden="true"><defs><linearGradient id="gc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A74E0"/><stop offset="1" stop-color="#2C52C0"/></linearGradient></defs>
     <path d="M70 196 L130 40 L300 40 L360 196 Z" fill="url(#gc)"/>
@@ -159,7 +159,7 @@ function render() {
   if (!S.me) return;
   renderNav();
   // On garde ouverts les blocs « Analyse complète » que le lecteur a ouverts (mise à jour automatique)
-  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",vip:"Espace membres",joueurs:"Joueurs NBA",resultats:"Bilan des paris",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
+  document.title=(S.view==="accueil"?"Tennis ATP et NBA":({direct:"NBA en direct",tennis:"Tennis",vip:"Espace membres",joueurs:"Joueurs NBA",resultats:"Bilan des paris",bilan:"Nos résultats",classements:"Classements NBA",tournois:"Tournois",legal:"Mentions légales",risques:"Jeu responsable"})[S.view]||"Espace personnel")+" · Jeu Décisif";
   const open = S.view === lastView ? [...document.querySelectorAll("#view details")].map((d) => d.open) : [];
   $("#view").innerHTML = VIEWS[S.view]();
   if (open.length) document.querySelectorAll("#view details").forEach((d, i) => { if (open[i]) d.open = true; });
@@ -291,12 +291,14 @@ const loadAccounts = () => load("accounts", async () => { S.accounts = (await ap
 const loadAdmins = () => load("admins", async () => { S.admins = (await api("/api/codes?admins=1")).admins; });
 const loadCodes = () => load("codes", async () => { S.codes = (await api("/api/codes")).codes; });
 const loadBilan = () => { load("bilan", async () => { const res=await api("/api/nba?r=bilan",{cache:"no-store"}); if(!res.summary)throw Error("Bilan indisponible"); S.bilan=res.summary; }, true); };
+const loadPublicBilan = () => load("pubBilan", async () => { S.pubBilan = await api("/api/nba?r=bilan-public", { cache: "no-store" }); }, true);
 const loadCom = () => load("com", async () => { S.com = await api("/api/com"); });
 
 const LOADERS = {
   merci: () => pollPayment(),
   joueurs: () => { if (!S.pl) load("pl", async () => { S.pl = await api("/api/nba?r=players"); }); },
   resultats: () => { if (!S.bilan) loadBilan(); },
+  bilan: () => loadPublicBilan(),
   direct: () => {loadLive();if(!S.standings)LOADERS.classements()},
   classements: () => load("standings", async () => { S.standings = await api("/api/nba?r=standings"); }),
   accueil: () => { if (!S.free) load("free", async () => { S.free = await api("/api/nba?r=gratuit"); }, true); if (!S.tennis.atp) loadTennis("atp"); if(!S.jdToday || S.jdToday.date!==parisToday()) load("jdtoday",async()=>{S.jdToday=await api("/api/nba?r=day&offset=0")},true); },
@@ -889,6 +891,23 @@ function vStats(){
 document.addEventListener('change',e=>{if(['jdmonth','jdsport'].includes(e.target.id)){const id=e.target.id;if(id==='jdmonth')jdMonth=e.target.value;else jdSport=e.target.value;render();document.getElementById(id)?.focus({preventScroll:true})}});
 document.addEventListener('click',e=>{if(e.target.closest('[data-jdretry]'))loadBilan()});
 
+/* Bilan public : la liste complète des paris réglés, sans pourcentage, rendement ni montant. */
+function vBilan(){
+ const d=S.pubBilan,list=d?.list;
+ const long=x=>new Date(x+'T12:00:00Z').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ const label={won:'Gagné',lost:'Perdu',void:'Annulé'},n=(s,one,many)=>{const k=list.filter(x=>x.statut===s).length;return k+' '+(k>1?many:one)};
+ const cote=x=>x.cote==null?'':` · ${x.coteMini?'cote mini':'cote'} ${Number(x.cote).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+ const res=x=>!x.resultat?'':` · ${x.joueur?'réalisé':'score'} : ${esc(x.resultat)}`;
+ const row=x=>`<div class="jd-game"><span><b class="bl-pari">${esc(x.pari)}</b><small>${esc(x.match)} · ${esc(x.sport)}${cote(x)}${res(x)}</small></span><b class="bl-st ${label[x.statut]?x.statut:''}">${label[x.statut]||''}</b></div>`;
+ const head=`<section class="jd-panel"><span class="eyebrow">Transparence · 18+</span><h1>Nos résultats</h1><p>Tous les paris proposés aux membres et réglés depuis le 16 décembre 2026, date de nos premiers paris NBA. Les perdants restent affichés comme les gagnants. Un pari en cours apparaît ici une fois son résultat connu.</p>${list?.length?`<p>${list.length} pari${list.length>1?'s':''} réglé${list.length>1?'s':''} : ${n('won','gagné','gagnés')}, ${n('lost','perdu','perdus')}, ${n('void','annulé','annulés')}.</p>`:''}</section>`;
+ const days=[...new Set((list||[]).map(x=>x.date))];
+ const body=list?.length?days.map(k=>`<section class="jd-panel"><h2 class="bl-day">${long(k)}</h2>${list.filter(x=>x.date===k).map(row).join('')}</section>`).join('')
+  :S.errors.pubBilan?'<section class="jd-panel"><p>Résultats momentanément indisponibles.</p><button class="btn" type="button" data-bilanretry>Réessayer</button></section>'
+  :!d?skel(2):`<section class="jd-panel"><p>${list?'Aucun pari réglé pour le moment.':'La liste est en cours de préparation. Reviens dans quelques minutes.'}</p></section>`;
+ return `<div class="lp">${head}${body}<section class="jd-panel"><h2>Bien lire cette page</h2><p>La date est celle du match à l’heure de Paris. « Annulé » : match reporté ou joueur qui n’a pas joué. « Cote mini » : aucune cote relevée automatiquement, c’est la cote minimale à laquelle le pari était proposé.</p><p>Les résultats passés ne préjugent pas des résultats à venir. Jouer comporte des risques : endettement, isolement, dépendance. Interdit aux moins de 18 ans. Aide gratuite et anonyme : 09 74 75 13 13.</p><a href="#risques">Jeu responsable →</a></section></div>`;
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-bilanretry]'))loadPublicBilan()});
+
 function openProof(srcs) {
   openModal(`<h2>Capture du pari</h2><div class="proof-view">${srcs.split("|").map((u) => `<img src="${esc(u)}" alt="Capture du pari">`).join("")}</div><p class="dim" style="font-size:.8rem">Montants et références masqués.</p>`);
 }
@@ -1013,7 +1032,7 @@ function jdAudit(){
  ${m.versions.map(z=>show(z.version,z)).join('')||'Aucune série versionnée disponible.'}`:'<p>Actualise pour recalculer le suivi sur les archives disponibles.</p>'}</section>`
 }
 document.addEventListener('click',e=>{if(S.me?.role==='admin'&&e.target.closest('[data-refreshjd]'))load('jdAudit',async()=>{S.jdAudit=await api('/api/audit?refresh=1',{cache:'no-store'})})});
-const VIEW_NAMES = { accueil: "Accueil", proposes: "Espace membres", paris: "Paris", tennis: "Tennis", tournois: "Tournois", direct: "Matchs NBA", classements: "Classements", joueurs: "Joueurs NBA", resultats: "Bilan", admin: "Admin", vip: "Offres", risques: "Jeu responsable" };
+const VIEW_NAMES = { accueil: "Accueil", proposes: "Espace membres", paris: "Paris", tennis: "Tennis", tournois: "Tournois", direct: "Matchs NBA", classements: "Classements", joueurs: "Joueurs NBA", resultats: "Bilan", bilan: "Nos résultats", admin: "Admin", vip: "Offres", risques: "Jeu responsable" };
 const ago = (t) => { if (!t) return "jamais"; const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
 function usageBox() {
   const a = S.accounts;
@@ -1157,6 +1176,7 @@ function vAccueil(){
  ${statsJD()}
  ${topGames?.length?`<section class="jd-panel"><span class="eyebrow">NBA · Heure de Paris</span><h2>${fmtLong(S.jdToday.date||parisToday())}</h2>${topGames.map(g=>`<a class="jd-game" href="#direct"><span>${esc(g.home)} – ${esc(g.away)}</span><b>${g.status==='scheduled'?fmtTime(g.date):g.status==='void'?'Reporté':esc(g.hs??'–')+' : '+esc(g.as??'–')+' · '+(g.status==='live'?'Direct':'Terminé')}</b></a>`).join('')}<a href="#direct">Tout le calendrier NBA →</a></section>`:''}
  ${freeJD()}
+ <section class="jd-panel"><h2>Gagné ou perdu, tout est affiché</h2><p>Tous nos paris réglés depuis le 16 décembre 2026, les perdants comme les gagnants.</p><a href="#bilan">Voir nos résultats →</a></section>
  ${productJD()}${howJD()}
  <section class="jd-panel"><h2>Qui sommes-nous ?</h2><p>Deux associés derrière Jeu Décisif, un même rendez-vous avant et après les rencontres. Nous séparons les observations de terrain, les estimations statistiques et les simulations.</p><a href="https://x.com/JeuDecisifprono" target="_blank" rel="noopener">Retrouve-nous sur X · @JeuDecisifprono ↗</a></section>
  ${plansJD()}${faqJD()}</div>`;
@@ -1179,7 +1199,7 @@ function jdCompare(d){
 }
 document.addEventListener('change',e=>{let i=e.target.dataset.jdplayer;if(i==null)return;jdPlayers[S.tour][+i]=+e.target.value;render();document.querySelector('[data-jdplayer="'+i+'"]')?.focus({preventScroll:true})});
 
-const VIEWS = { joueurs: vJoueurs, accueil: vAccueil, resultats: vStats, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
+const VIEWS = { joueurs: vJoueurs, accueil: vAccueil, resultats: vStats, bilan: vBilan, proposes: vProposes, paris: vProposes, tournois: vTournois, vip: vVip, direct: vDirect, classements: vClassements, tennis: vTennis, risques: vRisques, legal: vLegal, merci: vMerci, admin: vAdmin };
 
 /* ---------- Modale ---------- */
 async function submitResetForm(e) {

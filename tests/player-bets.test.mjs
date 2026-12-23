@@ -28,7 +28,7 @@ test("palier joueur : palier proposé par les bookmakers, cote mini d'au moins 1
 });
 
 test("règlement d'un pari joueur depuis la feuille de match", async () => {
-  await getStore("nba-players").setJSON("agg", { players: { 7: { logs: [{ d: "2026-12-16", g: 99, pts: 24, reb: 5, ast: 3, min: 30 }] } } });
+  await getStore("nba-players").setJSON("agg", { done: "2026-12-16", players: { 7: { logs: [{ d: "2026-12-16", g: 99, pts: 24, reb: 5, ast: 3, min: 30 }] } } });
   const leg = { pid: 7, game: 99, gd: "2026-12-16", stat: "pts", need: 22 };
   assert.equal((await settlePlayer(leg, "2026-12-17")).status, "won");
   assert.equal((await settlePlayer({ ...leg, need: 25 }, "2026-12-17")).status, "lost");
