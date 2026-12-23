@@ -947,5 +947,3 @@ details.notice.push div{margin-top:8px;line-height:1.6}
 .mx-match .mx-card{margin:0}
 .mx-match .mx-insights h3{font-family:var(--body);letter-spacing:0;font-size:.95rem;color:var(--mu-b)}
 .linklike{background:none;border:0;padding:0;color:var(--mu-b);cursor:pointer;text-align:left;font:inherit}
-/* Bilan public */
-.jd-panel .bl-day{font-size:clamp(20px,2.4vw,28px)}.jd-game .bl-pari{display:block;text-align:left}.bl-st{flex:none;padding:5px 12px;border-radius:20px;border:1px solid #8193ad}.jd-game .bl-st.won{background:#bff0cd;border-color:#bff0cd;color:#0b3a1c}.jd-game .bl-st.lost{background:#ffc9c2;border-color:#ffc9c2;color:#5c120a}
