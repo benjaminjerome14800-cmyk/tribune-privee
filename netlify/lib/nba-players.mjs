@@ -54,42 +54,48 @@ const compact = (r) => {
     pts: num(r.pts) || 0, reb: num(r.reb) || 0, ast: num(r.ast) || 0, fg3m: num(r.fg3m) || 0, stl: num(r.stl) || 0, blk: num(r.blk) || 0, w: g.home_team_score != null ? ((home ? g.home_team_score > g.visitor_team_score : g.visitor_team_score > g.home_team_score) ? 1 : 0) : null };
 };
 
+/** Dernier jour NBA (date US) dont tous les matchs sont normalement finis. Les matchs du soir se jouent la nuit à Paris :
+    avant 8 h, la veille n'est pas encore terminée. */
+export const lastFinishedDay = (now = Date.now()) => addDays(parisDate(new Date(now - 8 * 3600e3)), -1);
+const gameOver = (g) => g.postponed === true || /final|postpon|cancel/i.test(String(g.status || ""));
+/* v2 (23/12/2026) : avant, chaque journée était enregistrée à minuit, avant les matchs de la nuit, et jamais relue. */
+const META_V = 2, RELOAD_AFTER = "2026-12-15";
+
 /** Récupère les jours manquants (matchs terminés) puis reconstruit l'agrégat. Reprend là où il s'est arrêté :
     la progression est enregistrée après chaque jour, même si la fonction est coupée en cours de route. */
-export async function syncPlayers(budgetMs = 20000) {
+export async function syncPlayers(budgetMs = 20000, now = Date.now()) {
   if (!playersEnabled()) return { ok: false, reason: "BALLDONTLIE_KEY manquante" };
   const t0 = Date.now(), s = store();
-  const meta = (await s.get("meta", { type: "json" })) || { done: addDays(SEASON_START(), -1) };
-  const last = addDays(parisDate(), -1); // jour US de la veille : matchs terminés
-  let day = meta.done, fetched = 0, error = null;
+  const meta = (await s.get("meta", { type: "json" })) || { done: addDays(SEASON_START(), -1), v: META_V };
+  const last = lastFinishedDay(now);
+  // Journées enregistrées trop tôt par l'ancienne version : on les relit une fois
+  let day = meta.v !== META_V && meta.done > RELOAD_AFTER ? RELOAD_AFTER : meta.done, fetched = 0, error = null;
   await teams().catch((e) => { error = String(e.message || e); });
   while (!error && day < last && Date.now() - t0 < budgetMs - 3000) {
     const next = addDays(day, 1);
     try {
+      // Journée récente : on attend que tous ses matchs soient terminés avant de l'enregistrer
+      if (next >= addDays(last, -1) && !(await bdl(`/v1/games?dates[]=${next}&per_page=100`, 1)).every(gameOver)) break;
       const rows = (await bdl(`/v1/stats?dates[]=${next}&per_page=100`)).map(compact).filter(Boolean);
       await s.setJSON("day-" + next, rows);
       day = next; fetched++;
-      await s.setJSON("meta", { done: day, at: Date.now(), error: null });
+      await s.setJSON("meta", { done: day, v: META_V, at: Date.now(), error: null });
     } catch (e) { error = String(e.message || e); }
   }
-  // Rejoue la veille une fois de plus (feuilles de match parfois complétées tard)
-  if (!error && day === last && meta.done !== last) {
-    try { await s.setJSON("day-" + last, (await bdl(`/v1/stats?dates[]=${last}&per_page=100`)).map(compact).filter(Boolean)); } catch {}
-  }
-  await s.setJSON("meta", { done: day, at: Date.now(), error });
+  await s.setJSON("meta", { done: day, v: META_V, at: Date.now(), error });
   const agg = await s.get("agg", { type: "json" });
-  if (fetched > 0 || !agg || !Object.keys(agg.players || {}).length) await buildAgg();
+  if (fetched > 0 || agg?.done !== day || !Object.keys(agg.players || {}).length) await buildAgg(day);
   return { ok: !error, done: day, fetched, complete: day >= last, error };
 }
 
 /** Avancement du chargement de la saison (affiché tant que la page n'a pas de données). */
 export async function syncStatus() {
   const meta = (await store().get("meta", { type: "json" })) || null;
-  return { start: SEASON_START(), done: meta?.done || null, last: addDays(parisDate(), -1), error: meta?.error || null, at: meta?.at || null };
+  return { start: SEASON_START(), done: meta?.done || null, last: lastFinishedDay(), error: meta?.error || null, at: meta?.at || null };
 }
 
 /** Agrégat : historique par joueur (récent d'abord) et stats concédées par équipe et par poste. */
-export async function buildAgg() {
+export async function buildAgg(done) {
   const s = store(), { blobs } = await s.list({ prefix: "day-" });
   const days = (await Promise.all(blobs.map((b) => s.get(b.key, { type: "json" })))).flat().filter(Boolean);
   const players = {}, allowed = {};
@@ -114,7 +120,7 @@ export async function buildAgg() {
     const rows = Object.entries(allowed).filter(([k]) => k.endsWith("|" + pos)).map(([k, a]) => ({ team: +k.split("|")[0], v: r1(a.sum[x] / a.games.size) }));
     rows.sort((a, b) => a.v - b.v).forEach((r, i) => { ((defense[r.team] ||= {})[pos] ||= {})[x] = { v: r.v, rank: i + 1, of: rows.length }; });
   }
-  await s.setJSON("agg", { at: Date.now(), players, defense });
+  await s.setJSON("agg", { at: Date.now(), done, players, defense });
   return { players: Object.keys(players).length };
 }
 

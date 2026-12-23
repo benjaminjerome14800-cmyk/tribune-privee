@@ -48,7 +48,7 @@ export async function addPlayerBets(date, usDate, now = Date.now()) {
     const match = `${c.g.homeName} – ${c.g.awayName}`, opp = c.p.home ? `contre ${c.p.oppName}` : `à ${c.p.oppName}`;
     const market = `${c.p.name} : au moins ${c.n} ${lab}`;
     out.push({ modelVersion: "jd-joueurs-20261218", id, ladder: false,
-      legs: [{ key: `pp:${c.k}:${c.n}`, market, prob: c.prob, fair, fid: `pp-${c.g.id}-${c.p.id}`, mk: `joueur:${c.p.id}`, sport: "NBA", fam: "player", league: "NBA · pari joueur", match, kickoff: c.g.date, pid: c.p.id, game: c.g.id, stat: c.k, need: c.n, gd: String(c.g.date).slice(0, 10), status: "pending" }],
+      legs: [{ key: `pp:${c.k}:${c.n}`, market, prob: c.prob, fair, fid: `pp-${c.g.id}-${c.p.id}`, mk: `joueur:${c.p.id}`, sport: "NBA", fam: "player", league: "NBA · pari joueur", match, kickoff: c.g.date, pid: c.p.id, game: c.g.id, stat: c.k, need: c.n, gd: usDate, status: "pending" }],
       prob: c.prob, odd: null, fair, ev: 1, stake: 0.5, confiance: "chiffres",
       pourquoi: `${c.p.name} a atteint ${c.n} ${lab} dans ${c.l10} de ses 10 derniers matchs (${c.l20} % sur 20 matchs, ${c.season} % sur la saison). Ne le joue que si ta cote atteint la cote mini (${fair.toFixed(2)}).`,
       analysis: `- ${c.p.name} (${c.p.team}) ${opp} : ${c.avg10} ${lab} de moyenne sur ses 10 derniers matchs, ${c.p.min} minutes de jeu en moyenne.\n- Palier « au moins ${c.n} » atteint ${c.l10}/10 sur les 10 derniers matchs, ${c.l20} % sur 20, ${c.season} % sur la saison.\n- Pas de blessure signalée, pas de match la veille, défense adverse pas défavorable sur ce poste.\n- Nos chances estimées (prudentes) : ${c.prob} %, soit une cote mini de ${fair.toFixed(2)}.\n**Risque :** pari publié sur les chiffres, sans cote française relevée automatiquement. Un temps de jeu réduit (écart au score, gêne de dernière minute) suffit à le faire perdre. Petite mise.`,
@@ -60,10 +60,14 @@ export async function addPlayerBets(date, usDate, now = Date.now()) {
   return out.length;
 }
 
+const usDay = (t) => new Intl.DateTimeFormat("fr-CA", { timeZone: "America/New_York" }).format(new Date(t));
 /** Règlement d'un pari joueur depuis les feuilles de match stockées. */
 export async function settlePlayer(l, today) {
+  // Jour US du match (les anciens paris ont gardé la date UTC, un jour trop tard pour les matchs du soir)
+  const day = /T\d/.test(String(l.kickoff)) ? usDay(l.kickoff) : l.gd;
   const agg = await players().get("agg", { type: "json" });
-  const log = agg?.players?.[l.pid]?.logs?.find((x) => x.d === l.gd && (!x.g || !l.game || x.g === l.game));
+  if (!agg?.players || !(agg.done >= day)) return null; // journée pas encore terminée ou pas encore chargée
+  const log = agg.players?.[l.pid]?.logs?.find((x) => (x.g && l.game ? x.g === l.game : x.d === day));
   if (log) return (log.min || 0) > 0 ? { status: STATS[l.stat][1](log) >= l.need ? "won" : "lost", result: String(STATS[l.stat][1](log)) } : { status: "void" };
-  return l.gd < addDays(today, -2) ? { status: "void" } : null; // n'a pas joué
+  return day < addDays(today, -2) ? { status: "void" } : null; // n'a pas joué
 }
