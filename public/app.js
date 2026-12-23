@@ -968,7 +968,7 @@ function vLegal() {
   <h2>Données personnelles et cookies</h2>
   <p>Responsable du traitement : Benjamin Jérôme (Jeu Décisif), joignable à l'adresse de contact.</p>
   <ul><li><b>Visiteurs :</b> aucun outil de mesure d'audience ni de publicité. Les polices sont hébergées sur le site (aucun appel à Google).</li>
-  <li><b>Comptes :</b> adresse e-mail, mot de passe chiffré (jamais lisible), statut gratuit ou Premium et sa date de fin, dates de connexion et pages consultées (pour le suivi du service). Un cookie de session strictement nécessaire est déposé à la connexion.</li>
+  <li><b>Comptes :</b> adresse e-mail, mot de passe chiffré (jamais lisible), statut gratuit ou Premium et sa date de fin, dates de connexion et pages consultées (pour le suivi du service). Un cookie de session strictement nécessaire est déposé à la connexion : il te garde connecté 90 jours après ta dernière visite (400 jours pour les administrateurs), ou jusqu’à ta déconnexion.</li>
   <li><b>Sécurité :</b> l'adresse IP est conservée 15 minutes en cas d'erreurs de connexion répétées, pour bloquer les essais en rafale. Les pages réservées affichent en filigrane l'e-mail masqué du compte, pour décourager la diffusion des contenus.</li>
   <li><b>Notifications :</b> si tu les actives, l'adresse technique de ton navigateur est gardée jusqu'à la désactivation.</li>
   <li><b>Paiement :</b> traité par Stripe (Stripe Payments Europe, Ltd., Irlande), qui ne transmet jamais tes coordonnées bancaires au site. Le site garde seulement l'adresse e-mail du paiement et la référence Stripe de l'achat.</li></ul>

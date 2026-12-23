@@ -3,7 +3,6 @@ import { getStore } from "@netlify/blobs";
 import { accounts, accountKey } from "./accounts.mjs";
 
 const COOKIE = "tp_s2"; // nouveau nom : les anciennes connexions sont effacées, tout le monde doit retaper le code
-const SESSION_HOURS = 12;
 
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -40,14 +39,14 @@ export function verify(token) {
   }
 }
 
-/** Cookie de session du navigateur : effacé à la fermeture du navigateur, et valable 12 h au maximum.
-    Le code d'accès est donc redemandé à chaque nouvelle visite. */
-/** days : session longue gardée même après fermeture du navigateur (admins : 400 jours, renouvelés à chaque visite). */
+/** Session gardée même après fermeture du navigateur, prolongée à chaque visite par /api/me (membres : 90 jours, admins : 400).
+    Elle ne donne aucun droit à elle seule : getUser revérifie le compte ou le code à chaque requête. */
+export const MEMBER_DAYS = 90;
 export const ADMIN_DAYS = 400;
-export function sessionCookie(payload, { days } = {}) {
-  const exp = Date.now() + (days ? days * 864e5 : SESSION_HOURS * 3600e3);
+export function sessionCookie(payload, { days = MEMBER_DAYS } = {}) {
+  const exp = Date.now() + days * 864e5;
   const token = sign({ ...payload, exp });
-  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict${days ? `; Max-Age=${days * 86400}` : ""}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${days * 86400}`;
 }
 
 export const clearCookie = `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;

@@ -1,4 +1,4 @@
-import { json, guard, sessionCookie, ADMIN_DAYS, readBody } from "../lib/core.mjs";
+import { json, guard, sessionCookie, ADMIN_DAYS, MEMBER_DAYS, readBody } from "../lib/core.mjs";
 import { accounts, accountKey } from "../lib/accounts.mjs";
 
 const VIEWS = /^[a-z]{2,20}$/;
@@ -22,9 +22,11 @@ export default async (req) => {
   if (error) return error;
   if (req.method === "POST") { await track(user, String((await readBody(req)).view || "")); return json({ ok: true }); }
   await track(user);
-  // Accès admin « à vie » : la session est prolongée de 400 jours à chaque visite (révocable depuis la page Admin).
-  const { exp, ...keep } = user;
-  const renew = user.role === "admin" && exp && exp - Date.now() < (ADMIN_DAYS - 1) * 864e5 ? { "set-cookie": sessionCookie(keep, { days: ADMIN_DAYS }) } : undefined;
+  // Session prolongée à la visite (au plus une fois par jour) : on reste connecté tant qu'on revient sur le site.
+  // Le statut Premium et sa date de fin ne sont pas gardés dans la session : ils sont relus dans le compte à chaque requête.
+  const { exp, premium, expires, ...keep } = user;
+  const days = user.role === "admin" ? ADMIN_DAYS : MEMBER_DAYS;
+  const renew = exp && exp - Date.now() < (days - 1) * 864e5 ? { "set-cookie": sessionCookie(keep, { days }) } : undefined;
   return json({
     role: user.role,
     email: user.email || "",

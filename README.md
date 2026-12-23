@@ -99,7 +99,7 @@ Avec ATP BALLDONTLIE, 31 jours contiennent au moins quatre lundis et quatre jeud
 
 ## Sécurité en place
 
-- Sessions signées (HMAC), cookies `HttpOnly`, `Secure`, `SameSite=Strict`, 12 h maximum.
+- Sessions signées (HMAC), cookies `HttpOnly`, `Secure`, `SameSite=Strict`, gardées 90 jours (400 pour les admins) et prolongées à chaque visite.
 - 10 codes faux par IP sur 15 minutes, puis blocage.
 - Un code membre = un appareil ; plus de 3 changements d'appareil en 7 jours le signalent « partage ? » dans Admin.
 - Notifications coupées dès qu'un code expire ou est révoqué.

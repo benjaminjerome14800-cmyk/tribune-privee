@@ -155,8 +155,8 @@ export default async (req) => {
   if (rec.role === "admin") return fail("Les codes admin ne sont plus acceptés : connecte-toi avec ton e-mail et ton mot de passe.");
 
   // Un code = un appareil : une nouvelle connexion déconnecte l'appareil précédent.
-  // L'appareil est reconnu par un identifiant persistant (cookie d'un an, distinct de la session qui s'efface
-  // à la fermeture du navigateur) : revenir sur le même téléphone ne compte pas comme un changement.
+  // L'appareil est reconnu par un identifiant persistant (cookie d'un an, distinct de la session,
+  // qui s'efface à la déconnexion) : revenir sur le même téléphone ne compte pas comme un changement.
   // Au-delà de 3 changements d'appareil réels en 7 jours, le code est signalé « partage ? » dans la page Admin.
   const known = (req.headers.get("cookie") || "").match(/(?:^|;\s*)tp_dev=([a-f0-9]{16})(?:;|$)/);
   const dev = known ? known[1] : newId();
