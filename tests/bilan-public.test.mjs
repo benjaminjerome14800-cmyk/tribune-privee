@@ -62,8 +62,10 @@ test("bilan public : gagnés, perdus et annulés, sans pari en cours ni contenu 
   assert.equal(d.since, "2026-12-16");
   assert.deepEqual(d.list.map((x) => x.statut).sort(), ["lost", "void", "won", "won"]);
   for (const secret of ["EN COURS", "avant", "analyse", "privé", "stake", "roi", "reussite"]) assert.ok(!txt.includes(secret), secret);
-  await store().setJSON("2026-12-22", { date: "2026-12-22", list: [bet("v", leg(), "void")] });
+  await store().setJSON("2026-12-22", { date: "2026-12-22", list: [bet("v", leg({ kickoff: "2026-12-21T21:00:00Z" }), "void")] });
   await refreshProposesSummary();
-  assert.equal((await publicList()).list[0].statut, "void");
+  const v = (await publicList()).list.find((x) => x.statut === "void" && x.pari.startsWith("Joueur"));
+  assert.ok(v);
+  assert.equal(v.date, "2026-12-21"); // match à 22 h à Paris : la date affichée est celle du match
   assert.equal((await api(new Request("https://site.test/api/nba?r=bilan"))).status, 401); // les statistiques restent aux admins
 });
