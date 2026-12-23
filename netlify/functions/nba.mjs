@@ -22,13 +22,20 @@ export default async req => {
     if (r === "bilan") return json({ summary: await proposesSummary() });
     if (r === "players-status") return json(await syncStatus()); // avancement du chargement, sans données joueurs
     if (r === "players") { const d = params.get("date"); return json(await playersDay(/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : date)); }
-    // Pari gratuit du jour : le premier pari publié de la journée, visible par tous (les autres restent réservés aux membres)
+    // Pari gratuit du jour : le premier pari publié de la journée, visible par tous tant que son match n'a pas commencé
     // Cote minimum 1,50 (18/12/2026) : un pari encore en attente sous 1,50 n'est plus affiché (il reste dans le bilan)
     const shown = (p) => activeBet(p) && (p.status !== "pending" || (p.odd || p.fair || 0) >= ODD_SHOW_MIN);
     if (r === "gratuit") {
-      const first = async d => (await getProposes(d)).list.filter(shown).sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;
-      // Les paris NBA de la nuit prochaine (publiés dans la journée) passent avant ceux de la nuit dernière
-      return json({ today: (await first(addDays(date, 1))) || await first(date) });
+      // Un seul pari offert par journée de matchs, choisi sans regarder son statut : une fois son match commencé
+      // il disparaît, et n'est jamais remplacé par un autre pari réservé aux membres.
+      const offer = async d => (await getProposes(d)).list
+        .filter(p => activeBet(p) && (p.odd || p.fair || 0) >= ODD_SHOW_MIN && p.legs.every(l => startOf(l) !== null))
+        .sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;
+      const playable = p => p?.status === "pending" && p.legs.every(l => startOf(l) > Date.now());
+      // Les paris NBA de la nuit prochaine (publiés dans la journée) passent avant ceux du jour
+      const offers = [await offer(addDays(date, 1)), await offer(date)];
+      const today = offers.find(playable) || null;
+      return json({ today, started: !today && offers.some(Boolean) });
     }
     if (r === "proposes") {
       const day = async (d, all) => ({ date: d, list: (await getProposes(d)).list.filter(all ? activeBet : shown) });
@@ -43,4 +50,6 @@ export default async req => {
   }
 };
 const ODD_SHOW_MIN = Number(process.env.ODD_SHOW_MIN || 1.5);
+/** Heure de début d'une sélection (ms), ou null si l'horaire exact n'est pas connu. */
+const startOf = l => { const t = /T\d{2}:/.test(String(l.kickoff)) ? Date.parse(l.kickoff) : NaN; return Number.isNaN(t) ? null : t; };
 export const config = { path: "/api/nba" };

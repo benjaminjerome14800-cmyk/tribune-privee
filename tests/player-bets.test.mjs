@@ -44,13 +44,31 @@ test("page Joueurs NBA : palier conseillé à 1,50+ ou rien", () => {
   assert.equal(rungPick(logs(pts), "stl"), null);
 });
 
+const inHours = (h) => new Date(Date.now() + h * 3600e3).toISOString();
+const bet = (id, at, h, x = {}) => ({ id, legs: [{ sport: "NBA", market: "x", match: "A – B", kickoff: h === null ? null : inHours(h) }], status: "pending", odd: 1.6, fair: 1.6, at, ...x });
+const gratuit = async (today, tomorrow = []) => {
+  const d = parisDate();
+  await getStore("proposes").setJSON(d, { date: d, list: today });
+  await getStore("proposes").setJSON(addDays(d, 1), { date: addDays(d, 1), list: tomorrow });
+  return (await api(new Request("https://site.test/api/nba?r=gratuit"))).json();
+};
+
 test("pari gratuit du jour : un pari en attente sous 1,50 n'est plus affiché", async () => {
-  const d = parisDate(), legs = [{ sport: "NBA", market: "x", match: "A – B" }];
-  await getStore("proposes").setJSON(addDays(d, 1), { date: addDays(d, 1), list: [] });
-  await getStore("proposes").setJSON(d, { date: d, list: [
-    { id: "bas", legs, status: "pending", odd: null, fair: 1.14, at: 1 },
-    { id: "ok", legs, status: "pending", odd: 1.6, fair: 1.6, at: 2 },
-  ] });
-  const r = await (await api(new Request("https://site.test/api/nba?r=gratuit"))).json();
+  const r = await gratuit([bet("bas", 1, 3, { odd: null, fair: 1.14 }), bet("ok", 2, 3)]);
   assert.equal(r.today.id, "ok");
+});
+
+test("pari gratuit du jour : match commencé ou réglé, masqué sans dévoiler un pari réservé aux membres", async () => {
+  for (const vu of [bet("offert", 1, -1), bet("offert", 1, -7, { status: "won" })]) {
+    const r = await gratuit([vu, bet("membres", 2, 3)]);
+    assert.deepEqual(r, { today: null, started: true });
+  }
+  // Un pari sous 1,50 réglé ne prend pas la place du pari offert
+  assert.equal((await gratuit([bet("bas", 1, -7, { odd: 1.2, status: "won" }), bet("offert", 2, 3)])).today.id, "offert");
+});
+
+test("pari gratuit du jour : le pari de la nuit prochaine passe devant ; horaire inconnu jamais offert", async () => {
+  assert.equal((await gratuit([bet("hier", 1, -7, { status: "won" })], [bet("nuit", 2, 12), bet("membres", 3, 13)])).today.id, "nuit");
+  assert.equal((await gratuit([bet("sans-heure", 1, null), bet("ok", 2, 3)])).today.id, "ok");
+  assert.deepEqual(await gratuit([]), { today: null, started: false });
 });

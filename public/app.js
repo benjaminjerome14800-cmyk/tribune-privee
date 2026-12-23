@@ -1143,7 +1143,7 @@ function freeJD(){
  const f=S.free, p=f?.today;
  const head='<span class="eyebrow">Pari gratuit du jour</span>';
  if(!f)return `<section class="jd-panel">${head}${S.errors.free?'<p>Pari du jour momentanément indisponible.</p>':skel(1)}</section>`;
- return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${propRow(p)}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}<a href="#vip">Recevoir tous les paris du jour →</a></section>`;
+ return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${propRow(p)}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:f.started?`<h2>Le prochain pari offert arrive</h2><p>Le match du dernier pari offert a déjà commencé. Le prochain est publié dans la journée, en général l’après-midi, dès qu’une sélection passe nos filtres.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}<a href="#vip">Recevoir tous les paris du jour →</a></section>`;
 }
 function vAccueil(){
  const atp=S.tennis.atp?.today, games=S.jdToday?.games;
