@@ -386,37 +386,17 @@ export async function settleProposes(dates) {
   if (changed) await refreshProposesSummary();
 }
 
-/* Bilan public : tous les paris réglés depuis le premier jour des paris NBA, gagnés, perdus et annulés.
-   Champs choisis un par un : jamais un pari en cours, ni l'analyse, ni les mises, qui restent réservés aux membres. */
-export const PUBLIC_SINCE = "2026-12-16";
-const SETTLED = ["won", "lost", "void"];
-// Jour du match à Paris : un match joué avant minuit peut être rangé avec les paris de la nuit, à la date du lendemain
-const matchDay = (legs, key) => { const t = legs.length === 1 && /T\d/.test(String(legs[0].kickoff)) ? Date.parse(legs[0].kickoff) : NaN; return Number.isNaN(t) ? key : parisDate(new Date(t)); };
-export const PUBLICS_V = 2; // à augmenter quand le format des lignes change : results-cron les reconstruit
-function publicLines(day, key) {
-  return (day?.list || []).filter(activeBet).flatMap((p) => {
-    const line = (legs, status, odd, fair) => ({ date: matchDay(legs, key), at: p.at || 0, sport: [...new Set(legs.map((l) => l.sport))].join(" + "), joueur: legs.length === 1 && legs[0].fam === "player",
-      match: [...new Set(legs.map((l) => l.match))].join(" · "), pari: legs.map((l) => l.market).join(" + "), cote: odd || fair || null, coteMini: !odd, statut: status,
-      resultat: legs.length === 1 && status !== "void" ? legs[0].result || null : null });
-    return p.ladder ? p.legs.filter((l) => SETTLED.includes(l.status)).map((l) => line([l], l.status, l.odd, l.fair))
-      : SETTLED.includes(p.status) ? [line(p.legs, p.status, p.odd, p.fair)] : [];
-  });
-}
-export async function publicBilan() {
-  const s = await proposesSummary();
-  return { since: PUBLIC_SINCE, t: s?.t || null, list: s?.publics || null };
-}
-
 /**
  * Correction unique (23/12) : les paris joueurs étaient réglés sur des feuilles de match enregistrées à minuit, avant ou pendant
  * les matchs : perdus à tort, ou jamais réglés (match du soir absent de la feuille). On les relit tous sur les feuilles complètes ; l'ancien statut est gardé dans `avant`.
- * Attend que toutes les journées concernées soient rechargées ; le bilan public ne s'affiche qu'une fois cette correction faite.
+ * Attend que toutes les journées concernées soient rechargées.
  */
+const FIX_SINCE = "2026-12-16"; // premier jour des paris NBA
 const FIX_FLAG = "fix-joueurs-1223";
 export async function fixPlayerBets(until) {
   if (await store().get(FIX_FLAG, { type: "json" })) return "déjà fait";
   const changes = [], writes = [];
-  for (let date = PUBLIC_SINCE; date <= until; date = addDays(date, 1)) {
+  for (let date = FIX_SINCE; date <= until; date = addDays(date, 1)) {
     const day = await getProposes(date);
     let dirty = false;
     for (const p of day.list) {
@@ -443,12 +423,10 @@ export async function refreshProposesSummary() {
   const { blobs } = await store().list();
   // Chaque pari compte avec sa mise conseillée (% de bankroll) ; les paliers d'une échelle comptent comme des paris séparés.
   let n = 0, w = 0, staked = 0, profit = 0, oddSum = 0;
-  const hist = [], days = [], publics = [];
+  const hist = [], days = [];
   for (const { key } of blobs) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || (key < statsStart() && key < PUBLIC_SINCE)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key < statsStart()) continue;
     const day = await store().get(key, { type: "json" });
-    if (key >= PUBLIC_SINCE) publics.push(...publicLines(day, key));
-    if (key < statsStart()) continue;
     if (day) day.list = (day.list || []).filter(activeBet);
     if (day) days.push({ ...day, date: day.date || key });
     for (const p of day?.list || []) {
@@ -463,7 +441,6 @@ export async function refreshProposesSummary() {
     }
   }
   hist.sort((a, b) => b.date.localeCompare(a.date));
-  publics.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
-  await store().setJSON("summary-nba", { publicsV: PUBLICS_V, publics: (await store().get(FIX_FLAG, { type: "json" })) ? publics : null, t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist, ...resultsPage(days, statsStart()) });
+  await store().setJSON("summary-nba", { t: Date.now(), since: statsStart(), paris: n, gagnes: w, reussite: n ? Math.round((w / n) * 100) : 0, roi: staked ? Math.round((profit / staked) * 1000) / 10 : 0, cote_moyenne: n ? Math.round((oddSum / n) * 100) / 100 : 0, forme: hist.slice(0, 10).map((x) => (x.status === "won" ? "V" : "P")).join(""), bankroll: Math.round(profit * 100) / 100, derniers: hist, ...resultsPage(days, statsStart()) });
 }
 export async function proposesSummary() { return (await store().get("summary-nba", { type: "json" })) || null; }
