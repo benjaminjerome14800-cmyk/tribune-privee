@@ -36,16 +36,18 @@ export function bestRung(logs, key) {
   return null;
 }
 
-/* Pari offert sur l'accueil (25/12/2026) : autour de 75 % de chances prudentes, au moins 70 % de réussite sur 10 matchs, 20 matchs
-   et la saison. À ce niveau de chances la cote juste est d'environ 1,33 : la règle des 1,50 ne s'y applique pas. */
-export const HOME_PROB = 75;
-const HOME_GAP = 3; // de 72 à 78 %
-export function homeRung(logs, key) {
+/* Paris offerts sur l'accueil (25/12/2026) : environ 75 % de chances d'après nos chiffres (72 à 80 %) ET une vraie cote relevée d'au moins 1,50.
+   À 75 %, une cote de 1,50 suppose que le bookmaker est moins confiant que nous. Au-delà de 25 points d'écart entre
+   nos chances et celles de la cote, le chiffre est jugé suspect (même garde-fou que pour le tennis) et le pari est écarté. */
+export const HOME = { prob: 75, min: 72, max: 80, odd: 1.5, gap: 25 };
+/** `offers` : { n: cote réelle la plus basse relevée pour « au moins n » }. */
+export function homeRung(logs, key, offers) {
   const f = F[key];
-  if (!RUNGS[key] || !enough(logs)) return null;
-  const ok = RUNGS[key].map((n) => [n, chances(logs, f, n)]).filter(([, x]) => Math.abs(x.prob - HOME_PROB) <= HOME_GAP && x.low >= 0.7)
-    .sort((p, q) => Math.abs(p[1].prob - HOME_PROB) - Math.abs(q[1].prob - HOME_PROB));
-  return ok.length ? rung(logs, f, ok[0][0], ok[0][1]) : null;
+  if (!offers || !RUNGS[key] || !enough(logs)) return null;
+  const ok = Object.entries(offers).map(([n, odd]) => ({ n: Number(n), odd, x: chances(logs, f, Number(n)) }))
+    .filter(({ odd, x }) => odd >= HOME.odd && x.prob >= HOME.min && x.prob <= HOME.max && x.low >= 0.7 && x.prob - 100 / odd <= HOME.gap)
+    .sort((p, q) => Math.abs(p.x.prob - HOME.prob) - Math.abs(q.x.prob - HOME.prob) || q.odd - p.odd);
+  return ok.length ? { ...rung(logs, f, ok[0].n, ok[0].x), odd: ok[0].odd } : null;
 }
 
 /* Page Joueurs NBA (25/12/2026) : une ligne à cote mini de 1,50 à 2,00 (50 à 66 % de chances prudentes), pour toutes les stats.

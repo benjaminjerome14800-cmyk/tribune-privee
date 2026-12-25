@@ -2,12 +2,11 @@
    Règle (18/12/2026) : un palier « au moins N » que les bookmakers proposent vraiment (paliers ronds : 10, 15, 20… points,
    2, 4, 6… rebonds ou passes, 1, 2, 3… paniers à 3 points) et dont la cote juste vaut au moins 1,50 (PLAYER_ODD_MIN) :
    nos chances prudentes entre 58 % (PLAYER_PROB_MIN) et 66 %, avec au moins 60 % de réussite sur 10 matchs, 20 matchs et la saison.
-   Exception (25/12/2026) : un pari par nuit à environ 75 % de chances (cote mini d'environ 1,33), offert sur l'accueil.
    Vrai temps de jeu, pas de blessure signalée, pas de match la veille. Pas de cote française récupérable automatiquement
    pour ces marchés : on affiche une « cote mini » (≥ 1,50) à exiger chez Winamax, Betclic, Unibet… */
 import { getStore } from "@netlify/blobs";
 import { playersDay, STATS } from "./nba-players.mjs";
-import { bestRung, HOME_PROB, fairOdd, PLAYER_ODD_MIN, KEYS, LABEL } from "./player-rungs.mjs";
+import { bestRung, fairOdd, PLAYER_ODD_MIN, KEYS, LABEL } from "./player-rungs.mjs";
 export { bestRung, fairOdd, PLAYER_ODD_MIN };
 import { addDays } from "./dates.mjs";
 
@@ -15,8 +14,12 @@ const proposes = () => getStore({ name: "proposes", consistency: "strong" });
 const players = () => getStore({ name: "nba-players", consistency: "strong" });
 export const PLAYER_MAX = Number(process.env.PLAYER_BETS_MAX || 4);
 
+/** Match pas encore commencé (au moins 30 min avant), joueur disponible, reposé et avec un vrai temps de jeu. */
+export const playable = (p, g, now) => !!g && !(/T\d/.test(String(g.date)) ? Date.parse(g.date) - now < 30 * 60e3 : /final|qtr|half/i.test(String(g.status)))
+  && !p.injury && (p.min || 0) >= 26 && !p.b2b;
+
 /** Pari joueur prêt à publier. */
-function playerBet(c, date, usDate, now) {
+export function playerBet(c, date, usDate, now) {
   const fair = fairOdd(c.prob), lab = LABEL[c.k];
   const match = `${c.g.homeName} – ${c.g.awayName}`, opp = c.p.home ? `contre ${c.p.oppName}` : `à ${c.p.oppName}`;
   const market = `${c.p.name} : au moins ${c.n} ${lab}`;
@@ -28,27 +31,22 @@ function playerBet(c, date, usDate, now) {
     status: "pending", at: now };
 }
 
-/** Choisit les paris joueurs de la nuit (stats du jour US `usDate`) et les range à la date `date` (date de Paris du match) :
-    jusqu'à PLAYER_MAX paris à 1,50 minimum pour les membres, plus un pari à environ 75 % de chances offert sur l'accueil (`offert`). */
+/** Choisit les paris joueurs de la nuit (stats du jour US `usDate`) et les range à la date `date` (date de Paris du match). */
 export async function addPlayerBets(date, usDate, now = Date.now()) {
   const day = (await proposes().get(date, { type: "json" })) || { date, list: [] };
-  const mine = day.list.filter((p) => p.legs?.[0]?.fam === "player");
-  const already = mine.filter((p) => !p.offert), needHome = !mine.some((p) => p.offert);
-  if (already.length >= PLAYER_MAX && !needHome) return 0;
+  const already = day.list.filter((p) => p.legs?.[0]?.fam === "player" && !p.offert); // les paris offerts sur l'accueil s'ajoutent à ceux des membres
+  if (already.length >= PLAYER_MAX) return 0;
   const d = await playersDay(usDate).catch(() => null);
   if (!d?.players?.length || d.loading) return 0;
   const games = Object.fromEntries((d.games || []).map((g) => [g.id, g]));
-  const cands = [], home = [];
+  const cands = [];
   for (const p of d.players) {
     const g = games[p.game];
-    if (!g || (/T\d/.test(String(g.date)) ? Date.parse(g.date) - now < 30 * 60e3 : /final|qtr|half/i.test(String(g.status)))) continue; // match pas encore commencé (au moins 30 min avant)
-    if (p.injury || (p.min || 0) < 26 || p.b2b) continue;
+    if (!playable(p, g, now)) continue;
     let best = null;
     for (const k of KEYS) {
-      const score = p.stats[k]?.score ?? 0;
-      if (score < 55) continue;
-      const r = bestRung(p.logs, k), h = p.stats[k].home; // `home` : calculé sur toute la saison (p.logs s'arrête à 20 matchs)
-      if (h) home.push({ p, g, ...h, k, score });
+      if ((p.stats[k]?.score ?? 0) < 55) continue;
+      const r = bestRung(p.logs, k);
       if (r && (!best || r.prob > best.prob || (r.prob === best.prob && r.n > best.n))) best = { ...r, k };
     }
     if (best) cands.push({ p, g, ...best });
@@ -56,20 +54,13 @@ export async function addPlayerBets(date, usDate, now = Date.now()) {
   cands.sort((a, b) => b.prob - a.prob || b.n / (b.avg10 || 1) - a.n / (a.avg10 || 1));
   const perGame = {}, out = [];
   for (const x of already) perGame[x.legs[0].game] = (perGame[x.legs[0].game] || 0) + 1;
-  const taken = (c) => [...day.list, ...out].some((x) => x.legs?.[0]?.pid === c.p.id);
+  const taken = (c) => day.list.some((x) => x.legs?.[0]?.pid === c.p.id);
   for (const c of cands) {
     if (already.length + out.length >= PLAYER_MAX) break;
     if (taken(c) || (perGame[c.g.id] || 0) >= 1) continue;
     if (fairOdd(c.prob) < PLAYER_ODD_MIN) continue;
     perGame[c.g.id] = (perGame[c.g.id] || 0) + 1;
     out.push(playerBet(c, date, usDate, now));
-  }
-  if (needHome) {
-    // De préférence un match sans autre pari joueur ; puis les chances les plus proches de 75 %, puis le meilleur matchup
-    const gap = (c) => Math.abs(c.prob - HOME_PROB);
-    const c = home.filter((x) => /T\d/.test(String(x.g.date)) && !taken(x))
-      .sort((a, b) => (perGame[a.g.id] || 0) - (perGame[b.g.id] || 0) || gap(a) - gap(b) || b.score - a.score)[0];
-    if (c) out.push({ ...playerBet(c, date, usDate, now), offert: true });
   }
   if (!out.length) return 0;
   day.list.push(...out);

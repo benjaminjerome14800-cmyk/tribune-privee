@@ -726,7 +726,8 @@ function vProposes() {
     <li><b>NBA</b> · Vainqueur, handicap et total de points, prolongations comprises, à partir des points marqués et encaissés, du rythme, du repos et des absences.</li>
     <li><b>Tennis</b> · Niveau Elo, surface, forme récente, face-à-face et statistiques de service et de retour.</li>
     <li><b>Joueurs NBA</b> · Points, rebonds, passes, 3 points et combinaisons : seulement des paliers proposés par les bookmakers (15, 20, 25 points, 4, 6, 8 rebonds…), sur les séries du joueur, son temps de jeu et la défense adverse.</li>
-    <li><b>Cote minimum 1,50</b> · En dessous, le gain ne vaut pas le risque. Seule exception : le pari offert sur l'accueil, choisi autour de 75 % de chances, donc avec une cote plus basse (environ 1,33).</li>
+    <li><b>Cote minimum 1,50</b> · En dessous, le gain ne vaut pas le risque. Aucun pari n'est publié sous 1,50.</li>
+    <li><b>Paris offerts sur l'accueil</b> · Un pari de match et un pari joueur NBA au plus, quand nos chiffres donnent environ 75 % de chances et qu'une vraie cote d'au moins 1,50 existe.</li>
     <li>La cote française est comparée à notre probabilité et au consensus des bookmakers. Les analyses sont rédigées à l'avance, avant la publication du pari.</li>
     <li><b>Nos limites :</b> une blessure annoncée au dernier moment, la motivation ou la météo ne sont pas toujours prises en compte. Aucun pari n'est certain.</li>
   </ul></details>
@@ -1144,7 +1145,7 @@ function freeJD(){
  const f=S.free, p=f?.today;
  const head='<span class="eyebrow">Pari gratuit du jour</span>';
  if(!f)return `<section class="jd-panel">${head}${S.errors.free?'<p>Pari du jour momentanément indisponible.</p>':skel(1)}</section>`;
- return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${propRow(p)}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:f.started?`<h2>Le prochain pari offert arrive</h2><p>Le match du dernier pari offert a déjà commencé. Le prochain est publié dans la journée, en général l’après-midi, dès qu’une sélection passe nos filtres.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}<a href="#vip">Recevoir tous les paris du jour →</a></section>`;
+ return `<section class="jd-panel">${head}${p?`<h2>Notre sélection offerte aujourd’hui</h2><div class="tips">${(f.paris||[p]).map(propRow).join('')}</div><p class="dim">Les membres reçoivent tous les paris du jour. Aucun pari n’est certain : ne mise que ce que tu peux perdre.</p>`:f.started?`<h2>Le prochain pari offert arrive</h2><p>Le match du dernier pari offert a déjà commencé. Le prochain est publié dans la journée, en général l’après-midi, dès qu’une sélection passe nos filtres.</p>`:`<h2>Pas encore de pari aujourd’hui</h2><p>Le pari offert est publié dès qu’une sélection passe nos filtres (cote française, comparaison au marché, vérification). Certains jours, aucun pari ne passe : c’est voulu.</p>`}<a href="#vip">Recevoir tous les paris du jour →</a></section>`;
 }
 function vAccueil(){
  const atp=S.tennis.atp?.today, games=S.jdToday?.games;

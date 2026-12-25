@@ -8,6 +8,7 @@ import { postBets } from "../lib/com.mjs";
 import { combined } from "./tennis.mjs";
 import { attachPapi } from "../lib/oddspapi.mjs";
 import { addPlayerBets } from "../lib/player-bets.mjs";
+import { addHomeBets } from "../lib/home-bets.mjs";
 
 /** Fenêtre de publication des paris NBA de la nuit : de 11 h à 21 h UTC (12 h-22 h à Paris en hiver, 13 h-23 h en été). */
 export const nbaCatchUp = (now) => now.getUTCHours() >= 11 && now.getUTCHours() <= 21;
@@ -43,6 +44,8 @@ export default async () => {
       if (goatEnabled() || odds?.events?.length) {
         const table = await standings().catch(() => null);
         const cards = await nbaCards(next, odds, table);
+        // D'abord les paris offerts sur l'accueil (environ 75 % de chances, vraie cote à 1,50 ou plus)
+        await addHomeBets(next, date, cards).catch((e) => console.log("paris accueil : erreur", String(e).slice(0, 200)));
         const n = await generateProposes(next, cards, [], 0.5, 13000, []);
         await meta().setJSON("proposesRunNight", { t: Date.now(), date: next, before: nightBefore, after: n }).catch(() => {});
         await announce(next, nightBefore, n);
