@@ -22,20 +22,25 @@ export default async req => {
     if (r === "bilan") return json({ summary: await proposesSummary() });
     if (r === "players-status") return json(await syncStatus()); // avancement du chargement, sans données joueurs
     if (r === "players") { const d = params.get("date"); return json(await playersDay(/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : date)); }
-    // Pari gratuit du jour : le premier pari publié de la journée, visible par tous tant que son match n'a pas commencé
+    // Pari gratuit du jour : les paris `offert` (environ 75 % de chances, cote à 1,50 ou plus), sinon le premier pari publié de la journée, visible par tous tant que son match n'a pas commencé
     // Cote minimum 1,50 (18/12/2026) : un pari encore en attente sous 1,50 n'est plus affiché (il reste dans le bilan)
-    const shown = (p) => activeBet(p) && (p.status !== "pending" || (p.odd || p.fair || 0) >= ODD_SHOW_MIN);
+    const oddOk = (p) => (p.odd || p.fair || 0) >= ODD_SHOW_MIN;
+    const shown = (p) => activeBet(p) && (p.status !== "pending" || oddOk(p));
     if (r === "gratuit") {
-      // Un seul pari offert par journée de matchs, choisi sans regarder son statut : une fois son match commencé
+      // Paris offerts d'une journée de matchs (un match et un joueur au plus ; à défaut le premier pari publié), choisis sans regarder son statut : une fois son match commencé
       // il disparaît, et n'est jamais remplacé par un autre pari réservé aux membres.
-      const offer = async d => (await getProposes(d)).list
-        .filter(p => activeBet(p) && (p.odd || p.fair || 0) >= ODD_SHOW_MIN && p.legs.every(l => startOf(l) !== null))
-        .sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;
+      const offer = async d => {
+        const all = (await getProposes(d)).list
+          .filter(p => activeBet(p) && oddOk(p) && p.legs.every(l => startOf(l) !== null))
+          .sort((a, b) => (a.at || 0) - (b.at || 0));
+        const home = all.filter(p => p.offert);
+        return home.length ? home : all.slice(0, 1);
+      };
       const playable = p => p?.status === "pending" && p.legs.every(l => startOf(l) > Date.now());
       // Les paris NBA de la nuit prochaine (publiés dans la journée) passent avant ceux du jour
       const offers = [await offer(addDays(date, 1)), await offer(date)];
-      const today = offers.find(playable) || null;
-      return json({ today, started: !today && offers.some(Boolean) });
+      const paris = offers.map(l => l.filter(playable)).find(l => l.length) || [];
+      return json({ today: paris[0] || null, paris, started: !paris.length && offers.some(l => l.length) });
     }
     if (r === "proposes") {
       const day = async (d, all) => ({ date: d, list: (await getProposes(d)).list.filter(all ? activeBet : shown) });

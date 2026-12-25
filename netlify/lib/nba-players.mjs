@@ -2,7 +2,7 @@
    Source unique : BALLDONTLIE (/v1/stats jour par jour, /v1/games, /v1/teams, /v1/player_injuries, lignes /v2/odds/player_props si l'abonnement le permet).
    Les stats des matchs terminés sont stockées jour par jour (Netlify Blobs), puis agrégées une fois : aucune requête lourde à l'ouverture de la page. */
 import { getStore } from "@netlify/blobs";
-import { rungPick } from "./player-rungs.mjs";
+import { rungPick, homeRung } from "./player-rungs.mjs";
 import { nbaFetch } from "./nba-rate.mjs";
 import { addDays, parisDate } from "./dates.mjs";
 
@@ -12,6 +12,8 @@ export const playersEnabled = () => !!KEY();
 const SEASON_START = () => process.env.NBA_SEASON_START || "2026-10-20";
 const num = (x) => (x === null || x === undefined || x === "" ? null : Number.isFinite(+x) ? +x : null);
 const r1 = (x) => Math.round(x * 10) / 10;
+/** Cote américaine (-150, +120) en cote décimale, ou null. */
+const decimal = (v) => { const n = num(v); return n === null || Math.abs(n) < 100 ? null : Math.round((1 + (n > 0 ? n / 100 : -100 / n)) * 100) / 100; };
 const mean = (xs) => (xs.length ? r1(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
 
 /** Stats suivies : clé, libellé, calcul depuis une ligne compacte. */
@@ -140,8 +142,8 @@ export async function playersDay(date = parisDate()) {
   if (!agg || !Object.keys(agg.players || {}).length) return { error: st.error ? `Chargement des stats bloqué (${st.error}).` : `Chargement de la saison en cours${st.done ? ` : matchs chargés jusqu'au ${st.done.split("-").reverse().join("/")}` : ""}. Reviens dans quelques minutes.`, loading };
   const T = Object.fromEntries((await teams()).map((t) => [t.id, t]));
   const cache = await s.get("today-" + date, { type: "json" });
-  let games, injuries, props = {};
-  if (cache && Date.now() - cache.at < 10 * 60e3) ({ games, injuries, props } = cache);
+  let games, injuries, props = {}, offers = {};
+  if (cache && Date.now() - cache.at < 10 * 60e3) ({ games, injuries, props, offers = {} } = cache);
   else {
     games = (await bdl(`/v1/games?dates[]=${date}&per_page=100`, 1).catch(() => [])).map((g) => ({ id: g.id, date: g.datetime || g.date, status: g.status, home: g.home_team?.id, away: g.visitor_team?.id, hs: g.home_team_score, as: g.visitor_team_score }));
     injuries = (await bdl("/v1/player_injuries?per_page=100", 3).catch(() => [])).map((r) => ({ p: r.player?.id, n: `${r.player?.first_name || ""} ${r.player?.last_name || ""}`.trim(), t: r.player?.team_id, status: r.status, desc: r.description || "", back: r.return_date || null }));
@@ -151,10 +153,15 @@ export async function playersDay(date = parisDate()) {
           const type = { points: "pts", rebounds: "reb", assists: "ast", threes: "fg3m", points_rebounds: "pr", points_assists: "pa", rebounds_assists: "ra" }[r.prop_type];
           if (!type || num(r.line_value) == null || !r.player_id) continue;
           ((props[r.player_id] ||= {})[type] ||= { line: +r.line_value, book: r.vendor || "" });
+          // Vraies cotes « au moins n » : la plus basse des bookmakers relevés (« plus de 19,5 » = au moins 20)
+          const m = r.market || {}, over = m.type === "milestone" ? m.odds : m.over_odds, odd = decimal(over);
+          if (!odd) continue;
+          const n = m.type === "milestone" ? Math.ceil(+r.line_value) : Math.floor(+r.line_value) + 1, o = ((offers[r.player_id] ||= {})[type] ||= {});
+          o[n] = Math.min(o[n] ?? Infinity, odd);
         }
       } catch (e) { if (e.denied) break; }
     }
-    await s.setJSON("today-" + date, { at: Date.now(), games, injuries, props }).catch(() => {});
+    await s.setJSON("today-" + date, { at: Date.now(), games, injuries, props, offers }).catch(() => {});
   }
   const yesterday = new Set(Object.values(agg.players).flatMap((p) => (p.logs[0]?.d === addDays(date, -1) ? [p.t] : [])));
   const out = Object.values(agg.players).flatMap((pl) => {
@@ -169,7 +176,7 @@ export async function playersDay(date = parisDate()) {
       const h = { season: pct(L, f, line), l5: pct(L.slice(0, 5), f, line), l10: pct(L.slice(0, 10), f, line), l20: pct(L.slice(0, 20), f, line), opp: vsOpp.length ? pct(vsOpp, f, line) : null, oppN: vsOpp.length };
       const defScore = def ? Math.round(((def.rank - 1) / Math.max(1, def.of - 1)) * 100) : 50;
       const score = Math.round(0.35 * (h.l10 ?? 50) + 0.2 * (h.l5 ?? 50) + 0.2 * (h.season ?? 50) + 0.25 * defScore);
-      stats[x] = { season, l10, line, book: props[pl.id]?.[x]?.book || "", h, score, pick: rungPick(L, x) };
+      stats[x] = { season, l10, line, book: props[pl.id]?.[x]?.book || "", h, score, pick: rungPick(L, x), home: homeRung(L, x, offers[pl.id]?.[x]) };
     }
     return [{ id: pl.id, name: pl.n, pos: pl.pos, team: T[pl.t]?.abbr || "", teamName: T[pl.t]?.name || "", opp: T[opp]?.abbr || "", oppName: T[opp]?.short || T[opp]?.name || "", home: g.home === pl.t, game: g.id, min: avgMin, gp: L.length,
       injury: inj ? { status: inj.status, desc: inj.desc, back: inj.back } : null, b2b: yesterday.has(pl.t), stats,

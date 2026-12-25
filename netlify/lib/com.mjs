@@ -206,7 +206,7 @@ export function betPost(p, result) {
   const fit = (x) => (x.length + tail.length > 280 ? x.slice(0, 280 - tail.length - 1).replace(/\s+\S*$/, "") + "…" : x) + tail;
   if (!result) {
     // Pari en attente : accroche seulement (aucune sélection, cote, mise ni bookmaker)
-    const teaser = `${head}\n${match}\n\nNouveau pari proposé sur ce match, réservé aux membres. Le résultat sera publié ici, gagné ou perdu.`;
+    const teaser = `${head}\n${match}\n\nNouveau pari proposé sur ce match, ${p.offert ? "offert sur l'accueil du site" : "réservé aux membres"}. Le résultat sera publié ici, gagné ou perdu.`;
     const full = `${head}\n${match}\n\n${betLines(p, false).join("\n")}\n\n${p.pourquoi || ""}`.trim();
     return { tg: `${telegramVip() ? full : teaser}\n\n📊 ${link}\n\n${PREVENTION}`, x: fit(teaser) };
   }

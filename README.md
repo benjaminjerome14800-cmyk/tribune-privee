@@ -7,7 +7,7 @@ Hébergé sur Netlify : une page unique (`public/`), des fonctions serverless (`
 
 | Qui | Accès |
 |---|---|
-| Visiteur | Accueil avec **le pari gratuit du jour** (le premier publié), matchs de tennis du jour, tournois, scores NBA, classements, jeu responsable, mentions légales et CGV. **Aucune statistique de résultats** : le bilan est partagé sur les réseaux |
+| Visiteur | Accueil avec **le pari gratuit du jour** (au plus un match et un joueur NBA à environ 75 % de chances avec une vraie cote à 1,50 ou plus ; à défaut, le premier pari publié), matchs de tennis du jour, tournois, scores NBA, classements, jeu responsable, mentions légales et CGV. **Aucune statistique de résultats** : le bilan est partagé sur les réseaux |
 | Membre (code personnel) | En plus : les paris proposés du jour, leurs analyses, les notifications. Un code = un appareil à la fois, filigrane avec le code sur l'écran |
 | Admin | En plus : page « Bilan des paris » (statistiques, `/api/nba?r=bilan` et `/api/bets` réservés aux admins), page Admin (codes, paris, captures, agent communication) et diagnostic `/api/health` |
 
@@ -103,7 +103,7 @@ Avec ATP BALLDONTLIE, 31 jours contiennent au moins quatre lundis et quatre jeud
 - 10 codes faux par IP sur 15 minutes, puis blocage.
 - Un code membre = un appareil ; plus de 3 changements d'appareil en 7 jours le signalent « partage ? » dans Admin.
 - Notifications coupées dès qu'un code expire ou est révoqué.
-- Les paris en attente ne sont jamais publiés en clair sur un canal public, sauf le pari gratuit du jour (le premier publié de la journée, `/api/nba?r=gratuit`).
+- Les paris en attente ne sont jamais publiés en clair sur un canal public, sauf le pari gratuit du jour (`offert`, à défaut le premier publié de la journée, `/api/nba?r=gratuit`).
 - En-têtes de sécurité (CSP, HSTS) dans `netlify.toml`. Polices hébergées sur le site.
 
 ## Tests
