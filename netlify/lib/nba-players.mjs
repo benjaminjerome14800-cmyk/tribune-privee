@@ -2,7 +2,7 @@
    Source unique : BALLDONTLIE (/v1/stats jour par jour, /v1/games, /v1/teams, /v1/player_injuries, lignes /v2/odds/player_props si l'abonnement le permet).
    Les stats des matchs terminés sont stockées jour par jour (Netlify Blobs), puis agrégées une fois : aucune requête lourde à l'ouverture de la page. */
 import { getStore } from "@netlify/blobs";
-import { rungPick } from "./player-rungs.mjs";
+import { rungPick, homeRung } from "./player-rungs.mjs";
 import { nbaFetch } from "./nba-rate.mjs";
 import { addDays, parisDate } from "./dates.mjs";
 
@@ -169,7 +169,7 @@ export async function playersDay(date = parisDate()) {
       const h = { season: pct(L, f, line), l5: pct(L.slice(0, 5), f, line), l10: pct(L.slice(0, 10), f, line), l20: pct(L.slice(0, 20), f, line), opp: vsOpp.length ? pct(vsOpp, f, line) : null, oppN: vsOpp.length };
       const defScore = def ? Math.round(((def.rank - 1) / Math.max(1, def.of - 1)) * 100) : 50;
       const score = Math.round(0.35 * (h.l10 ?? 50) + 0.2 * (h.l5 ?? 50) + 0.2 * (h.season ?? 50) + 0.25 * defScore);
-      stats[x] = { season, l10, line, book: props[pl.id]?.[x]?.book || "", h, score, pick: rungPick(L, x) };
+      stats[x] = { season, l10, line, book: props[pl.id]?.[x]?.book || "", h, score, pick: rungPick(L, x), home: homeRung(L, x) };
     }
     return [{ id: pl.id, name: pl.n, pos: pl.pos, team: T[pl.t]?.abbr || "", teamName: T[pl.t]?.name || "", opp: T[opp]?.abbr || "", oppName: T[opp]?.short || T[opp]?.name || "", home: g.home === pl.t, game: g.id, min: avgMin, gp: L.length,
       injury: inj ? { status: inj.status, desc: inj.desc, back: inj.back } : null, b2b: yesterday.has(pl.t), stats,

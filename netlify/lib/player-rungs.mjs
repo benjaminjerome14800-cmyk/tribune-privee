@@ -1,6 +1,6 @@
 /* Paliers « au moins N » des paris joueurs NBA : seulement ceux que proposent les bookmakers et dont la cote juste atteint 1,50.
    Utilisé par les paris joueurs (player-bets.mjs) et par la page Joueurs NBA (nba-players.mjs). */
-const F = { pts: (g) => g.pts, reb: (g) => g.reb, ast: (g) => g.ast, fg3m: (g) => g.fg3m, pr: (g) => g.pts + g.reb, pa: (g) => g.pts + g.ast, ra: (g) => g.reb + g.ast };
+const F = { pts: (g) => g.pts, reb: (g) => g.reb, ast: (g) => g.ast, fg3m: (g) => g.fg3m, pr: (g) => g.pts + g.reb, pa: (g) => g.pts + g.ast, ra: (g) => g.reb + g.ast, stl: (g) => g.stl, blk: (g) => g.blk };
 const share = (logs, f, n) => (logs.length ? logs.filter((g) => (f(g) || 0) >= n).length / logs.length : 0);
 export const PLAYER_ODD_MIN = Number(process.env.PLAYER_ODD_MIN || 1.5);
 const PROB_MIN = Number(process.env.PLAYER_PROB_MIN || 58);
@@ -14,21 +14,55 @@ const RUNGS = {
 };
 export const fairOdd = (prob) => Math.ceil((100 / prob) * 100) / 100;
 
+/** Chances prudentes d'atteindre « au moins n » : moyenne pondérée des réussites (10 matchs, 20 matchs, saison), moins 5 points pour l'aléa. */
+function chances(logs, f, n) {
+  const a = share(logs.slice(0, 10), f, n), b = share(logs.slice(0, 20), f, n), c = share(logs, f, n);
+  return { a, b, c, low: Math.min(a, b, c), prob: Math.min(88, Math.round((0.4 * a + 0.3 * b + 0.3 * c) * 100) - 5) };
+}
+const enough = (logs) => logs.length >= 15;
+const rung = (logs, f, n, x) => ({ n, prob: x.prob, l10: Math.round(x.a * 10), l20: Math.round(x.b * 100), season: Math.round(x.c * 100), avg10: Math.round((logs.slice(0, 10).reduce((s, g) => s + f(g), 0) / 10) * 10) / 10 });
+
 /** Palier « au moins N » d'un joueur pour une stat : le plus sûr des paliers proposés par les bookmakers dont la cote juste atteint
     PLAYER_ODD_MIN (1,50), ou null. */
 export function bestRung(logs, key) {
-  const f = F[key], L10 = logs.slice(0, 10), L20 = logs.slice(0, 20);
-  if (L10.length < 10 || logs.length < 15) return null;
+  const f = F[key];
+  if (!enough(logs)) return null;
   for (const n of RUNGS[key] || []) {
-    const a = share(L10, f, n), b = share(L20, f, n), c = share(logs, f, n);
-    // Estimation prudente : moyenne pondérée des réussites, moins 5 points pour l'aléa
-    const prob = Math.min(88, Math.round((0.4 * a + 0.3 * b + 0.3 * c) * 100) - 5);
-    if (prob > PROB_MAX || fairOdd(prob) < PLAYER_ODD_MIN) continue; // trop sûr : la cote ne paie pas 1,50
-    if (prob < PROB_MIN || a < 0.6 || b < 0.6 || c < 0.6) return null; // palier suivant trop risqué
-    return { n, prob, l10: Math.round(a * 10), l20: Math.round(b * 100), season: Math.round(c * 100), avg10: Math.round((L10.reduce((s, g) => s + f(g), 0) / 10) * 10) / 10 };
+    const x = chances(logs, f, n);
+    if (x.prob > PROB_MAX || fairOdd(x.prob) < PLAYER_ODD_MIN) continue; // trop sûr : la cote ne paie pas 1,50
+    if (x.prob < PROB_MIN || x.low < 0.6) return null; // palier suivant trop risqué
+    return rung(logs, f, n, x);
   }
   return null;
 }
 
-/** Palier conseillé pour la page Joueurs NBA : { n, prob, fair } ou null. */
-export const rungPick = (logs, key) => { const r = F[key] ? bestRung(logs, key) : null; return r ? { n: r.n, prob: r.prob, fair: fairOdd(r.prob) } : null; };
+/* Pari offert sur l'accueil (25/12/2026) : autour de 75 % de chances prudentes, au moins 70 % de réussite sur 10 matchs, 20 matchs
+   et la saison. À ce niveau de chances la cote juste est d'environ 1,33 : la règle des 1,50 ne s'y applique pas. */
+export const HOME_PROB = 75;
+const HOME_GAP = 3; // de 72 à 78 %
+export function homeRung(logs, key) {
+  const f = F[key];
+  if (!RUNGS[key] || !enough(logs)) return null;
+  const ok = RUNGS[key].map((n) => [n, chances(logs, f, n)]).filter(([, x]) => Math.abs(x.prob - HOME_PROB) <= HOME_GAP && x.low >= 0.7)
+    .sort((p, q) => Math.abs(p[1].prob - HOME_PROB) - Math.abs(q[1].prob - HOME_PROB));
+  return ok.length ? rung(logs, f, ok[0][0], ok[0][1]) : null;
+}
+
+/* Page Joueurs NBA (25/12/2026) : une ligne à cote mini de 1,50 à 2,00 (50 à 66 % de chances prudentes), pour toutes les stats.
+   D'abord les paliers ronds des bookmakers ; si aucun ne tombe dans la fourchette, la ligne « plus de N,5 » la plus sûre qui y tombe. */
+const PAGE_ODD_MAX = 2;
+const PAGE_RUNGS = { ...RUNGS, stl: [1, 2, 3, 4], blk: [1, 2, 3, 4, 5] };
+/** Ligne conseillée : { n, prob, fair, line } ou null (`line` : ligne « plus de N,5 » au lieu d'un palier rond). */
+export function rungPick(logs, key) {
+  const f = F[key];
+  if (!f || !enough(logs)) return null;
+  const first = (ns, line) => {
+    for (const n of ns) {
+      const x = chances(logs, f, n), fair = fairOdd(x.prob);
+      if (x.prob > 0 && fair >= PLAYER_ODD_MIN && fair <= PAGE_ODD_MAX && x.low >= 0.5) return { n, prob: x.prob, fair, line };
+    }
+    return null;
+  };
+  const max = Math.max(...logs.map((g) => f(g) || 0));
+  return first(PAGE_RUNGS[key], false) || first(Array.from({ length: max }, (_, i) => i + 1), true);
+}

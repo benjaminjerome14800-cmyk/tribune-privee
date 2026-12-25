@@ -22,15 +22,17 @@ export default async req => {
     if (r === "bilan") return json({ summary: await proposesSummary() });
     if (r === "players-status") return json(await syncStatus()); // avancement du chargement, sans données joueurs
     if (r === "players") { const d = params.get("date"); return json(await playersDay(/^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d : date)); }
-    // Pari gratuit du jour : le premier pari publié de la journée, visible par tous tant que son match n'a pas commencé
-    // Cote minimum 1,50 (18/12/2026) : un pari encore en attente sous 1,50 n'est plus affiché (il reste dans le bilan)
-    const shown = (p) => activeBet(p) && (p.status !== "pending" || (p.odd || p.fair || 0) >= ODD_SHOW_MIN);
+    // Pari gratuit du jour : le pari `offert` (environ 75 % de chances), sinon le premier pari publié de la journée, visible par tous tant que son match n'a pas commencé
+    // Cote minimum 1,50 (18/12/2026) : un pari encore en attente sous 1,50 n'est plus affiché (il reste dans le bilan),
+    // sauf le pari offert sur l'accueil, choisi autour de 75 % de chances (25/12/2026)
+    const oddOk = (p) => p.offert || (p.odd || p.fair || 0) >= ODD_SHOW_MIN;
+    const shown = (p) => activeBet(p) && (p.status !== "pending" || oddOk(p));
     if (r === "gratuit") {
       // Un seul pari offert par journée de matchs, choisi sans regarder son statut : une fois son match commencé
       // il disparaît, et n'est jamais remplacé par un autre pari réservé aux membres.
       const offer = async d => (await getProposes(d)).list
-        .filter(p => activeBet(p) && (p.odd || p.fair || 0) >= ODD_SHOW_MIN && p.legs.every(l => startOf(l) !== null))
-        .sort((a, b) => (a.at || 0) - (b.at || 0))[0] || null;
+        .filter(p => activeBet(p) && oddOk(p) && p.legs.every(l => startOf(l) !== null))
+        .sort((a, b) => !!b.offert - !!a.offert || (a.at || 0) - (b.at || 0))[0] || null;
       const playable = p => p?.status === "pending" && p.legs.every(l => startOf(l) > Date.now());
       // Les paris NBA de la nuit prochaine (publiés dans la journée) passent avant ceux du jour
       const offers = [await offer(addDays(date, 1)), await offer(date)];
